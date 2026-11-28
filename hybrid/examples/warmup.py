@@ -2,7 +2,7 @@
 
     uv run python examples/warmup.py                      # the apixaban case
     uv run python examples/warmup.py configs/warmup_absorption.toml
-    uv run python examples/warmup.py configs/warmup_apixaban.toml ../docs/images/warmup-fits.png
+    uv run python examples/warmup.py configs/warmup_apixaban.toml ../docs/content/images/warmup-fits.png
 
 The run is written below `HYBRID_RUNS` (default `~/.cache/hybrid/runs`). With a
 second argument, the figure of the fits is copied to that file; this is how

@@ -4,7 +4,7 @@ Hybrid neural-network ODE models for PK/PD in JAX, work package 2 of the
 M.Sc. thesis "Hybrid neural-network ODE models for PK/PD". Neural networks
 replace poorly known terms of a mechanistic ODE model which
 [`sbml2jax`](../sbml2jax) generates from SBML. The plan is described in the
-[documentation](../docs/hybrid/index.md).
+[documentation](../docs/content/hybrid/index.md).
 
 Everything specific to a substance (SBML model, inputs, outputs, dosing,
 covariates) is configuration, so the same code applies to another model
@@ -26,7 +26,7 @@ uv run hybrid train configs/warmup_apixaban.toml
 
 simulates a panel of virtual patients with the apixaban model, trains a network
 on it and evaluates it on patients which were held out, see the
-[documentation](../docs/hybrid/warmup.md). A case is one TOML file in
+[documentation](../docs/content/hybrid/warmup.md). A case is one TOML file in
 `configs/`. Generated files (datasets, weights, logs, figures) are not part of
 the repository: they are written below `HYBRID_RUNS` (default
 `~/.cache/hybrid/runs`). In Google Colab, `notebooks/warmup.ipynb` runs the

@@ -1,15 +1,12 @@
 name: docs
 
-# builds the documentation (zensical.toml, docs/) on every change of it or of the
+# builds the documentation (docs/) on every change of it or of the
 # sources it shows, and publishes it to GitHub Pages from main
 on:
   push:
     branches: [main]
     paths:
       - "docs/**"
-      - "zensical.toml"
-      - "pyproject.toml"
-      - "uv.lock"
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
@@ -20,9 +17,6 @@ on:
     branches: [main]
     paths:
       - "docs/**"
-      - "zensical.toml"
-      - "pyproject.toml"
-      - "uv.lock"
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
@@ -44,6 +38,9 @@ jobs:
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: docs
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -52,11 +49,11 @@ jobs:
       - name: Install zensical and mkdocstrings from uv.lock
         run: uv sync --locked
       - name: Check that the generated module on the Generated module page is current
-        # regenerates docs/examples/absorption.py with the current converter; a
+        # regenerates docs/content/examples/absorption.py with the current converter; a
         # change of the converter has to come with the regenerated file
         run: |
-          uv run --directory sbml2jax --frozen sbml2jax ../docs/examples/absorption.xml -o ../docs/examples/absorption.py
-          git diff --exit-code docs/examples/absorption.py
+          uv run --directory ../sbml2jax --frozen sbml2jax ../docs/content/examples/absorption.xml -o ../docs/content/examples/absorption.py
+          git diff --exit-code content/examples/absorption.py
       - name: Build the documentation
         # --strict turns a broken link or a missing included file into a failure
         run: uv run zensical build --clean --strict
@@ -64,7 +61,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: docs/site
 
   deploy:
     needs: docs
