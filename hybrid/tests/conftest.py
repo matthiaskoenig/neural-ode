@@ -10,7 +10,7 @@ from hybrid.data.dataset import Panel, generate_panel
 from hybrid.runs import RUNS_ENV
 
 CONFIGS = Path(__file__).parents[1] / "configs"
-ABSORPTION_SBML = Path(__file__).parents[2] / "docs" / "examples" / "absorption.xml"
+ABSORPTION_SBML = Path(__file__).parents[2] / "docs" / "content" / "examples" / "absorption.xml"
 
 
 def write_case(directory: Path, source: str = "warmup_absorption.toml", **values: object) -> Path:

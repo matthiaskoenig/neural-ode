@@ -6,7 +6,7 @@ ROOT = Path(__file__).parent.parent
 #: the pinned models which are verified against roadrunner
 MODELS_TOML = ROOT / "examples" / "models" / "models.toml"
 #: small model of the documentation, the model of the tests without network
-ABSORPTION = ROOT.parent / "docs" / "examples" / "absorption.xml"
+ABSORPTION = ROOT.parent / "docs" / "content" / "examples" / "absorption.xml"
 
 
 @pytest.fixture

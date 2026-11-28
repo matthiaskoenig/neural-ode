@@ -6,7 +6,7 @@ name = "warmup_absorption"
 seed = 0
 
 [model]
-path = "../../docs/examples/absorption.xml"  # relative to this file
+path = "../../docs/content/examples/absorption.xml"  # relative to this file
 
 [simulation]
 times = [0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]

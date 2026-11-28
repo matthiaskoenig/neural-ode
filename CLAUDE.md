@@ -11,6 +11,9 @@ commands of a module from its directory.
   verification (work package 1), see `sbml2jax/CLAUDE.md`.
 - `hybrid/`: neural networks in the mechanistic model, data generation and
   training (work package 2), see `hybrid/CLAUDE.md`.
+- `docs/`: the documentation site, not a module: pages in `docs/content/`,
+  `zensical.toml` and the build tools (`pyproject.toml`, `uv.lock`); run
+  `uv sync` and `uv run zensical build --strict` from `docs/`.
 
 New modules (hybrid models, PEtab SciML export) go into new top-level
 directories and depend on `sbml2jax` as a package, not by importing its files.
