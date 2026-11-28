@@ -1,6 +1,7 @@
-# The documentation of the monorepo (zensical.toml, docs/). Not a package: the
-# modules are the packages in the top-level directories, each with its own
-# pyproject.toml. `uv sync` installs the tools which build the site.
+# The documentation of the monorepo (zensical.toml, content/). Not a package:
+# the modules are the packages in the top-level directories, each with its own
+# pyproject.toml. `uv sync` in this directory installs the tools which build
+# the site.
 [project]
 name = "hybrid-pkpd-docs"
 version = "0.0.0"

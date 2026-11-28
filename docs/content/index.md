@@ -29,7 +29,7 @@ d mean(INR) / d fu_api       -5.907e-01
 
 `fetch` downloads the apixaban model at its [pinned](sbml2jax/models.md) commit into a local cache and verifies its checksum. `JaxModel.from_sbml` reads the SBML file, writes its ODE system as plain `jax.numpy` code and wraps it in an equinox module whose only array is the vector of inputs `p`, every number of the SBML model. Each `Segment` restarts the integration with a change, here a dose into the oral dosing state `PODOSE_api`. `simulate` returns all 257 outputs of the model (species, parameters, compartments and reaction rates) at the requested times, and `jax.grad` differentiates through the stiff ODE solver. [Simulation](sbml2jax/simulation.md) describes the segments, the solver settings and the gradients in detail.
 
-The figure is written by `uv run python examples/first_simulation.py ../docs/images/first-simulation.png` in `sbml2jax/`, the code above is included from that script.
+The figure is written by `uv run python examples/first_simulation.py ../docs/content/images/first-simulation.png` in `sbml2jax/`, the code above is included from that script.
 
 ## Features
 

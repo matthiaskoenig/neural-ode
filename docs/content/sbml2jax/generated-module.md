@@ -16,7 +16,7 @@ A one-compartment model with first-order absorption from a gut depot, linear eli
 `sbml2jax absorption.xml -o absorption.py` writes:
 
 ```python
---8<-- "docs/examples/absorption.py"
+--8<-- "docs/content/examples/absorption.py"
 ```
 
 The module is regenerated and compared with this file when the documentation is built, so the page always shows the output of the current converter.
