@@ -1,10 +1,10 @@
 """A first simulation: apixaban 5 mg twice daily, plasma concentration and INR.
 
-The example of the documentation (`docs/index.md` includes the part between the
+The example of the documentation (`docs/content/index.md` includes the part between the
 `--8<--` markers). The model is downloaded at its pinned commit on first use.
 Run it from `sbml2jax/`; it writes the figure of the documentation:
 
-    uv run python examples/first_simulation.py ../docs/images/first-simulation.png
+    uv run python examples/first_simulation.py ../docs/content/images/first-simulation.png
 """
 
 import sys

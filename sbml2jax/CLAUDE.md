@@ -125,7 +125,7 @@ The pipeline is `sbml.read_document` -> `analysis.analyse` -> `codegen.generate`
   `tests/test_models.py`); `pinned.fetch` downloads into `~/.cache/sbml2jax/models`.
   A new model is a new table, no code. Nothing model specific (ids, doses) in the
   code or in the tests, only in that file. Tests without network use
-  `docs/examples/absorption.xml` (`tests/conftest.py`). Generated
+  `docs/content/examples/absorption.xml` (`tests/conftest.py`). Generated
   modules go to the gitignored `examples/results/`.
 - JAX runs in double precision (`jax_enable_x64` in `__init__.py`).
 - Google style docstrings on modules, classes and functions (ruff `D`).
