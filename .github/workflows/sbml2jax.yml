@@ -36,11 +36,17 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is the version of development (.python-version), 3.14 is tested in addition
+        python: ["3.13", "3.14"]
+    name: tests (python ${{ matrix.python }})
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           enable-cache: true
           cache-dependency-glob: sbml2jax/uv.lock
       - name: Put libpython on the library search path
@@ -48,16 +54,22 @@ jobs:
         # standalone interpreters of uv ship it but never load it, so without
         # this the import of roadrunner fails (same fix as in sbml2cellml)
         run: |
-          uv python install 3.13
-          prefix="$("$(uv python find --no-project 3.13)" -c 'import sys; print(sys.base_prefix)')"
+          uv python install ${{ matrix.python }}
+          prefix="$("$(uv python find --no-project ${{ matrix.python }})" -c 'import sys; print(sys.base_prefix)')"
           echo "LD_LIBRARY_PATH=${prefix}/lib" >> "$GITHUB_ENV"
         shell: bash
       - name: Cache the SBML test suite
         uses: actions/cache@v4
         with:
-          path: ~/.cache/sbml2jax
+          path: ~/.cache/sbml2jax/sbml-test-suite
           key: sbml-test-suite-3.5.0
-      - name: Unit tests, the apixaban roadrunner check and the SBML test suite gate
+      - name: Cache the pinned models
+        # the key changes with the commits and checksums of the models
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/sbml2jax/models
+          key: pinned-models-${{ hashFiles('sbml2jax/examples/models/models.toml') }}
+      - name: Unit tests, the pinned models against roadrunner and the SBML test suite gate
         env:
           SBML2JAX_TESTSUITE: "1"
-        run: uvx --with tox-uv tox -e py3.13 -- --durations=15
+        run: uvx --with tox-uv tox -e py${{ matrix.python }} -- --durations=15

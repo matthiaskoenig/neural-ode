@@ -7,7 +7,11 @@
 - `SPECIES`: compartment and `hasOnlySubstanceUnits` of every species,
 - `initial(p, t=0.0) -> (y0, c)`: the state and the constants at the start,
 - `rhs(t, y, c) -> dy/dt`: the right-hand side for diffrax,
-- `outputs(t, y, c)`: the SBML values of all outputs at one time point.
+- `outputs(t, y, c)`: the SBML values of all outputs at one time point,
+- `EVENTS` and, for a model with events, the functions of their triggers,
+  delays, priorities and assignments (`event_triggers`, `event_conditions`,
+  `event_delay`, `event_priorities`, `event_values`, `event_assign`), which
+  `model.JaxModel.simulate` executes.
 
 Every function evaluates only the definitions it needs, in an order in which
 each definition comes after the ones it uses (topological order). The module
@@ -19,7 +23,7 @@ import math
 from collections.abc import Iterable
 
 from sbml2jax import __version__
-from sbml2jax.analysis import ModelSystem
+from sbml2jax.analysis import EventInfo, ModelSystem
 from sbml2jax.jaxmath import Expr
 
 
@@ -101,6 +105,181 @@ def _function(
     return "".join(out)
 
 
+def _expr_function(
+    signature: str,
+    doc: str,
+    system: ModelSystem,
+    unpack: list[tuple[str, str]],
+    exprs: list[Expr],
+    result: str,
+) -> str:
+    """Return a function of `(t, y, c)` which evaluates `exprs` into `result`."""
+    known = set(system.states) | set(system.constants) | {"t"}
+    needed = sorted(set().union(*(e.deps for e in exprs)) - {"t"})
+    lines = order(needed, system.computed, known)
+    used = set(needed)
+    for name in lines:
+        used |= system.computed[name].deps
+    return _function(
+        signature,
+        doc,
+        [(name, vector) for name, vector in unpack if name in used],
+        [(name, system.computed[name]) for name in lines],
+        result,
+    )
+
+
+def _float_array(codes: list[str]) -> str:
+    """Return the source of `return jnp.array([...], dtype=float)`."""
+    return "    return jnp.array([" + ", ".join(codes) + "], dtype=float)\n"
+
+
+def _switch(signature: str, doc: str, functions: list[str], arguments: str) -> str:
+    """Return a function which calls the function of the index `k`."""
+    return (
+        f"def {signature}:\n"
+        f'    """{doc}"""\n'
+        f"    return jax.lax.switch(k, [{', '.join(functions)}], {arguments})\n"
+    )
+
+
+def _index(system: ModelSystem, name: str, vector: str) -> int:
+    """Return the index of `name` in the states (`y`) or the constants (`c`)."""
+    return (system.states if vector == "y" else system.constants).index(name)
+
+
+def _event(
+    system: ModelSystem, unpack: list[tuple[str, str]], k: int, event: EventInfo, width: int
+) -> list[str]:
+    """Return the functions of the event `k`: delay, values, sizes and assignment."""
+    out: list[str] = []
+    if event.delay is not None:
+        out.append(
+            _expr_function(
+                f"_event{k}_delay(t, y, c)",
+                f"Return the delay of `{event.sid}`, evaluated when its trigger turns true.",
+                system,
+                unpack,
+                [event.delay],
+                f"    return jnp.asarray({event.delay.code}, dtype=float)\n",
+            )
+        )
+    values = [a.value for a in event.assignments]
+    padding = ["0.0"] * (width - len(values))
+    out.append(
+        _expr_function(
+            f"_event{k}_values(t, y, c)",
+            f"Return the values `{event.sid}` assigns.",
+            system,
+            unpack,
+            values,
+            _float_array([v.code for v in values] + padding),
+        )
+    )
+    compartments = sorted(
+        {a.compartment for a in event.assignments if a.compartment} | {comp for _, comp in event.rescaled}
+    )
+    if compartments:
+        out.append(
+            _expr_function(
+                f"_event{k}_sizes(t, y, c)",
+                f"Return the sizes of the compartments of the species `{event.sid}` assigns or rescales.",
+                system,
+                unpack,
+                [Expr(name, frozenset({name})) for name in compartments],
+                _float_array(compartments),
+            )
+        )
+    lines = [f"def _event{k}_assign(t, y, c, values):\n", f'    """Execute `{event.sid}`."""\n']
+    if event.rescaled:
+        lines.append(f"    sizes_before = _event{k}_sizes(t, y, c)\n")
+    for j, a in enumerate(event.assignments):
+        if a.compartment is None:
+            index = _index(system, a.target, a.vector)
+            lines.append(f"    {a.vector} = {a.vector}.at[{index}].set(values[{j}])\n")
+    if compartments:
+        lines.append(f"    sizes = _event{k}_sizes(t, y, c)\n")
+    for j, a in enumerate(event.assignments):
+        if a.compartment is not None:
+            index = _index(system, a.target, a.vector)
+            size = compartments.index(a.compartment)
+            lines.append(f"    {a.vector} = {a.vector}.at[{index}].set(values[{j}] * sizes[{size}])\n")
+    for state, compartment in event.rescaled:
+        index = system.states.index(state)
+        size = compartments.index(compartment)
+        lines.append(f"    y = y.at[{index}].set(y[{index}] * sizes_before[{size}] / sizes[{size}])\n")
+    lines.append("    return y, c\n")
+    out.append("".join(lines))
+    return out
+
+
+def _event_functions(system: ModelSystem, unpack: list[tuple[str, str]]) -> str:
+    """Return the source of the event functions of `system`."""
+    events = system.events
+    width = max([len(e.assignments) for e in events] + [1])
+    out: list[str] = [
+        _expr_function(
+            "event_triggers(t, y, c)",
+            "Return the root function of each trigger, positive where it holds.",
+            system,
+            unpack,
+            [e.root for e in events],
+            _float_array([e.root.code for e in events]),
+        ),
+        _expr_function(
+            "event_conditions(t, y, c)",
+            "Return whether the trigger of each event holds.",
+            system,
+            unpack,
+            [e.trigger for e in events],
+            "    return jnp.array([" + ", ".join(e.trigger.code for e in events) + "], dtype=bool)\n",
+        ),
+    ]
+    priorities = [e.priority if e.priority is not None else Expr("0.0") for e in events]
+    out.append(
+        _expr_function(
+            "event_priorities(t, y, c)",
+            "Return the priority of each event, 0 for an event without a priority.",
+            system,
+            unpack,
+            priorities,
+            _float_array([p.code for p in priorities]),
+        )
+    )
+    for k, event in enumerate(events):
+        out += _event(system, unpack, k, event, width)
+    out.append(
+        "def _no_delay(t, y, c):\n"
+        '    """Return the delay of an event without a delay."""\n'
+        "    return jnp.asarray(0.0)\n"
+    )
+    delays = [f"_event{k}_delay" if e.delay is not None else "_no_delay" for k, e in enumerate(events)]
+    out.append(_switch("event_delay(k, t, y, c)", "Return the delay of the event `k`.", delays, "t, y, c"))
+    out.append(
+        _switch(
+            "event_values(k, t, y, c)",
+            f"Return the values the event `k` assigns, padded to {width}.",
+            [f"_event{k}_values" for k in range(len(events))],
+            "t, y, c",
+        )
+    )
+    out.append(
+        _switch(
+            "event_assign(k, t, y, c, values)",
+            "Execute the event `k`: the states and constants with its values.",
+            [f"_event{k}_assign" for k in range(len(events))],
+            "t, y, c, values",
+        )
+    )
+    return "\n\n".join(out)
+
+
+def _bools(values: Iterable[bool]) -> str:
+    """Return the source of a tuple of booleans."""
+    items = [repr(bool(v)) for v in values]
+    return "(" + ", ".join(items) + ("," if len(items) == 1 else "") + ")"
+
+
 def generate(system: ModelSystem, source: str = "") -> str:
     """Return the source of the Python module of `system`.
 
@@ -159,11 +338,21 @@ def generate(system: ModelSystem, source: str = "") -> str:
         for info in system.species.values()
     )
     values = "".join(f"    {_float(value)},\n" for value in system.inputs.values())
+    events = system.events
+    event_constants = ""
+    if events:
+        event_constants = (
+            f"EVENT_INITIAL_VALUES = {_bools(e.initial_value for e in events)}\n\n"
+            f"EVENT_PERSISTENT = {_bools(e.persistent for e in events)}\n\n"
+            f"EVENT_USE_TRIGGER_VALUES = {_bools(e.use_values_from_trigger_time for e in events)}\n\n"
+            f"EVENT_WIDTH = {max([len(e.assignments) for e in events] + [1])}\n\n"
+        )
     header = (
         f'"""JAX model of `{system.model_id}`'
         + (f" generated from `{source}`" if source else "")
         + f" by sbml2jax {__version__}.\n\nDo not edit, regenerate the module from the SBML model.\n"
         + '"""\n\n'
+        + ("import jax\n" if events else "")
         + "import jax.numpy as jnp\n"
         + "from jax.scipy import special  # noqa: F401\n\n"
         + f"MODEL_ID = {system.model_id!r}\n\n"
@@ -172,9 +361,14 @@ def generate(system: ModelSystem, source: str = "") -> str:
         + f"STATES = {_tuple(system.states)}\n\n"
         + f"CONSTANTS = {_tuple(system.constants) if system.constants else '()'}\n\n"
         + f"OUTPUTS = {_tuple(output_ids) if output_ids else '()'}\n\n"
-        + f"SPECIES = {{\n{species}}}\n\n\n"
+        + f"SPECIES = {{\n{species}}}\n\n"
+        + f"EVENTS = {_tuple(e.sid for e in events) if events else '()'}\n\n"
+        + event_constants
+        + "\n"
     )
     module = header + initial_fn + "\n\n" + rhs_fn + "\n\n" + outputs_fn
+    if events:
+        module += "\n\n" + _event_functions(system, unpack)
     return module.replace("jnp.array([])", "jnp.zeros(0)")
 
 
