@@ -5,3 +5,16 @@
 # documentation
 site/
 .venv/
+__pycache__/
+
+# pages generated from the walk-through notebooks by docs/walkthroughs.sh
+docs/content/sbml2jax/walkthrough.md
+docs/content/sbml2jax/walkthrough_files/
+docs/content/hybrid/walkthrough-warmup.md
+docs/content/hybrid/walkthrough-warmup_files/
+
+# status reports (markdown, Word, PDF, figures), kept locally, never committed
+/reports/
+
+# local skills of Claude Code, not part of the repository
+/.claude/skills/

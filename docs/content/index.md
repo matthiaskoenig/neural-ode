@@ -46,7 +46,7 @@ Verification:
 
 - [Pinned models](sbml2jax/models.md): published models are downloaded at a fixed commit and verified by a checksum; the apixaban, glimepiride and dapagliflozin models are verified against libRoadRunner.
 - [Apixaban in detail](sbml2jax/models.md#apixaban-in-detail): all 257 outputs of the whole-body model match libRoadRunner, and the gradients match finite differences.
-- [SBML test suite](sbml2jax/testsuite.md): 1001 of the 1823 cases pass, every converted model except two is simulated correctly.
+- [SBML test suite](sbml2jax/testsuite.md): 1442 of the 1823 cases pass, events included; the failures are listed in [Conversion issues](sbml2jax/conversion-issues.md).
 - [Conversion issues](sbml2jax/conversion-issues.md): what is not supported yet, and why.
 
 Next:

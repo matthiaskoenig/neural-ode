@@ -77,6 +77,24 @@ def test_gradient_under_jit(model: JaxModel) -> None:
     assert float(compiled[1]) > 0, "a larger dose raises the mean concentration"
 
 
-def test_traced_times_raise(model: JaxModel) -> None:
-    with pytest.raises(TypeError, match="must be concrete"):
-        jax.jit(lambda ts: model.simulate(ts))(jnp.asarray(TS))
+def test_traced_times(model: JaxModel) -> None:
+    """Output times and segment ends may be traced: other times need no new compilation."""
+    traces = []
+
+    def run(ts: jax.Array) -> jax.Array:
+        traces.append(1)
+        return model.simulate(ts, [Segment(end=ts[-1], changes={DOSE: 10.0})], SETTINGS)
+
+    compiled = jax.jit(run)
+    for times in (TS, TS / 2):
+        eager = model.simulate(times, [Segment(end=float(times[-1]), changes={DOSE: 10.0})], SETTINGS)
+        np.testing.assert_allclose(compiled(jnp.asarray(times)), eager, rtol=RTOL, atol=ATOL)
+    assert len(traces) == 1
+    # a batch of patients with their own sampling times
+    batch = jax.vmap(run)(jnp.stack([jnp.asarray(TS), jnp.asarray(TS / 2)]))
+    np.testing.assert_allclose(batch[1], compiled(jnp.asarray(TS / 2)), rtol=RTOL, atol=ATOL)
+
+
+def test_decreasing_times_raise(model: JaxModel) -> None:
+    with pytest.raises(Exception, match="must not decrease"):
+        model.simulate(jnp.asarray([0.0, 2.0, 1.0]))

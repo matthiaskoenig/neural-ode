@@ -29,15 +29,13 @@ on it and evaluates it on patients which were held out, see the
 [documentation](../docs/content/hybrid/warmup.md). A case is one TOML file in
 `configs/`. Generated files (datasets, weights, logs, figures) are not part of
 the repository: they are written below `HYBRID_RUNS` (default
-`~/.cache/hybrid/runs`). In Google Colab, `notebooks/warmup.ipynb` runs the
-same and writes to Google Drive, and `notebooks/walkthrough.ipynb` contains
-the whole code of the package in cells, to read, change and run it there.
-The walk-through is generated: after a change of a source file run
-`python notebooks/build_walkthrough.py`.
+`~/.cache/hybrid/runs`). `notebooks/walkthrough_warmup.ipynb` follows a case
+of `configs/` (by default `warmup_absorption`) through every step, with the
+code and the result of each.
 
 ```
 configs/         one TOML file per case
-notebooks/       notebooks for Google Colab; build_walkthrough.py generates walkthrough.ipynb
+notebooks/       walkthrough_warmup.ipynb: the warm-up step by step
 examples/        scripts which regenerate the figures of the documentation
 src/hybrid/
   config.py      reads and checks a case

@@ -32,6 +32,7 @@ nav = [
   { "Installation" = "installation.md" },
   { "sbml2jax" = [
     "sbml2jax/index.md",
+    { "Walk-through" = "sbml2jax/walkthrough.md" },
     { "Conversion" = "sbml2jax/conversion.md" },
     { "Generated module" = "sbml2jax/generated-module.md" },
     { "Simulation" = "sbml2jax/simulation.md" },
@@ -39,10 +40,12 @@ nav = [
     { "SBML test suite" = "sbml2jax/testsuite.md" },
     { "Pinned models" = "sbml2jax/models.md" },
     { "Conversion issues" = "sbml2jax/conversion-issues.md" },
+    { "Adopted from sbmlode" = "sbml2jax/sbmlode.md" },
   ] },
   { "Hybrid models" = [
     "hybrid/index.md",
     { "Warm-up" = "hybrid/warmup.md" },
+    { "Walk-through of the warm-up" = "hybrid/walkthrough-warmup.md" },
   ] },
   { "API reference" = [
     "api/index.md",

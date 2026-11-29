@@ -1,7 +1,5 @@
 line-length = 110
 target-version = "py311"
-# generated from the source files by notebooks/build_walkthrough.py, which are checked themselves
-extend-exclude = ["notebooks/walkthrough.ipynb"]
 
 [lint]
 select = ["E", "F", "W", "I", "UP", "B", "D", "G", "RUF", "S", "BLE", "ARG"]
@@ -16,4 +14,4 @@ convention = "google"
 
 [lint.per-file-ignores]
 "tests/**" = ["D", "S"]
-"notebooks/build_walkthrough.py" = ["E501"]  # markdown text of the cells
+"notebooks/**" = ["D"]  # helper functions of the walk-through

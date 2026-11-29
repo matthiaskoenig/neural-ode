@@ -29,12 +29,12 @@ dependencies = [
 	"python-libsbml>=5.20.4",
 	# arrays, autodiff, compilation
 	"jax>=0.4.35",
-	# concrete output times of the simulation
-	"numpy>=1.26",
-	# ODE solvers with gradients through the solve
-	"diffrax>=0.6.2",
-	# the model as a differentiable pytree
-	"equinox>=0.11.10",
+	# ODE solvers with gradients through the solve; events with a root finder
+	"diffrax>=0.7.2",
+	# the model as a differentiable pytree, the loops of the event engine
+	"equinox>=0.13",
+	# the root finders of the implicit solver and of the event triggers
+	"optimistix>=0.0.10",
 	# console output of scripts and the CLI
 	"rich>=13.9",
 ]
@@ -44,6 +44,7 @@ dependencies = [
 # results, requests for the download of the SBML test suite
 testsuite = [
 	"libroadrunner>=2.7.0",
+	"numpy>=1.26",
 	"pandas>=2.2",
 	"requests>=2.32",
 	"matplotlib>=3.9",
@@ -56,6 +57,9 @@ dev = [
 	"tox-uv>=1.16",
 	"pytest>=8.3",
 	"pytest-xdist>=3.6",
+	"nbconvert>=7.16",
+	"ipykernel>=6.29",
+	"networkx>=3.4",
 ]
 
 [project.scripts]

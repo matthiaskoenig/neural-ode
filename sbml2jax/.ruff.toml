@@ -16,4 +16,5 @@ convention = "google"
 [lint.per-file-ignores]
 "tests/**" = ["D", "S"]
 "examples/**" = ["D", "T201"]
+"notebooks/**" = ["D"]  # helper functions of the walk-through
 "src/sbml2jax/testsuite/cli.py" = ["D"]

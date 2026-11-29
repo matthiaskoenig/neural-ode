@@ -20,14 +20,14 @@ simulator.
   model, 51 states): all 257 outputs match roadrunner over a 24 h oral dose
   (relative 1e-5, absolute 1e-9), and the gradient of the plasma
   concentration agrees with finite differences
-  (`tests/test_models.py`, `examples/apixaban_example.py`). The glimepiride and
+  (`tests/test_models.py`, `examples/verify_model.py apixaban`). The glimepiride and
   dapagliflozin models pass the same checks. The models are downloaded at a
   pinned commit, see `examples/models/README.md`.
-- **SBML test suite** (3.5.0, all 1823 cases, `docs/testsuite.md`): 1001 pass,
-  2 fail, 655 unsupported, 165 skip. Every model the converter accepts is
-  simulated correctly except two cases with a parameter named `time`, which
-  roadrunner fails as well. The unsupported cases use events, algebraic rules,
-  delays, rateOf or rate rules of stoichiometries, see
+- **SBML test suite** (3.5.0, all 1823 cases, `docs/testsuite.md`): 1442 pass,
+  20 fail, 196 unsupported, 165 skip. The failures are stochastic tests of
+  events (11), triggers shorter than a solver step (4), events which change a
+  species and its compartment (3, open) and a parameter named `time` (2). The
+  unsupported cases use algebraic rules, delays or rateOf, see
   [conversion issues](docs/conversion-issues.md).
 
 ## Installation
@@ -75,7 +75,7 @@ code.
 ```bash
 uv run pytest                                # unit tests and the pinned models against roadrunner
 uv run sbml2jax-testsuite run --first 10     # SBML test suite cases (all: ~40 min on 2 CPUs)
-uv run python examples/apixaban_example.py
+uv run python examples/verify_model.py apixaban   # one model against roadrunner, gradient check
 ```
 
 Every case of the [SBML test suite](https://github.com/sbmlteam/sbml-test-suite)

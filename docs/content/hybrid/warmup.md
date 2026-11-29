@@ -32,20 +32,13 @@ uv run hybrid train configs/warmup_apixaban.toml      # about one minute on a CP
 | `hybrid train CONFIG` | generates the panel if it does not exist, trains the network and evaluates it |
 | `hybrid evaluate RUN` | writes the metrics and figures of a run again, from its saved weights |
 
-## In Google Colab
+## Walk-through
 
-Two notebooks install the package in Colab and write the generated files to Google Drive:
-
-| notebook | |
-| --- | --- |
-| [`warmup.ipynb`](https://colab.research.google.com/github/matthiaskoenig/neural-ode/blob/main/hybrid/notebooks/warmup.ipynb) | short: runs the commands above and shows the figures |
-| [`walkthrough.ipynb`](https://colab.research.google.com/github/matthiaskoenig/neural-ode/blob/main/hybrid/notebooks/walkthrough.ipynb) | the whole code of the package, file by file in the order of a run, with a cell after every step which runs it and shows its result |
-
-In the walk-through, a cell which starts with `%%source <file>` is that file of the repository: running it writes the file into the clone of the session, so the code is read, changed and run in the notebook. The last cells run the checks and push the changes to a branch for a pull request. The notebook is generated from the source files by `python notebooks/build_walkthrough.py` in `hybrid/` and never edited by hand; a test fails if it is not current.
+[Walk-through of the warm-up](walkthrough-warmup.md) follows the small case `warmup_absorption.toml` through every step below, with the code of each step and its result. It is the notebook `hybrid/notebooks/walkthrough_warmup.ipynb`, executed when the documentation is built; to run it yourself, open it with the environment of `hybrid/` (`uv sync --extra dev`) and choose the case, for example `warmup_apixaban`, in its first code cell.
 
 ## Generated files are not in the repository
 
-Datasets, weights, logs and figures are written below one directory, the environment variable `HYBRID_RUNS` (default `~/.cache/hybrid/runs`); in Colab it points to a folder of Google Drive. The repository holds what regenerates them: the code, the case and the seed.
+Datasets, weights, logs and figures are written below one directory, the environment variable `HYBRID_RUNS` (default `~/.cache/hybrid/runs`). The repository holds what regenerates them: the code, the case and the seed.
 
 ```text
 $HYBRID_RUNS/

@@ -1,0 +1,27 @@
+#!/usr/bin/env sh
+# Executes the walk-through notebooks of the modules, each in the environment of
+# its module, and writes them as pages of the documentation. The pages and their
+# figures are generated, not committed (see .gitignore). Run from anywhere:
+#
+#   sh docs/walkthroughs.sh
+set -eu
+docs=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# generated files of the hybrid notebook (datasets, runs) go to the temporary directory
+export HYBRID_RUNS="$work/runs"
+
+# page MODULE NOTEBOOK PAGE: executes MODULE/notebooks/NOTEBOOK.ipynb, writes content/PAGE.md
+page() {
+    module=$1 notebook=$2 page=$3
+    run="uv run --directory $docs/../$module --extra dev --locked jupyter nbconvert"
+    $run --to notebook --execute "notebooks/$notebook.ipynb" --output-dir "$work" --output "$notebook"
+    # figures of an earlier version of the page
+    rm -rf "$docs/content/${page}_files"
+    # a second pass merges the stream outputs, which the execution writes in pieces
+    $run --to markdown --CoalesceStreamsPreprocessor.enabled=True "$work/$notebook.ipynb" \
+        --output-dir "$docs/content/$(dirname "$page")" --output "$(basename "$page")"
+}
+
+page sbml2jax walkthrough sbml2jax/walkthrough
+page hybrid walkthrough_warmup hybrid/walkthrough-warmup

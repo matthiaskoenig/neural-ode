@@ -1,6 +1,6 @@
 # Installation
 
-Every module of the repository is a self-contained Python package in its own directory, with its own `pyproject.toml`, `uv.lock`, tests and CI workflow. Today there is one module, [`sbml2jax`](sbml2jax/index.md). It needs Python 3.11 or newer (3.11 so that it runs in Google Colab; development and CI use 3.13).
+Every module of the repository is a self-contained Python package in its own directory, with its own `pyproject.toml`, `uv.lock`, tests and CI workflow. Today there is one module, [`sbml2jax`](sbml2jax/index.md). It needs Python 3.11 or newer (3.11 so that it runs in Google Colab); development uses 3.13, CI tests 3.13 and 3.14.
 
 ## With pip
 

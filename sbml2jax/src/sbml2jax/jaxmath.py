@@ -174,6 +174,35 @@ def _join(args: list[Expr], operator: str, empty: str) -> Expr:
     return Expr("(" + f" {operator} ".join(a.code for a in args) + ")", deps)
 
 
+#: operators whose binary chains are read as one flat list of operands
+_ASSOCIATIVE = frozenset(
+    {libsbml.AST_PLUS, libsbml.AST_TIMES, libsbml.AST_LOGICAL_AND, libsbml.AST_LOGICAL_OR}
+)
+
+
+def _operands(node: libsbml.ASTNode) -> list[libsbml.ASTNode]:
+    """Return the operands of `node`, a chain of the same associative operator flattened.
+
+    libsbml reads the sum `a + b + c + ...` of a formula string as a chain of
+    binary nodes, so a sum of 1000 terms is 1000 levels deep. The chain is
+    walked with a stack instead of recursion, so its length is not limited
+    by the recursion depth of Python.
+    """
+    t = node.getType()
+    children = [node.getChild(k) for k in range(node.getNumChildren())]
+    if t not in _ASSOCIATIVE:
+        return children
+    operands: list[libsbml.ASTNode] = []
+    stack = list(reversed(children))
+    while stack:
+        child = stack.pop()
+        if child.getType() == t:
+            stack.extend(reversed([child.getChild(k) for k in range(child.getNumChildren())]))
+        else:
+            operands.append(child)
+    return operands
+
+
 def translate(
     node: libsbml.ASTNode,
     resolve: Callable[[str], str],
@@ -192,15 +221,29 @@ def translate(
         The expression and the identifiers it uses.
 
     Raises:
-        UnsupportedError: delay, lambda, unexpanded function calls, or rateOf
-            in a context without derivatives.
+        UnsupportedError: delay, lambda, unexpanded function calls, rateOf in
+            a context without derivatives, or math nested deeper than the
+            recursion limit of Python (a chain of one associative operator
+            is flat and has no such limit).
     """
+    try:
+        return _translate(node, resolve, rate_of)
+    except RecursionError as err:
+        raise UnsupportedError("math nested too deeply", libsbml.formulaToL3String(node)[:80]) from err
+
+
+def _translate(
+    node: libsbml.ASTNode,
+    resolve: Callable[[str], str],
+    rate_of: Callable[[str], Expr] | None,
+) -> Expr:
+    """Translate `node`, see `translate`."""
 
     def tr(n: libsbml.ASTNode) -> Expr:
-        return translate(n, resolve, rate_of)
+        return _translate(n, resolve, rate_of)
 
     t = node.getType()
-    children = [node.getChild(k) for k in range(node.getNumChildren())]
+    children = _operands(node)
 
     # numbers and constants
     if t == libsbml.AST_INTEGER:
@@ -319,3 +362,91 @@ def translate(
     if t == libsbml.AST_FUNCTION:
         raise UnsupportedError("function call", node.getName())
     raise UnsupportedError("formula node", f"{node.getName() or t}")
+
+
+#: relations which hold where the left operand minus the right one is positive,
+#: and those where it is negative
+_GREATER = frozenset({libsbml.AST_RELATIONAL_GT, libsbml.AST_RELATIONAL_GEQ})
+_LESS = frozenset({libsbml.AST_RELATIONAL_LT, libsbml.AST_RELATIONAL_LEQ})
+
+
+def _negated(expr: Expr) -> Expr:
+    return Expr(f"(-{expr.code})", expr.deps)
+
+
+def trigger_root(
+    node: libsbml.ASTNode,
+    resolve: Callable[[str], str],
+    rate_of: Callable[[str], Expr] | None = None,
+) -> Expr:
+    """Return the root function of an event trigger: positive where it holds.
+
+    An integrator finds the time at which a trigger changes as a root of a
+    continuous function whose sign is the truth value of the trigger:
+
+    - `a > b`, `a >= b` is `a - b`; `a < b`, `a <= b` is `b - a`; a relation of
+      more than two operands, `a < b < c`, is the minimum of its pairs;
+    - `x && y` is the minimum, `x || y` the maximum of the root functions of
+      the operands, `!x` is the negated root function of `x`;
+    - `xor(x, y)` is `max(min(x, -y), min(-x, y))`, `implies(x, y)` is
+      `max(-x, y)`;
+    - `true` is 1, `false` is -1, a number is true unless it is 0.
+
+    Strict and non-strict relations have the same root function; at the root
+    itself the trigger (`translate`) decides.
+
+    Args:
+        node: the math of the trigger.
+        resolve: see `translate`.
+        rate_of: see `translate`.
+
+    Returns:
+        The root function.
+
+    Raises:
+        UnsupportedError: a trigger without a continuous root function: an
+            equality or inequality, which holds at a single point, or a boolean
+            which is neither a relation, a logical operator nor a constant
+            (a boolean variable, a `piecewise`).
+    """
+    t = node.getType()
+    children = _operands(node)
+
+    if t in _GREATER or t in _LESS:
+        if len(children) < 2:
+            raise UnsupportedError("event trigger", "a relation of a single operand")
+        roots = []
+        for left, right in itertools.pairwise(children):
+            larger, smaller = (left, right) if t in _GREATER else (right, left)
+            a, b = translate(larger, resolve, rate_of), translate(smaller, resolve, rate_of)
+            roots.append(Expr(f"({a.code} - {b.code})", a.deps | b.deps))
+        return _fold("jnp.minimum", roots, number(1.0))
+    value = _literal(node)
+    if value is not None:
+        return number(-1.0 if value == 0 else 1.0)
+    if t == libsbml.AST_CONSTANT_TRUE:
+        return number(1.0)
+    if t == libsbml.AST_CONSTANT_FALSE:
+        return number(-1.0)
+    if t == libsbml.AST_LOGICAL_AND:
+        return _fold("jnp.minimum", [trigger_root(c, resolve, rate_of) for c in children], number(1.0))
+    if t == libsbml.AST_LOGICAL_OR:
+        return _fold("jnp.maximum", [trigger_root(c, resolve, rate_of) for c in children], number(-1.0))
+    if t == libsbml.AST_LOGICAL_NOT and len(children) == 1:
+        return _negated(trigger_root(children[0], resolve, rate_of))
+    if t == libsbml.AST_LOGICAL_XOR:
+        roots = [trigger_root(c, resolve, rate_of) for c in children]
+        if not roots:
+            return number(-1.0)
+        root = roots[0]
+        for other in roots[1:]:
+            only_first = _fold("jnp.minimum", [root, _negated(other)], number(1.0))
+            only_other = _fold("jnp.minimum", [_negated(root), other], number(1.0))
+            root = _fold("jnp.maximum", [only_first, only_other], number(-1.0))
+        return root
+    if t == libsbml.AST_LOGICAL_IMPLIES and len(children) == 2:
+        x, y = (trigger_root(c, resolve, rate_of) for c in children)
+        return _fold("jnp.maximum", [_negated(x), y], number(-1.0))
+    raise UnsupportedError(
+        "event trigger without a continuous root function", libsbml.formulaToL3String(node)
+    )

@@ -45,6 +45,8 @@ dev = [
 	"tox-uv>=1.16",
 	"pytest>=8.3",
 	"pytest-xdist>=3.6",
+	"nbconvert>=7.16",
+	"ipykernel>=6.29",
 ]
 
 [project.scripts]

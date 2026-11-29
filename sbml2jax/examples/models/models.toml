@@ -1,12 +1,25 @@
-# Pinned SBML models, read with `sbml2jax.pinned.read_pinned`.
+# SBML models, read with `sbml2jax.pinned.read_pinned`.
 #
-# A model is a table with the url of the SBML file ({ref} is replaced by the
-# ref), the commit as ref and the sha256 checksum of the file. The table
-# `verification` is read by `tests/test_models.py`: the dose (parameter id and
-# value) and the end of the simulation which is compared with roadrunner, and
-# the output and input parameter of the gradient check.
+# A published model is a table with the url of the SBML file ({ref} is replaced
+# by the ref), the commit as ref and the sha256 checksum of the file. A file of
+# this repository has a `path` instead, relative to this file. The table
+# `verification` is read by `tests/test_models.py`, `examples/verify_model.py`
+# and the walk-through (`notebooks/walkthrough.ipynb`): the dose (id of a state
+# or constant and value) and the end of the simulation which is compared with
+# roadrunner, and the output and input parameter of the gradient check.
 #
 # A new model is a new table; no code changes.
+
+# the small example model of the documentation, the default of the walk-through
+[absorption]
+path = "../../../docs/content/examples/absorption.xml"
+
+[absorption.verification]
+dose_id = "Agut"  # amount in the gut
+dose = 10.0
+end = 240.0  # [min]
+output = "C"  # plasma concentration
+parameter = "CL"  # clearance
 
 [apixaban]
 url = "https://raw.githubusercontent.com/matthiaskoenig/apixaban-model/{ref}/models/apixaban_body_flat.xml"

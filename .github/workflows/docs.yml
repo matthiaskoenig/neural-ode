@@ -10,8 +10,10 @@ on:
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
+      - "sbml2jax/notebooks/**"
       - "hybrid/src/**"
       - "hybrid/configs/**"
+      - "hybrid/notebooks/**"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
@@ -20,8 +22,10 @@ on:
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
+      - "sbml2jax/notebooks/**"
       - "hybrid/src/**"
       - "hybrid/configs/**"
+      - "hybrid/notebooks/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -54,6 +58,9 @@ jobs:
         run: |
           uv run --directory ../sbml2jax --frozen sbml2jax ../docs/content/examples/absorption.xml -o ../docs/content/examples/absorption.py
           git diff --exit-code content/examples/absorption.py
+      - name: Execute the walk-through notebooks into pages
+        # each in the environment of its module; the pages are generated, not committed
+        run: sh walkthroughs.sh
       - name: Build the documentation
         # --strict turns a broken link or a missing included file into a failure
         run: uv run zensical build --clean --strict

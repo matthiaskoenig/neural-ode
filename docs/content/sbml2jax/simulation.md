@@ -18,7 +18,7 @@ model = JaxModel.from_sbml(sbml_path)
 
 ## Simulating
 
-`simulate(ts, segments=None, settings=None)` returns the outputs at the times `ts`, an array of shape `(len(ts), len(OUTPUTS))`. The simulation starts at `ts[0]` with the states and constants of `initial(p, ts[0])`.
+`simulate(ts, segments=None, settings=None)` returns the outputs at the times `ts`, an array of shape `(len(ts), len(OUTPUTS))`. The simulation starts at `ts[0]` with the states and constants of `initial(p, ts[0])`; the output times must not decrease.
 
 ```python
 import jax.numpy as jnp
@@ -44,6 +44,20 @@ ys = model.simulate(ts, bid)
 - Initial assignments are not evaluated again after a change, which matches roadrunner when a value is set during a timecourse.
 - An output time equal to the end of a segment belongs to the next segment, so it shows the value after the change; the last segment includes its end.
 - Without segments there is one segment from `ts[0]` to `ts[-1]` without changes.
+- The ends and the values of the changes may be traced (`jax.jit`, `jax.vmap`), only the number of segments is fixed.
+
+## Events
+
+The events of a model are executed during the simulation, with their trigger, delay, priority, `persistent`, `initialValue` and `useValuesFromTriggerTime`, as SBML Level 3 defines them:
+
+1. The integration stops where a trigger changes, a root of a continuous function of the trigger which diffrax locates in the step (for `a > b` the function `a - b`, for `x && y` the minimum of the functions of `x` and `y`), and at the execution of a delayed event.
+2. A trigger which turned true schedules its event at the time plus its delay, with the values of its assignments from that time if it uses the values from the trigger time. A trigger which turned false drops the executions of its event unless it is persistent.
+3. The executions due are executed one by one, the highest priority first (no priority is 0), ties in the order of the model. After each execution the triggers are evaluated again, so an event can trigger or drop another one.
+4. The integration restarts with the states and constants after the events. An output time at an event shows the values after it.
+
+The event engine runs inside JAX, in the loops of `equinox.internal` on which diffrax builds its adjoints. So `jax.jit`, `jax.vmap` and `jax.grad` work with events, and the derivative includes the shift of an event time with the inputs, e.g. of a dose at the time `t_dose` with respect to `t_dose`. Events and [segments](#segments) can be combined; a change of a segment can turn a trigger.
+
+A trigger is found at the end of a step of the solver, which is at most `max_step` long: a trigger which holds for a shorter time than a step can be stepped over. A smaller `max_step` finds it. Triggers without a continuous function, an equality `time == 1` or a boolean variable, are not supported.
 
 ## Inputs
 
@@ -62,9 +76,17 @@ heavy = model.with_inputs({"BW": 100.0})
 | field | default | content |
 | --- | --- | --- |
 | `rtol`, `atol` | 1e-8, 1e-10 | tolerances of the `PIDController` |
-| `max_steps` | 100000 | maximal number of steps per segment |
+| `max_steps` | 100000 | maximal number of steps of one integration (between two changes or events) |
 | `dt0` | `None` | initial step, chosen by diffrax if `None` |
-| `solver` | `"Kvaerno5"` | name of a diffrax solver class; Kvaerno5 is implicit, for stiff PBPK models |
+| `solver` | `"Kvaerno5"` | name of a diffrax solver class; Kvaerno5 is implicit, for stiff PBPK models. An implicit solver solves its nonlinear equations with `Chord`, see below |
+| `max_step` | `None` | largest step; `None` is the distance of the output times, `(ts[-1] - ts[0]) / (len(ts) - 1)` |
+| `adjoint` | `"RecursiveCheckpointAdjoint"` | name of a diffrax adjoint class: how the simulation is differentiated, see [Gradients](#gradients) |
+| `max_segments` | 100000 | events: maximal number of integrations between the changes of the triggers |
+| `max_pending` | `None` | events: maximal number of scheduled executions at a time; `None` is 100, at least twice the number of events |
+
+Without events, the steps end at the output times (`step_ts`), so the values there are those of the solver and not of its interpolation. With events they are interpolated in the steps, since `step_ts` differentiates the start of an integration, an event time, wrongly (diffrax 0.7.2).
+
+`Chord` is the chord method of diffrax (`VeryChord`) which also ends at an increment below 1 % of the tolerances. `VeryChord` takes a ratio of two increments above 2 for a divergence; for a stage whose prediction is exact, e.g. of a rate which is almost constant, both increments are rounding errors, their ratio is random, and every step is rejected.
 
 ```python
 ys = model.simulate(ts, bid, SolverSettings(rtol=1e-10, atol=1e-12))
@@ -83,16 +105,23 @@ def loss(model: JaxModel) -> jax.Array:
 grad = jax.grad(loss)(model)  # a JaxModel, grad.p holds d loss / d p
 ```
 
-diffrax differentiates through the solve; the gradient also passes through the initial assignments of the model, which `initial` evaluates from `p`.
+diffrax differentiates through the solve; the gradient also passes through the initial assignments of the model, which `initial` evaluates from `p`, and through the times of events.
+
+`SolverSettings(adjoint=...)` chooses how: `"RecursiveCheckpointAdjoint"` (the default) for reverse mode, `jax.grad`; `"ForwardMode"` for forward mode, `jax.jacfwd` and `jax.jvp`, which is faster for a Jacobian with respect to few inputs; `"DirectAdjoint"` for both, at a longer compilation.
+
+```python
+forward = SolverSettings(adjoint="ForwardMode")
+jacobian = jax.jacfwd(lambda p: JaxModel(p=p, module=model.module).simulate(ts, bid, forward))(model.p)
+```
 
 ## Compilation and batching
 
-The output times `ts` and the segment ends fix the structure of the solve: they are assigned to segments in Python and must be concrete, also inside `jax.jit`. Everything else may be traced: the inputs `p` and the values of the changes of a segment, for example the dose. So `simulate` is compiled with `jax.jit` and batched over subjects and doses with `jax.vmap`:
+Only the number of output times and of segments fixes the structure of the solve. Everything else may be traced: the inputs `p`, the output times `ts`, the ends of the segments and the values of their changes, for example the dose. So `simulate` is compiled with `jax.jit` and batched over subjects, doses and sampling times with `jax.vmap`:
 
 ```python
 import numpy as np
 
-ts = np.linspace(0, 24 * 60, 49)  # concrete, closed over
+ts = np.linspace(0, 24 * 60, 49)
 k = model.module.INPUTS.index("BW")
 
 def subject(weight: jax.Array, dose: jax.Array) -> jax.Array:
@@ -103,7 +132,7 @@ batch = jax.jit(jax.vmap(subject))
 ys = batch(jnp.asarray([55.0, 75.0, 100.0]), jnp.asarray([2.5, 10.0, 25.0]))  # (3, 49, outputs)
 ```
 
-The function is compiled once; further calls with other values reuse it. Passing `ts` as an argument of the jitted function raises a `TypeError`. `tests/test_jit.py` checks that jitted, batched and eager simulations and their gradients agree.
+The function is compiled once; further calls with other values reuse it, also with other output times of the same number, so patients with their own sampling times can be batched: `jax.vmap(lambda ts: model.simulate(ts))(sampling_times)`. `tests/test_jit.py` checks that jitted, batched and eager simulations and their gradients agree, `tests/test_events.py` the same with events.
 
 ## The right-hand side
 
