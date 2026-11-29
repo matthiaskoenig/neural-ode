@@ -8,23 +8,23 @@ Categories: `pass` converted and the JAX simulation matches, `fail` converted bu
 
 | pass | fail | unsupported | skip | total |
 | --- | --- | --- | --- | --- |
-| 1001 | 2 | 655 | 165 | 1823 |
+| 1442 | 20 | 196 | 165 | 1823 |
 
 Status per stage:
 
 | stage | pass | fail | skip |
 | --- | --- | --- | --- |
 | `roadrunner` | 1495 | 163 | 165 |
-| `sbml2jax` | 1003 | 655 | 165 |
-| `jax` | 1001 | 2 | 820 |
+| `sbml2jax` | 1462 | 196 | 165 |
+| `jax` | 1442 | 20 | 361 |
 
 ## `roadrunner`: failures and skips by reason
 
 | reason | cases | ids |
 | --- | --- | --- |
 | skip: no L3V2 file | 131 | 00059, 00068, 00069, 00070, 00129, 00130, 00131, 00134, 00388, 00391, 00394, 00445, 00448, 00451, 00516, … |
-| fail: RuntimeError: Unable to support algebraic rules.  The formula '…' is not supported., at rrllvm::LLVMModelDataSymbols::LLVMModelDataSymbols | 108 | 00039, 00040, 00182, 00184, 00531, 00532, 00533, 00534, 00535, 00536, 00537, 00538, 00539, 00540, 00541, … |
-| fail: RuntimeError: Unable to support delay differential equations.  The function '…' is not supported., at llvm::Value* rrllvm::ASTNodeCodeGen::delayExprCodeGen | 49 | 00937, 00938, 00939, 00940, 00941, 00942, 00943, 00981, 00982, 00984, 00985, 01173, 01176, 01318, 01319, … |
+| fail: RuntimeError: Unable to support algebraic rules.  The formula '…' is not supported., at ??0LLVMModelDataSymbols@rrllvm@@QEAA@PEBVModel@libsbml@@I@Z | 108 | 00039, 00040, 00182, 00184, 00531, 00532, 00533, 00534, 00535, 00536, 00537, 00538, 00539, 00540, 00541, … |
+| fail: RuntimeError: Unable to support delay differential equations.  The function '…' is not supported., at ?delayExprCodeGen@ASTNodeCodeGen@rrllvm@@AEAAPEAVValue@llvm@@PEBVASTNode@libsbml@@@Z | 49 | 00937, 00938, 00939, 00940, 00941, 00942, 00943, 00981, 00982, 00984, 00985, 01173, 01176, 01318, 01319, … |
 | skip: test type FluxBalanceSteadyState | 34 | 01186, 01187, 01188, 01189, 01190, 01191, 01192, 01193, 01194, 01195, 01196, 01606, 01607, 01608, 01609, … |
 | fail: exceeds the tolerance | 4 | 01130, 01131, 01132, 01511 |
 | fail: duplicate column names | 2 | 01820, 01821 |
@@ -33,19 +33,20 @@ Status per stage:
 
 | reason | cases | ids |
 | --- | --- | --- |
-| fail: UnsupportedError: unsupported: events | 478 | 00026, 00041, 00071, 00072, 00073, 00074, 00172, 00348, 00349, 00350, 00351, 00352, 00353, 00354, 00355, … |
 | skip: no L3V2 file | 131 | 00059, 00068, 00069, 00070, 00129, 00130, 00131, 00134, 00388, 00391, 00394, 00445, 00448, 00451, 00516, … |
-| fail: UnsupportedError: unsupported: algebraic rules | 88 | 00039, 00040, 00182, 00184, 00531, 00532, 00533, 00534, 00535, 00536, 00537, 00538, 00539, 00540, 00541, … |
-| fail: UnsupportedError: unsupported: rateOf | 38 | 01248, 01249, 01250, 01251, 01252, 01253, 01254, 01255, 01256, 01257, 01259, 01265, 01296, 01321, 01322, … |
+| fail: UnsupportedError: unsupported: algebraic rules | 108 | 00039, 00040, 00182, 00184, 00531, 00532, 00533, 00534, 00535, 00536, 00537, 00538, 00539, 00540, 00541, … |
+| fail: UnsupportedError: unsupported: delay | 44 | 00937, 00938, 00939, 00940, 00941, 00942, 00943, 00981, 00982, 00984, 00985, 01173, 01176, 01318, 01319, … |
+| fail: UnsupportedError: unsupported: rateOf | 41 | 01248, 01249, 01250, 01251, 01252, 01253, 01254, 01255, 01256, 01257, 01259, 01261, 01265, 01269, 01270, … |
 | skip: test type FluxBalanceSteadyState | 34 | 01186, 01187, 01188, 01189, 01190, 01191, 01192, 01193, 01194, 01195, 01196, 01606, 01607, 01608, 01609, … |
-| fail: UnsupportedError: unsupported: delay | 33 | 00937, 00938, 00939, 00940, 00941, 00942, 00943, 00981, 00982, 00985, 01173, 01176, 01318, 01319, 01320, … |
-| fail: UnsupportedError: unsupported: rate rule of a species reference | 18 | 01103, 01449, 01450, 01451, 01452, 01453, 01563, 01631, 01633, 01635, 01723, 01727, 01728, 01729, 01736, … |
+| fail: UnsupportedError: unsupported: event without a trigger | 2 | 01238, 01239 |
+| fail: UnsupportedError: unsupported: event trigger without a continuous root function | 1 | 00966 |
 
 ## `jax`: failures and skips by reason
 
 | reason | cases | ids |
 | --- | --- | --- |
-| skip: conversion failed | 655 | 00026, 00039, 00040, 00041, 00071, 00072, 00073, 00074, 00172, 00182, 00184, 00348, 00349, 00350, 00351, … |
+| skip: conversion failed | 196 | 00039, 00040, 00182, 00184, 00531, 00532, 00533, 00534, 00535, 00536, 00537, 00538, 00539, 00540, 00541, … |
 | skip: no L3V2 file | 131 | 00059, 00068, 00069, 00070, 00129, 00130, 00131, 00134, 00388, 00391, 00394, 00445, 00448, 00451, 00516, … |
 | skip: test type FluxBalanceSteadyState | 34 | 01186, 01187, 01188, 01189, 01190, 01191, 01192, 01193, 01194, 01195, 01196, 01606, 01607, 01608, 01609, … |
+| fail: exceeds the tolerance | 18 | 00952, 00964, 00965, 01466, 01506, 01511, 01580, 01588, 01590, 01591, 01594, 01599, 01605, 01626, 01627, … |
 | fail: ValueError: cannot insert time, already exists | 2 | 01820, 01821 |

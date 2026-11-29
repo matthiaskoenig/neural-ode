@@ -10,6 +10,10 @@ on:
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
+      - "sbml2jax/notebooks/**"
+      - "hybrid/src/**"
+      - "hybrid/configs/**"
+      - "hybrid/notebooks/**"
       - ".github/workflows/docs.yml"
   pull_request:
     branches: [main]
@@ -18,6 +22,10 @@ on:
       - "sbml2jax/src/**"
       - "sbml2jax/docs/**"
       - "sbml2jax/examples/**"
+      - "sbml2jax/notebooks/**"
+      - "hybrid/src/**"
+      - "hybrid/configs/**"
+      - "hybrid/notebooks/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
 
@@ -50,6 +58,18 @@ jobs:
         run: |
           uv run --directory ../sbml2jax --frozen sbml2jax ../docs/content/examples/absorption.xml -o ../docs/content/examples/absorption.py
           git diff --exit-code content/examples/absorption.py
+      - name: Put libpython on the library search path
+        # the extension of libroadrunner links against libpython3.X.so.1.0, which the
+        # standalone interpreters of uv ship but never load; the sbml2jax walk-through
+        # imports roadrunner (same fix as in sbml2jax.yml)
+        run: |
+          uv python install 3.13
+          prefix="$("$(uv python find --no-project 3.13)" -c 'import sys; print(sys.base_prefix)')"
+          echo "LD_LIBRARY_PATH=${prefix}/lib" >> "$GITHUB_ENV"
+        shell: bash
+      - name: Execute the walk-through notebooks into pages
+        # each in the environment of its module; the pages are generated, not committed
+        run: sh walkthroughs.sh
       - name: Build the documentation
         # --strict turns a broken link or a missing included file into a failure
         run: uv run zensical build --clean --strict

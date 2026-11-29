@@ -6,7 +6,7 @@ Every work package is a module of the monorepo: a self-contained Python package 
 
 | work package | content | module | status |
 | --- | --- | --- | --- |
-| 1 | SBML to differentiable JAX code, diffrax simulation, verification against roadrunner and the SBML test suite | [`sbml2jax`](sbml2jax/index.md) | done: apixaban model verified, 1001 of 1823 test suite cases pass |
+| 1 | SBML to differentiable JAX code, diffrax simulation, verification against roadrunner and the SBML test suite | [`sbml2jax`](sbml2jax/index.md) | done: apixaban model verified, 1442 of 1823 test suite cases pass |
 | 2 | hybrid models: three placements of a neural network in the apixaban model (covariates, effects, absorption), training and validation | `hybrid` | in progress |
 | 3 | evaluation of the hybrid models against the mechanistic model and the data | | planned |
 | 4 | export of the hybrid models in PEtab SciML | | planned |
@@ -19,13 +19,13 @@ Every work package is a module of the monorepo: a self-contained Python package 
 - [x] Apixaban model: all outputs match roadrunner, gradients match finite differences
 - [x] Published models pinned to a commit and a checksum instead of copies; glimepiride and dapagliflozin models verified with the same test
 - [x] SBML test suite run with a regression gate in CI
-- [ ] Events as diffrax events (root finding and restart), see [Conversion issues](sbml2jax/conversion-issues.md)
+- [x] Events as diffrax events (root finding and restart, inside JAX), output times which may be traced, and the further functions of the conversion adopted from sbmlode, see [Adopted from sbmlode](sbml2jax/sbmlode.md)
 
 ## Work package 2: hybrid models
 
 A new module `hybrid/`, which imports `sbml2jax` as a package; the converter stays unchanged. Each variant is trained and validated on its own data, see [Hybrid models](hybrid/index.md).
 
-- [ ] Neural networks on example data (no hybrid model): small networks trained on synthetic data to set up and test the training pipeline
+- [x] Neural networks on example data (no hybrid model): a network trained on a simulated panel of patients to set up and test the training pipeline, see [Warm-up](hybrid/warmup.md)
 - [x] Prerequisite: simulation compiled with `jax.jit` and batched with `jax.vmap` over subjects and doses
 - [ ] Prerequisites: common training setup (experiments, parameter mask, NLL loss, Adam then L-BFGS) and a test that every hybrid model equals the mechanistic model at initialization
 - [ ] Variant A, covariate model: a network maps covariates (renal and hepatic function, body weight, age) to scaling factors of the renal and hepatic clearance, evaluated once before the simulation

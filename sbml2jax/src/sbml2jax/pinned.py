@@ -16,6 +16,10 @@ use, so a simulation always runs the model it names.
 A branch such as `main` instead of a commit is for trying out the current
 state of a model: it has no checksum, is downloaded on every call and logs a
 warning. Results which must be reproducible use a commit.
+
+A file of the repository itself, such as the example model of the
+documentation, needs no pin: it is a `LocalModel`, which `fetch` returns as it
+is. A models file holds both kinds (`read_pinned`).
 """
 
 import hashlib
@@ -122,6 +126,19 @@ class PinnedModel:
         return (cache or cache_dir()) / "models" / self.name / self.ref / self.filename
 
 
+@dataclass(frozen=True)
+class LocalModel:
+    """An SBML file of the repository itself, versioned with it, so it needs no pin.
+
+    Attributes:
+        name: short name of the model.
+        path: the SBML file.
+    """
+
+    name: str
+    path: Path
+
+
 def sha256sum(path: Path) -> str:
     """Return the sha256 checksum of a file in hexadecimal."""
     digest = hashlib.sha256()
@@ -131,25 +148,29 @@ def sha256sum(path: Path) -> str:
     return digest.hexdigest()
 
 
-def fetch(model: PinnedModel, cache: Path | None = None) -> Path:
+def fetch(model: PinnedModel | LocalModel, cache: Path | None = None) -> Path:
     """Return the path of the SBML file of `model`, downloaded on first use.
 
     A model pinned to a commit is downloaded once; the checksum is verified
     after the download and on every later call, and a cached file which no
     longer has it is downloaded again. A model on a branch or tag is
-    downloaded on every call.
+    downloaded on every call. A local model is its own file.
 
     Args:
         model: the model to fetch.
         cache: cache root, `cache_dir()` by default.
 
     Returns:
-        The path of the SBML file in the cache.
+        The path of the SBML file in the cache, or of the local file.
 
     Raises:
         ChecksumError: if the downloaded file has not the pinned checksum.
-        PinnedModelError: if the download fails.
+        PinnedModelError: if the download fails or a local file does not exist.
     """
+    if isinstance(model, LocalModel):
+        if not model.path.is_file():
+            raise PinnedModelError(f"Model {model.name!r}: the file {model.path} does not exist")
+        return model.path
     path = model.cache_path(cache)
     if model.pinned:
         if path.is_file():
@@ -201,12 +222,14 @@ def _download(model: PinnedModel, f_out: Any) -> None:
         raise PinnedModelError(f"Download of model {model.name!r} from {url} failed: {err}") from err
 
 
-def read_pinned(path: Path) -> dict[str, PinnedModel]:
-    """Read the pinned models of a TOML file.
+def read_pinned(path: Path) -> dict[str, PinnedModel | LocalModel]:
+    """Read the models of a TOML file.
 
-    Every table of the file is a model with the keys `url`, `ref` and, for a
-    commit, `sha256`. Further keys and sub-tables belong to the user of the
-    file (for example the settings of a verification) and are ignored here.
+    Every table of the file is a model: a pinned model with the keys `url`,
+    `ref` and, for a commit, `sha256`, or a local model with the key `path`,
+    relative to the TOML file. Further keys and sub-tables belong to the user
+    of the file (for example the settings of a verification) and are ignored
+    here.
 
     Args:
         path: the TOML file.
@@ -222,10 +245,17 @@ def read_pinned(path: Path) -> dict[str, PinnedModel]:
             tables: Mapping[str, Any] = tomllib.load(f_in)
     except (OSError, tomllib.TOMLDecodeError) as err:
         raise PinnedModelError(f"Could not read the pinned models in {path}: {err}") from err
-    models = {}
+    models: dict[str, PinnedModel | LocalModel] = {}
     for name, table in tables.items():
         if not isinstance(table, Mapping):
             raise PinnedModelError(f"{path}: {name!r} is not a table of a model")
+        if "path" in table:
+            if not isinstance(table["path"], str) or {"url", "ref", "sha256"} & set(table):
+                raise PinnedModelError(
+                    f"{path}: model {name!r} needs either a text `path` or `url` and `ref`"
+                )
+            models[name] = LocalModel(name=name, path=(path.parent / table["path"]).resolve())
+            continue
         missing = [key for key in ("url", "ref") if not isinstance(table.get(key), str)]
         if missing:
             raise PinnedModelError(f"{path}: model {name!r} needs the text keys {missing}")

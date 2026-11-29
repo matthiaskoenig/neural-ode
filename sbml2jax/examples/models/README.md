@@ -1,10 +1,12 @@
 # Models
 
-The models of the examples and of the verification are not copied into this
-repository. `models.toml` pins each one to a commit of its source repository
+The published models of the examples and of the verification are not copied
+into this repository. `models.toml` pins each one to a commit of its source repository
 and to the sha256 checksum of the SBML file; `sbml2jax.pinned.fetch` downloads
 the file into the cache (`~/.cache/sbml2jax/models/`, or `SBML2JAX_CACHE`) on
-first use and verifies the checksum on every use.
+first use and verifies the checksum on every use. The small example model
+`absorption` of the documentation is a file of this repository; its table has
+a `path` instead of `url`, `ref` and `sha256`.
 
 | model | source | reference | license |
 | --- | --- | --- | --- |

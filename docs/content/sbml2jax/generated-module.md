@@ -34,6 +34,9 @@ The module is regenerated and compared with this file when the documentation is 
 | `initial(p, t=0.0)` | the states `y0` and the constants `c` from the inputs |
 | `rhs(t, y, c)` | the derivatives of the states, the right-hand side for diffrax |
 | `outputs(t, y, c)` | the values of `OUTPUTS` at one time point |
+| `EVENTS` | the ids of the events, empty for a model without events |
+
+A model with events has in addition `EVENT_INITIAL_VALUES`, `EVENT_PERSISTENT`, `EVENT_USE_TRIGGER_VALUES`, `EVENT_WIDTH` (the most assignments of an event) and the functions which the [event engine](simulation.md#events) calls: `event_triggers(t, y, c)` (the root function of each trigger), `event_conditions(t, y, c)` (whether each trigger holds), `event_priorities(t, y, c)`, and `event_delay(k, t, y, c)`, `event_values(k, t, y, c)` and `event_assign(k, t, y, c, values)` of the event `k`, which select the function of the event with `jax.lax.switch`, so a function of another event is not evaluated.
 
 Some things to note in the example:
 

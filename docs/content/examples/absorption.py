@@ -59,6 +59,8 @@ SPECIES = {
     'C': ('Vplasma', False),
 }
 
+EVENTS = ()
+
 
 def initial(p, t=0.0):
     """Return the states `y0` and the constants `c` at the start time `t`."""

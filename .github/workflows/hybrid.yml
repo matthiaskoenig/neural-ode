@@ -37,12 +37,18 @@ jobs:
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.13 is the version of development (.python-version), 3.14 is tested in addition
+        python: ["3.13", "3.14"]
+    name: tests (python ${{ matrix.python }})
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python }}
           enable-cache: true
           cache-dependency-glob: hybrid/uv.lock
       - name: Unit tests
-        run: uvx --with tox-uv tox -e py3.13 -- --durations=15
+        run: uvx --with tox-uv tox -e py${{ matrix.python }} -- --durations=15

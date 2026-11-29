@@ -41,3 +41,5 @@ sbml2jax-testsuite report              # rerender the report from the results
 ```
 
 `run` writes the results to `testsuite/results.json` and the report to `docs/testsuite.md` in the `sbml2jax` directory. Both are committed; the documentation includes the report.
+
+The notebook `sbml2jax/notebooks/walkthrough_testsuite.ipynb` does the same step by step: it downloads the suite, shows what one case runs, runs all cases (or those of `CASES`), compares them with the committed results (regressions and improvements), summarizes them by category and reason, and writes the results and the report. Each case runs at most 120 s; Windows has no `signal.alarm`, there the limit is not enforced.

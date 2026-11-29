@@ -8,9 +8,11 @@ Stages of a case, each `pass`, `fail` or `skip`:
 3. `jax`: the module simulated with diffrax, compared with the expected
    results (the verification of work package 1).
 
-A stage after a failed conversion is skipped. Every case runs in a worker
-process of its own with a time limit, so a crash or a hanging solve fails the
-case and not the run.
+A stage after a failed conversion is skipped. The cases run in worker
+processes with a time limit per case (`signal.alarm`), so a hanging solve
+fails the case and not the run. Windows has no `signal.alarm`: there the time
+limit is not enforced, and the limits of the solver (`max_steps`, and for
+events `max_segments`) end a solve which does not finish.
 """
 
 import multiprocessing
@@ -126,19 +128,32 @@ def _timeout(signum: int, frame: Any) -> None:  # noqa: ARG001
 
 
 def _worker(case_dir: Path) -> CaseResult:
-    """Load and run one case in a worker process, with the time limit."""
+    """Load and run one case in a worker process, with the time limit.
+
+    The compiled functions of a case are of no use to the next case, which
+    compiles its own model; without clearing the caches of JAX a worker grows
+    by about 15 MB per case, to some GB before it is replaced.
+    """
+    import jax
+
     from sbml2jax.testsuite.cases import load_case
 
     case = load_case(case_dir)
-    signal.signal(signal.SIGALRM, _timeout)
-    signal.alarm(TIMEOUT)
     try:
-        return run_case(case)
-    except TimeoutError as err:
-        fail = StageResult("fail", str(err))
-        return CaseResult(case.id, {"roadrunner": fail, "sbml2jax": fail, "jax": fail}, list(case.test_tags))
+        if not hasattr(signal, "SIGALRM"):  # Windows
+            return run_case(case)
+        signal.signal(signal.SIGALRM, _timeout)
+        signal.alarm(TIMEOUT)
+        try:
+            return run_case(case)
+        except TimeoutError as err:
+            fail = StageResult("fail", str(err))
+            stages = {"roadrunner": fail, "sbml2jax": fail, "jax": fail}
+            return CaseResult(case.id, stages, list(case.test_tags))
+        finally:
+            signal.alarm(0)
     finally:
-        signal.alarm(0)
+        jax.clear_caches()
 
 
 def run_suite(

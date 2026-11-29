@@ -1,8 +1,9 @@
 """Reading and preparing SBML models with libsbml.
 
-`read_document` reads an SBML file, flattens hierarchical models (comp package)
-and expands the calls of function definitions, so the converter only sees
-core SBML formulas without user functions.
+`read_document` reads an SBML file, flattens hierarchical models (comp package),
+expands the calls of function definitions and converts level 1 and 2 to
+level 3 version 2, so the converter only sees core SBML L3 formulas without
+user functions.
 """
 
 import logging
@@ -39,7 +40,7 @@ def _messages(doc: libsbml.SBMLDocument, errors_only: bool = True) -> str:
 
 
 def read_document(sbml_path: Path) -> libsbml.SBMLDocument:
-    """Read `sbml_path`, flatten comp models and expand function definitions.
+    """Read `sbml_path`, flatten comp models, expand function definitions, convert to L3V2.
 
     Args:
         sbml_path: path of the SBML file.
@@ -64,4 +65,12 @@ def read_document(sbml_path: Path) -> libsbml.SBMLDocument:
 
     if doc.getModel().getNumFunctionDefinitions():
         _convert(doc, "expandFunctionDefinitions", "expand function definitions")
+
+    if (doc.getLevel(), doc.getVersion()) < (3, 1):
+        # level 1 and 2 are read as level 3 version 2, whose semantics the
+        # analysis implements (defaults of events, stoichiometries, units)
+        level = f"L{doc.getLevel()}V{doc.getVersion()}"
+        if not doc.setLevelAndVersion(3, 2, False):
+            raise SBMLError(f"SBML {level} cannot be converted to L3V2: {_messages(doc)}")
+        logger.info("%s converted from %s to L3V2", sbml_path.name, level)
     return doc

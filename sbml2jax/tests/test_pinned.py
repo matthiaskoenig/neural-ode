@@ -14,7 +14,15 @@ import pytest
 from sbml2jax import pinned
 from sbml2jax.cache import CACHE_ENV, cache_dir
 from sbml2jax.model import JaxModel
-from sbml2jax.pinned import ChecksumError, PinnedModel, PinnedModelError, fetch, read_pinned, sha256sum
+from sbml2jax.pinned import (
+    ChecksumError,
+    LocalModel,
+    PinnedModel,
+    PinnedModelError,
+    fetch,
+    read_pinned,
+    sha256sum,
+)
 
 from .conftest import ABSORPTION
 
@@ -168,10 +176,14 @@ dose = 10.0
 [second]
 url = "https://example.org/{{ref}}/second.xml"
 ref = "main"
+
+[local]
+path = "models/local.xml"
 """
     )
     models = read_pinned(path)
-    assert list(models) == ["first", "second"]
+    assert list(models) == ["first", "second", "local"]
+    assert models["local"] == LocalModel("local", (tmp_path / "models" / "local.xml").resolve())
     assert models["first"] == PinnedModel("first", "https://example.org/{ref}/first.xml", COMMIT, SHA256)
     assert models["first"].resolved_url == f"https://example.org/{COMMIT}/first.xml"
     assert not models["second"].pinned
@@ -185,6 +197,8 @@ ref = "main"
         ('model = "https://example.org/{ref}/m.xml"\n', "not a table"),
         ('[model]\nurl = "https://example.org/{ref}/m.xml"\nref = "main"\nsha256 = 1\n', "must be text"),
         ("[model\n", "Could not read"),
+        ('[model]\npath = "m.xml"\nref = "main"\n', "either a text `path` or `url` and `ref`"),
+        ("[model]\npath = 1\n", "either a text `path` or `url` and `ref`"),
     ],
 )
 def test_read_pinned_errors(tmp_path: Path, text: str, match: str) -> None:
@@ -199,10 +213,22 @@ def test_read_pinned_missing_file(tmp_path: Path) -> None:
         read_pinned(tmp_path / "missing.toml")
 
 
+def test_fetch_local_model(tmp_path: Path) -> None:
+    """A local model is its own file; nothing is downloaded or cached."""
+    assert fetch(LocalModel("absorption", ABSORPTION), tmp_path / "cache") == ABSORPTION
+    assert not (tmp_path / "cache").exists()
+    with pytest.raises(PinnedModelError, match="does not exist"):
+        fetch(LocalModel("missing", tmp_path / "missing.xml"))
+
+
 def test_models_of_the_repository_are_pinned() -> None:
-    """The models file of the examples is valid without downloading anything."""
+    """The models file of the examples is valid without downloading anything.
+
+    Published models are pinned to a commit; local models are files of the repository.
+    """
     from .conftest import MODELS_TOML
 
     models = read_pinned(MODELS_TOML)
-    assert models
-    assert all(m.pinned for m in models.values())
+    assert any(isinstance(m, LocalModel) for m in models.values())
+    for m in models.values():
+        assert m.path.is_file() if isinstance(m, LocalModel) else m.pinned

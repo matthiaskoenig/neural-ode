@@ -14,3 +14,4 @@ convention = "google"
 
 [lint.per-file-ignores]
 "tests/**" = ["D", "S"]
+"notebooks/**" = ["D"]  # helper functions of the walk-through

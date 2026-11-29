@@ -1,7 +1,8 @@
 """Work package 1 milestone: published models match roadrunner, gradients are correct.
 
-The models are the pinned models of `examples/models/models.toml`. Every model
-is downloaded at its commit (cached, checksum verified) and runs through the
+The models are the models of `examples/models/models.toml`: the published ones
+are downloaded at their commit (cached, checksum verified), the example model
+of the documentation is a file of the repository. Every model runs through the
 same two checks; a new model is a new table in that file.
 """
 

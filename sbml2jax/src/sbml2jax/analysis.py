@@ -29,9 +29,18 @@ attribute. The attribute values are the inputs (`ModelSystem.inputs`, the `p`
 vector), so gradients reach every number of the model, also through the
 initial assignments.
 
-Not supported (raise `UnsupportedError`): events, algebraic rules, delays,
-fast reactions, rateOf in initial assignments and of rule targets, rate rules
-of species references.
+Events (`ModelSystem.events`) assign states or constants: the amount of a
+species in concentration is the assigned value times the size of its
+compartment after the event, so the amount is kept when an event changes the
+size; a species with a rate rule in concentration is rescaled with the sizes
+before and after the event.
+
+Defaults as in libroadrunner: a compartment without a size has the size 1, a
+reaction without a kinetic law has the rate 0.
+
+Not supported (raise `UnsupportedError`): algebraic rules, delays, fast
+reactions, rateOf in initial assignments and of rule targets, event triggers
+without a continuous root function (equalities, boolean variables).
 """
 
 import logging
@@ -41,7 +50,7 @@ from dataclasses import dataclass, field
 
 import libsbml
 
-from sbml2jax.jaxmath import Expr, UnsupportedError, number, translate
+from sbml2jax.jaxmath import Expr, UnsupportedError, number, translate, trigger_root
 from sbml2jax.variables import Names
 
 logger = logging.getLogger(__name__)
@@ -56,6 +65,43 @@ class SpeciesInfo:
     only_substance_units: bool
     amount: str | None
     """identifier of the amount, None if a rule determines the species"""
+
+
+@dataclass(frozen=True)
+class EventAssignment:
+    """An assignment of an event to a state or a constant."""
+
+    target: str
+    """identifier of the state or the constant"""
+    vector: str
+    """`y` for a state, `c` for a constant"""
+    value: Expr
+    """the assigned value of the SBML variable"""
+    compartment: str | None = None
+    """for a species in concentration: the compartment whose size after the
+    event converts the value into the amount, which is the target"""
+
+
+@dataclass(frozen=True)
+class EventInfo:
+    """An event: trigger, delay, priority and assignments."""
+
+    sid: str
+    trigger: Expr
+    """whether the trigger holds, a boolean"""
+    root: Expr
+    """continuous function of the trigger, positive where it holds"""
+    initial_value: bool
+    """value of the trigger before the start"""
+    persistent: bool
+    """whether a scheduled execution is kept when the trigger turns false"""
+    use_values_from_trigger_time: bool
+    delay: Expr | None
+    priority: Expr | None
+    assignments: tuple[EventAssignment, ...]
+    rescaled: tuple[tuple[str, str], ...] = ()
+    """(state, compartment) of the species with a rate rule in concentration
+    which the event does not assign: concentration * size before / size after"""
 
 
 @dataclass
@@ -76,13 +122,12 @@ class ModelSystem:
     outputs: dict[str, str] = field(default_factory=dict)
     """SBML id -> identifier of its value"""
     species: dict[str, SpeciesInfo] = field(default_factory=dict)
+    events: list[EventInfo] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
 def _check_supported(model: libsbml.Model) -> None:
     """Raise `UnsupportedError` for the constructs the converter cannot convert."""
-    if model.getNumEvents():
-        raise UnsupportedError("events", f"{model.getNumEvents()} events")
     for rule in model.getListOfRules():
         if rule.isAlgebraic() and rule.isSetMath():
             raise UnsupportedError("algebraic rules")
@@ -194,8 +239,6 @@ class _Builder:
         if sid in self.assignment_rules:
             self.system.computed[name] = translate(self.assignment_rules[sid], self.resolver(), self.rate_of)
         elif sid in self.rate_rules:
-            if isinstance(element, libsbml.SpeciesReference):
-                raise UnsupportedError("rate rule of a species reference", sid)
             self.add_state(name, translate(self.rate_rules[sid], self.resolver(), self.rate_of))
         else:
             self.system.constants.append(name)
@@ -314,7 +357,12 @@ class _Builder:
         """Add the rate of `reaction`, with its local parameters as inputs."""
         rid = reaction.getId()
         if not reaction.isSetKineticLaw() or not reaction.getKineticLaw().isSetMath():
-            self.system.warnings.append(f"reaction '{rid}' has no kinetic law, it is ignored")
+            # as in libroadrunner: the rate is 0
+            self.system.warnings.append(f"reaction '{rid}' has no kinetic law, its rate is 0")
+            name = self.name(rid)
+            self.system.outputs[rid] = name
+            self.system.computed[name] = number(0.0)
+            self.set_initial(name, number(0.0))
             return
         law = reaction.getKineticLaw()
         local: dict[str, str] = {}
@@ -368,6 +416,75 @@ class _Builder:
             return Expr(d, frozenset({d}))
         return Expr("0.0")
 
+    # events ----------------------------------------------------------------
+
+    def event_target(self, sid: str) -> EventAssignment:
+        """Return the assignment of an event to `sid` without its value."""
+        species = self.model.getSpecies(sid)
+        if species is not None and sid in self.system.species and self.system.species[sid].amount is not None:
+            info = self.system.species[sid]
+            amount = info.amount
+            assert amount is not None
+            vector = "y" if amount in self.system.states else "c"
+            compartment = None if info.only_substance_units else self.name(info.compartment)
+            return EventAssignment(amount, vector, Expr("0.0"), compartment)
+        name = self.name(sid)
+        if name in self.system.states:
+            return EventAssignment(name, "y", Expr("0.0"))
+        if name in self.system.constants:
+            return EventAssignment(name, "c", Expr("0.0"))
+        raise UnsupportedError("event assignment", f"'{sid}' is neither a state nor a constant")
+
+    def add_event(self, event: libsbml.Event) -> None:
+        """Add an event with its trigger, delay, priority and assignments."""
+        sid = event.getId() or f"event{len(self.system.events)}"
+        trigger = event.getTrigger()
+        if trigger is None or not trigger.isSetMath():
+            raise UnsupportedError("event without a trigger", sid)
+        resolve = self.resolver()
+        math = trigger.getMath()
+        delay = event.getDelay() if event.isSetDelay() else None
+        priority = event.getPriority() if event.isSetPriority() else None
+        assignments: list[EventAssignment] = []
+        assigned: set[str] = set()
+        for assignment in event.getListOfEventAssignments():
+            if not assignment.isSetMath():
+                continue
+            target = self.event_target(assignment.getVariable())
+            value = translate(assignment.getMath(), resolve, self.rate_of)
+            assignments.append(EventAssignment(target.target, target.vector, value, target.compartment))
+            assigned.add(target.target)
+        # a species with a rate rule in concentration keeps its amount when an
+        # event changes the size of its compartment
+        rescaled = tuple(
+            (self.name(info.sid), self.name(info.compartment))
+            for info in self.system.species.values()
+            if info.amount is None
+            and info.sid in self.rate_rules
+            and not info.only_substance_units
+            and self.name(info.sid) not in assigned
+        )
+        self.system.events.append(
+            EventInfo(
+                sid=sid,
+                trigger=translate(math, resolve, self.rate_of),
+                root=trigger_root(math, resolve, self.rate_of),
+                initial_value=trigger.getInitialValue() if trigger.isSetInitialValue() else True,
+                persistent=trigger.getPersistent() if trigger.isSetPersistent() else True,
+                use_values_from_trigger_time=(
+                    event.getUseValuesFromTriggerTime() if event.isSetUseValuesFromTriggerTime() else True
+                ),
+                delay=translate(delay.getMath(), resolve, self.rate_of)
+                if delay is not None and delay.isSetMath()
+                else None,
+                priority=translate(priority.getMath(), resolve, self.rate_of)
+                if priority is not None and priority.isSetMath()
+                else None,
+                assignments=tuple(assignments),
+                rescaled=rescaled,
+            )
+        )
+
     # model -----------------------------------------------------------------
 
     def build(self) -> ModelSystem:
@@ -387,7 +504,14 @@ class _Builder:
             self.name(sid)
 
         for compartment in model.getListOfCompartments():
-            value = compartment.getSize() if compartment.isSetSize() else None
+            if compartment.isSetSize():
+                value = compartment.getSize()
+            else:
+                # as in libroadrunner: a compartment without a size has the size 1
+                value = 1.0
+                sid = compartment.getId()
+                if sid not in self.initial_assignments and sid not in self.assignment_rules:
+                    self.system.warnings.append(f"compartment '{sid}' has no size, 1 is used")
             self.add_value_symbol(compartment, value)
         for parameter in model.getListOfParameters():
             value = parameter.getValue() if parameter.isSetValue() else None
@@ -408,6 +532,9 @@ class _Builder:
             dummy = self.names.get("#dummy", "dummy_state")
             self.system.initial[dummy] = number(0.0)
             self.add_state(dummy, number(0.0))
+
+        for event in model.getListOfEvents():
+            self.add_event(event)
 
         for warning in self.system.warnings:
             logger.warning(warning)
