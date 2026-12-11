@@ -16,8 +16,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from hybridode import simple_nn_surrogate
 from hybridode.config import read_data_config, read_learning_config
+from hybridode.training.train import train
 
 CONFIGS = Path(__file__).parents[1] / "configs"
 DEFAULT_DATA = CONFIGS / "data" / "apixaban.toml"
@@ -29,7 +29,7 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     data = read_data_config(Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_DATA)
     learning = read_learning_config(Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_NETWORK)
-    run = simple_nn_surrogate.train(data, learning)
+    run = train(data, learning)
     metrics = json.loads((run / "metrics.json").read_text())
     print(
         f"\n{data.name}, {learning.name}: {metrics['n_train']} training and"

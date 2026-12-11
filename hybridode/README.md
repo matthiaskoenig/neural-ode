@@ -46,10 +46,10 @@ src/hybridode/
   config.py      reads and checks a case
   data/          population, simulation of the panel, noise, split, files
   nn/            the network of the SimpleNN-Surrogate (generic parts: ../mlcore)
-  evaluation/    metrics and figures
-  variants/      the hybrid models (next steps)
+  training/      loss, seeds, a training run and its saved model
+  evaluation/    metrics and figures of a run
+  variants/      the model of each variant (so far the SimpleNN-Surrogate)
   runs.py        where generated files go, and what produced them
-  simple_nn_surrogate.py  the SimpleNN-Surrogate: generate, train, evaluate
   cli.py         the command `hybridode`
 ```
 

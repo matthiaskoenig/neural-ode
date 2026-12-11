@@ -1,1 +1,1 @@
-"""The hybrid models: networks of `hybridode.nn` in the mechanistic model (variants A, B and C)."""
+"""The models of the variants: the surrogates and the hybrid models, built from `hybridode.nn`."""

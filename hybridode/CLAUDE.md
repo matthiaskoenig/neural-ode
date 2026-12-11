@@ -55,7 +55,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   model (`docs/content/examples/absorption.xml`); `data/apixaban.toml`
   with `networks/mlp.toml` the SimpleNN-Surrogate of the documentation.
 - `src/hybridode/data/`: `population.py` (sampling), `simulate.py` (batched panel,
-  noise), `dataset.py` (`Panel`, split by patient), `io.py`.
+  noise), `dataset.py` (`Panel`, split by patient), `io.py` (the panel file;
+  `dataset()` loads or generates it).
 - `src/hybridode/nn/simple_nn.py`: `SimpleNN`, built from `mlcore.mlp` and
   `mlcore.scaling`, with three output forms (`config.OUTPUT_FORMS`) and the same
   hidden layers: `pointwise` (default; time, dose and covariates to the
@@ -70,12 +71,15 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `hybridode train`, `OUTPUT` in the walk-through, `output` in `run.json`
   (runs without it are `pointwise`). The generic parts (networks, scaling, losses, `fit`,
   checkpoints) are in the module `mlcore`; change them there.
-- `src/hybridode/evaluation/`: `metrics.py`, `plots.py`.
-- `src/hybridode/variants/`: the hybrid models A, B and C (empty so far).
+- `src/hybridode/training/`: `train.py` (a run), `load.py` (the model of a run),
+  `loss.py`, `seeds.py`.
+- `src/hybridode/evaluation/`: `evaluate.py` (metrics and figures of a run),
+  `metrics.py`, `plots.py`.
+- `src/hybridode/variants/`: the model of each variant; `simple_nn_surrogate.py`
+  (`SimpleNNSurrogate`, `build`). The hybrid models A, B and C come here.
 - `src/hybridode/runs.py`: `HYBRIDODE_RUNS`, dataset files by hash, run directories
   `<data>/<network>/<output>/<time>-<commit>` with `data.toml`, `network.toml`
-  and `run.json`. `simple_nn_surrogate.py`: generate, train, evaluate.
-  `cli.py`: the command `hybridode`.
+  and `run.json`. `cli.py`: the command `hybridode`.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
   `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`
   with `mlp_small`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result

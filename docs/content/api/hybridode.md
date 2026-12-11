@@ -20,7 +20,23 @@ Neural networks on PK/PD data: the configuration of a case, data generation, the
 
 ::: hybridode.nn.simple_nn
 
+## hybridode.variants
+
+::: hybridode.variants.simple_nn_surrogate
+
+## hybridode.training
+
+::: hybridode.training.train
+
+::: hybridode.training.load
+
+::: hybridode.training.loss
+
+::: hybridode.training.seeds
+
 ## hybridode.evaluation
+
+::: hybridode.evaluation.evaluate
 
 ::: hybridode.evaluation.metrics
 
@@ -29,7 +45,3 @@ Neural networks on PK/PD data: the configuration of a case, data generation, the
 ## hybridode.runs
 
 ::: hybridode.runs
-
-## hybridode.simple_nn_surrogate
-
-::: hybridode.simple_nn_surrogate
