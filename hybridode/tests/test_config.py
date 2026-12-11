@@ -26,7 +26,7 @@ def test_networks_of_the_repository(name: str) -> None:
 
 
 def test_absorption_data() -> None:
-    config = read_data_config(DATA / "warmup_absorption.toml")
+    config = read_data_config(DATA / "absorption.toml")
     assert config.subject_inputs == ("Agut", "ka", "CL")
     assert tuple(config.observables) == ("C", "E")
     assert config.model.sbml_path().name == "absorption.xml"
@@ -35,7 +35,7 @@ def test_absorption_data() -> None:
 
 
 def test_apixaban_data_is_pinned() -> None:
-    model = read_data_config(DATA / "warmup_apixaban.toml").model
+    model = read_data_config(DATA / "apixaban.toml").model
     assert model.path is None and model.name == "apixaban"
     assert len(model.ref) == 40 and len(model.sha256) == 64
 
@@ -102,3 +102,21 @@ def test_missing_model_file(tmp_path: Path) -> None:
     path.write_text(path.read_text().replace("absorption.xml", "nothing.xml"))
     with pytest.raises(ConfigError, match="does not exist"):
         read_data_config(path).model.sbml_path()
+
+
+def test_times_as_range(tmp_path: Path) -> None:
+    """`times` is a list, or `{ start, stop, step }` with both ends included."""
+    config = read_data_config(write_data(tmp_path, times="{ start = 0, stop = 10, step = 2.5 }"))
+    assert config.times == (0.0, 2.5, 5.0, 7.5, 10.0)
+    with pytest.raises(ConfigError, match="step"):
+        read_data_config(write_data(tmp_path, times="{ start = 0, stop = 10, step = 3 }"))
+
+
+def test_basis_functions(tmp_path: Path) -> None:
+    """`basis_functions` of the network is optional, 12 by default, at least 4."""
+    default = read_learning_config(NETWORKS / "mlp.toml")
+    assert default.network.basis_functions == 12
+    path = tmp_path / "basis.toml"
+    path.write_text(default.text.replace("basis_functions = 12", "basis_functions = 3"))
+    with pytest.raises(ConfigError, match="basis_functions"):
+        read_learning_config(path)

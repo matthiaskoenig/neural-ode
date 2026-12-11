@@ -1,5 +1,5 @@
 # A small multilayer perceptron with a short training, for the small absorption
-# model (configs/data/warmup_absorption.toml), which the tests run.
+# model (configs/data/absorption.toml), which the tests run.
 
 name = "mlp_small"
 
@@ -7,6 +7,7 @@ name = "mlp_small"
 width = 32  # units of a hidden layer
 depth = 2  # hidden layers
 activation = "tanh"  # tanh, relu, gelu or softplus
+basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
 
 [training]
 batch_size = 32  # patients per Adam step

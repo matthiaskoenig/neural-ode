@@ -44,7 +44,7 @@ def test_error_model() -> None:
 
 
 class Regression(eqx.Module):
-    """A network with a scaler and an error model, as in the warm-up."""
+    """A network with a scaler and an error model, as in the SimpleNN-Surrogate."""
 
     scaler: Scaler
     network: eqx.nn.MLP

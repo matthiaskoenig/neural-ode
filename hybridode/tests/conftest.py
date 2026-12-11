@@ -13,7 +13,15 @@ CONFIGS = Path(__file__).parents[1] / "configs"
 DATA = CONFIGS / "data"
 NETWORKS = CONFIGS / "networks"
 #: the data and the network which belong together, as the walk-through and the documentation use them
-PAIRS = (("warmup_absorption", "mlp_small"), ("warmup_apixaban", "mlp"))
+PAIRS = (("absorption", "mlp_small"), ("apixaban", "mlp"))
+#: the walk-through: these pairs with the `pointwise` network, and the first with the other forms
+WALKTHROUGHS = (
+    *((data, network, "pointwise") for data, network in PAIRS),
+    (*PAIRS[0], "grid"),
+    (*PAIRS[0], "grid_interpol"),
+)
+#: sampling times of the small data of the tests
+SMALL_TIMES = "[0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]"
 ABSORPTION_SBML = Path(__file__).parents[2] / "docs" / "content" / "examples" / "absorption.xml"
 
 
@@ -32,7 +40,7 @@ def _copy(source: Path, directory: Path, values: dict[str, object]) -> Path:
     return path
 
 
-def write_data(directory: Path, source: str = "warmup_absorption.toml", **values: object) -> Path:
+def write_data(directory: Path, source: str = "absorption.toml", **values: object) -> Path:
     """Copies a data file of `configs/data/` with other values of keys."""
     return _copy(DATA / source, directory, values)
 
@@ -53,7 +61,7 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture(scope="session")
 def small_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """The absorption data with few patients."""
-    return write_data(tmp_path_factory.mktemp("data"), n_subjects=48)
+    return write_data(tmp_path_factory.mktemp("data"), n_subjects=48, times=SMALL_TIMES)
 
 
 @pytest.fixture(scope="session")

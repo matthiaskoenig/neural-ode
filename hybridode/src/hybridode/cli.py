@@ -5,8 +5,8 @@ import json
 import logging
 from pathlib import Path
 
-from hybridode import warmup
-from hybridode.config import read_data_config, read_learning_config
+from hybridode import simple_nn_surrogate
+from hybridode.config import OUTPUT_FORMS, read_data_config, read_learning_config
 from hybridode.runs import RUNS_ENV, runs_dir
 
 
@@ -25,6 +25,13 @@ def main(argv: list[str] | None = None) -> None:
         "network", type=Path, help="TOML file of the network and its training (configs/networks/)"
     )
     train.add_argument(
+        "--output",
+        choices=OUTPUT_FORMS,
+        default="pointwise",
+        help="pointwise: one time point per call; grid: the whole curve on the time grid of the data;"
+        " grid_interpol: the whole curve as a spline",
+    )
+    train.add_argument(
         "--regenerate", action="store_true", help="simulate the panel again even if its file exists"
     )
     evaluate = commands.add_parser("evaluate", help="write the metrics and figures of a run again")
@@ -33,13 +40,13 @@ def main(argv: list[str] | None = None) -> None:
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     if args.command == "generate":
-        warmup.dataset(read_data_config(args.data), regenerate=True)
+        simple_nn_surrogate.dataset(read_data_config(args.data), regenerate=True)
     elif args.command == "train":
         data, learning = read_data_config(args.data), read_learning_config(args.network)
-        directory = warmup.train(data, learning, regenerate=args.regenerate)
+        directory = simple_nn_surrogate.train(data, learning, regenerate=args.regenerate, output=args.output)
         print((directory / "metrics.json").read_text())
     else:
-        print(json.dumps(warmup.evaluate(args.run), indent=2))
+        print(json.dumps(simple_nn_surrogate.evaluate(args.run), indent=2))
 
 
 if __name__ == "__main__":

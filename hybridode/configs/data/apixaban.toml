@@ -1,11 +1,10 @@
-# Warm-up of work package 2: a plain neural network (no hybrid model) learns the
-# pharmacokinetics and pharmacodynamics of a panel of virtual patients, which is
+# Pharmacokinetics and pharmacodynamics of a panel of virtual patients, which is
 # simulated with the mechanistic apixaban model.
 #
 # The data of the case: model, patients, doses, observables and noise; a new
 # substance is a new file. The network and its training are in configs/networks/.
 
-name = "warmup_apixaban"
+name = "apixaban"
 seed = 0
 
 # the SBML model: pinned (url with {ref}, commit, checksum) or a local `path`
@@ -16,8 +15,9 @@ ref = "d0e3277f3ebf389fe8ed8c9bc63be567ba929d3d"
 sha256 = "eeba5a98213ee4b32c2c2320b61c8409a5f427d59761c406738c6e21e741c6bb"
 
 [simulation]
-# sampling times of every patient [min]: dense after the dose, sparse later
-times = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 960, 1200, 1440]
+# sampling times of every patient [min]: every minute over 24 hours. A list of
+# times works as well, e.g. dense after the dose and sparse later.
+times = { start = 0, stop = 1440, step = 1 }
 batch_size = 64  # patients simulated at once
 
 # the dose is set at the first time; `target` is a state or constant of the model
@@ -43,10 +43,50 @@ low = 0.0
 high = 0.6
 
 # observables are outputs of the model, measured with the noise
-# sigma = additive + proportional * value
-[observables.Cve_api]  # venous plasma concentration [mmol/l]
+# sigma = additive + proportional * value: the drug and its metabolites in the
+# venous plasma, urine and feces, and the coagulation. M2 does not circulate in
+# the blood and is only excreted with the feces. The additive part of the
+# metabolites, the excreted amounts, INR and mPT is about 1 % of the typical
+# maximum of the panel.
+[observables.Cve_api]  # apixaban, venous plasma [mmol/l]
 proportional = 0.10
 additive = 2e-6
+
+[observables.Cve_m1]  # metabolite M1, venous plasma [mmol/l]
+proportional = 0.10
+additive = 3e-7
+
+[observables.Cve_m7]  # metabolite M7, venous plasma [mmol/l]
+proportional = 0.10
+additive = 6e-7
+
+[observables.Aurine_api]  # apixaban in urine [mmol]
+proportional = 0.10
+additive = 1e-5
+
+[observables.Aurine_m1]  # M1 in urine [mmol]
+proportional = 0.10
+additive = 5e-7
+
+[observables.Aurine_m7]  # M7 in urine [mmol]
+proportional = 0.10
+additive = 4e-7
+
+[observables.Afeces_api]  # apixaban in feces [mmol]
+proportional = 0.10
+additive = 7e-5
+
+[observables.Afeces_m1]  # M1 in feces [mmol]
+proportional = 0.10
+additive = 1e-7
+
+[observables.Afeces_m2]  # M2 in feces [mmol]
+proportional = 0.10
+additive = 4e-6
+
+[observables.Afeces_m7]  # M7 in feces [mmol]
+proportional = 0.10
+additive = 3e-7
 
 [observables.antiXa_activity]  # anti-Xa activity [IU/ml]
 proportional = 0.10
@@ -59,6 +99,14 @@ additive = 0.0
 [observables.aPTT]  # activated partial thromboplastin time [s]
 proportional = 0.03
 additive = 0.0
+
+[observables.INR]  # international normalized ratio [-]
+proportional = 0.10
+additive = 0.01
+
+[observables.mPT]  # modified prothrombin time [s]
+proportional = 0.10
+additive = 1.0
 
 [population]
 n_subjects = 256

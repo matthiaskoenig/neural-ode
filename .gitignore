@@ -10,8 +10,8 @@ __pycache__/
 # pages generated from the walk-through notebooks by docs/walkthroughs.sh
 docs/content/sbml2jax/walkthrough.md
 docs/content/sbml2jax/walkthrough_files/
-docs/content/hybrid/walkthrough-warmup.md
-docs/content/hybrid/walkthrough-warmup_files/
+docs/content/hybrid/walkthrough-simple-nn-surrogate.md
+docs/content/hybrid/walkthrough-simple-nn-surrogate_files/
 
 # status reports (markdown, Word, PDF, figures), kept locally, never committed
 /reports/

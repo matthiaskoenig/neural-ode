@@ -12,7 +12,7 @@ from hybridode.data.io import load_panel, save_panel
 from hybridode.data.population import sample, sample_population
 from hybridode.data.simulate import add_noise, panel_model, simulate_panel
 
-from .conftest import write_data
+from .conftest import SMALL_TIMES, write_data
 
 
 def test_sample_within_bounds() -> None:
@@ -49,7 +49,7 @@ def test_panel_equals_single_simulations(small_config: DataConfig, small_panel: 
 
 
 def test_batches_do_not_change_the_panel(tmp_path: Path, small_panel: Panel) -> None:
-    config = read_data_config(write_data(tmp_path, n_subjects=48, batch_size=7))
+    config = read_data_config(write_data(tmp_path, n_subjects=48, batch_size=7, times=SMALL_TIMES))
     y = simulate_panel(panel_model(config), config, small_panel.x)
     np.testing.assert_allclose(y, small_panel.y_clean, rtol=1e-9, atol=1e-12)
 

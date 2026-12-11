@@ -1,7 +1,7 @@
 """Where generated files go: datasets, weights, logs and figures are not part of the repository.
 
 All of them are written below one directory, `HYBRIDODE_RUNS` or
-`~/.cache/hybridodeode/runs`. In Colab the variable points to a folder of Google
+`~/.cache/hybridode/runs`. In Colab the variable points to a folder of Google
 Drive. Every run records the commit, the configuration and the seed which
 produced it.
 """
@@ -22,7 +22,7 @@ RUNS_ENV = "HYBRIDODE_RUNS"
 
 
 def runs_dir() -> Path:
-    """Root of the generated files, `HYBRIDODE_RUNS` or `~/.cache/hybridodeode/runs`."""
+    """Root of the generated files, `HYBRIDODE_RUNS` or `~/.cache/hybridode/runs`."""
     return Path(os.environ.get(RUNS_ENV, Path.home() / ".cache" / "hybridode" / "runs"))
 
 
@@ -62,11 +62,12 @@ def commit() -> tuple[str, bool]:
         return "unknown", False
 
 
-def new_run(data: DataConfig, learning: LearningConfig) -> Path:
+def new_run(data: DataConfig, learning: LearningConfig, output: str = "pointwise") -> Path:
     """Creates the directory of a new run with `data.toml`, `network.toml` and `run.json`.
 
-    The directory is `<runs>/<data>/<network>/<time>-<commit>`. `run.json`
-    holds what produced the run: the names of the data and the network,
+    The directory is `<runs>/<data>/<network>/<output>/<time>-<commit>`. `run.json`
+    holds what produced the run: the names of the data and the network, the
+    output form,
     commit, the seeds of the data and the training, dataset, versions of the
     packages and the device.
     """
@@ -74,13 +75,14 @@ def new_run(data: DataConfig, learning: LearningConfig) -> Path:
 
     head, dirty = commit()
     started = datetime.now().astimezone()
-    directory = runs_dir() / data.name / learning.name / f"{started:%Y%m%d-%H%M%S}-{head[:7]}"
+    directory = runs_dir() / data.name / learning.name / output / f"{started:%Y%m%d-%H%M%S}-{head[:7]}"
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "data.toml").write_text(data.text)
     (directory / "network.toml").write_text(learning.text)
     record = {
         "data": data.name,
         "network": learning.name,
+        "output": output,
         "started": started.isoformat(timespec="seconds"),
         "commit": head,
         "uncommitted_changes": dirty,

@@ -12,6 +12,8 @@ MECHANISTIC = "#eb6834"
 INK = "#3d3d3a"
 MUTED = "#8a8980"
 GRID = "#e4e3dc"
+#: with more sampling times than this, markers would cover the curves
+MANY_TIMES = 50
 
 
 def _style(axis) -> None:
@@ -37,9 +39,10 @@ def plot_fits(
     path: Path,
     panel: Panel,
     rows: np.ndarray,
-    dense_times: np.ndarray,
-    dense_prediction: np.ndarray,
+    network_times: np.ndarray,
+    network_prediction: np.ndarray,
     title: str,
+    markers: bool = False,
 ) -> None:
     """Time courses of single patients: measurements, mechanistic model and network.
 
@@ -47,11 +50,14 @@ def plot_fits(
         path: File of the figure.
         panel: The patients, usually the validation patients.
         rows: The patients which are shown, one column each.
-        dense_times: Times of the predictions of the network.
-        dense_prediction: Predictions `(len(rows), len(dense_times), n_observables)`.
+        network_times: Times of the predictions of the network.
+        network_prediction: Predictions `(len(rows), len(network_times), n_observables)`.
         title: Title of the figure.
+        markers: Mark the predicted values; the line between them is a linear
+            interpolation, for a network which only predicts on a time grid.
     """
     n_rows, n_columns = len(panel.y_names), len(rows)
+    many = len(panel.times) > MANY_TIMES
     figure = Figure(figsize=(2.4 * n_columns + 0.6, 1.7 * n_rows + 1.0), layout="constrained")
     axes = figure.subplots(n_rows, n_columns, sharex=True, sharey="row", squeeze=False)
     for j, row in enumerate(rows):
@@ -66,15 +72,24 @@ def plot_fits(
             (truth,) = axis.plot(
                 panel.times, panel.y_clean[row, :, k], color=MECHANISTIC, linewidth=1.5, linestyle="--"
             )
-            (network,) = axis.plot(dense_times, dense_prediction[j, :, k], color=NETWORK, linewidth=1.8)
+            (network,) = axis.plot(
+                network_times,
+                network_prediction[j, :, k],
+                color=NETWORK,
+                linewidth=1.8,
+                marker="D" if markers else None,
+                markersize=4,
+                markerfacecolor="white",
+            )
             data = axis.scatter(
                 panel.times[mask],
                 panel.y[row, mask, k],
-                s=12,
-                color=INK,
+                s=1 if many else 12,
+                color=MUTED if many else INK,
                 edgecolors="white",
-                linewidths=0.5,
-                zorder=3,
+                linewidths=0 if many else 0.5,
+                # many measurements lie behind the curves
+                zorder=1 if many else 3,
             )
     for k, name in enumerate(panel.y_names):
         axes[k, 0].set_ylabel(name, fontsize=8, color=INK)
@@ -96,9 +111,13 @@ def plot_fits(
 def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
     """Predictions of the network against the simulated values without noise, one panel per observable."""
     n = len(panel.y_names)
-    figure = Figure(figsize=(2.6 * n + 0.4, 3.1), layout="constrained")
-    axes = figure.subplots(1, n, squeeze=False)[0]
-    for k, (axis, name) in enumerate(zip(axes, panel.y_names, strict=True)):
+    n_columns = min(n, 5)
+    n_rows = -(-n // n_columns)
+    figure = Figure(figsize=(2.6 * n_columns + 0.4, 2.7 * n_rows + 0.4), layout="constrained")
+    axes = figure.subplots(n_rows, n_columns, squeeze=False)
+    for axis in axes.flat[n:]:
+        axis.set_visible(False)
+    for k, (axis, name) in enumerate(zip(axes.flat[:n], panel.y_names, strict=True)):
         _style(axis)
         truth, predicted = panel.y_clean[..., k].ravel(), prediction[..., k].ravel()
         low, high = min(truth.min(), predicted.min()), max(truth.max(), predicted.max())
@@ -107,7 +126,8 @@ def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) ->
         axis.set_title(name, fontsize=8, color=INK, loc="left")
         axis.set_xlabel("mechanistic model", fontsize=8, color=INK)
         axis.set_aspect("equal", adjustable="datalim")
-    axes[0].set_ylabel("network", fontsize=8, color=INK)
+    for axis in axes[:, 0]:
+        axis.set_ylabel("network", fontsize=8, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
     _save(figure, path)
 

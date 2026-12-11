@@ -1,14 +1,12 @@
-# Warm-up of work package 2 on the glimepiride model: a plain neural network (no
-# hybrid model) learns the pharmacokinetics of glimepiride and its metabolites M1
-# and M2 for a panel of virtual patients, which is simulated with the mechanistic
-# whole-body model.
+# Pharmacokinetics of glimepiride and its metabolites M1 and M2 for a panel of
+# virtual patients, which is simulated with the mechanistic whole-body model.
 #
 # The data of the case: model, patients, doses, observables and noise; a new
 # substance is a new file. The network and its training are in configs/networks/
 # (e.g. mlp.toml). The model has no pharmacodynamic output, so the observables
 # are the concentrations of the drug and its two metabolites.
 
-name = "warmup_glimepiride"
+name = "glimepiride"
 seed = 0
 
 # the SBML model: pinned (url with {ref}, commit, checksum) or a local `path`;

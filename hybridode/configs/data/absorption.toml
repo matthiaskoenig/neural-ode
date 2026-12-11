@@ -1,15 +1,15 @@
-# The warm-up on the small test model of the documentation (one-compartment
-# absorption with an Emax effect): the same code as `warmup_apixaban.toml`, run
-# by the tests without a download. The network is in configs/networks/.
+# The small test model of the documentation (one-compartment absorption with
+# an Emax effect): the same code as `apixaban.toml`, run by the tests without
+# a download. The network is in configs/networks/.
 
-name = "warmup_absorption"
+name = "absorption"
 seed = 0
 
 [model]
 path = "../../../docs/content/examples/absorption.xml"  # relative to this file
 
 [simulation]
-times = [0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]
+times = { start = 0, stop = 240, step = 1 }  # every minute
 batch_size = 64
 
 [dose]

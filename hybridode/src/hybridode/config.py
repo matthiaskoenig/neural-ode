@@ -26,6 +26,9 @@ from sbml2jax.pinned import PinnedModel, fetch
 DISTRIBUTIONS = ("uniform", "loguniform", "choice")
 ACTIVATIONS = ("tanh", "relu", "gelu", "softplus")
 LOSSES = ("nll", "mse")
+#: output forms of the SimpleNN-Surrogate: one time point per call, the whole curve on the
+#: time grid, or the whole curve as a spline over smooth basis functions
+OUTPUT_FORMS = ("pointwise", "grid", "grid_interpol")
 
 
 class ConfigError(ValueError):
@@ -99,11 +102,20 @@ class Observable:
 
 @dataclass(frozen=True)
 class NetworkConfig:
-    """Hidden layers of the network."""
+    """Hidden layers of the network.
+
+    Attributes:
+        width: Units of a hidden layer.
+        depth: Hidden layers.
+        activation: Activation of the hidden layers.
+        basis_functions: Cubic B-splines of a curve in the output form
+            `grid_interpol`, at least 4; the other forms do not use it.
+    """
 
     width: int
     depth: int
     activation: str
+    basis_functions: int = 12
 
 
 @dataclass(frozen=True)
@@ -143,7 +155,8 @@ class DataConfig:
         seed: Seed of the population, the noise and the split, and of the training
             unless the network file sets its own.
         model: The SBML model.
-        times: Sampling times of every patient, in the time unit of the model.
+        times: Sampling times of every patient, in the time unit of the model; in the
+            file a list, or `{ start, stop, step }`.
         simulation_batch_size: Number of patients simulated at once.
         rtol: Relative tolerance of the simulation.
         atol: Absolute tolerance of the simulation.
@@ -208,6 +221,17 @@ class LearningConfig:
     text: str
 
 
+def check_output(output: str) -> str:
+    """The output form, checked.
+
+    Raises:
+        ConfigError: The output form does not exist.
+    """
+    if output not in OUTPUT_FORMS:
+        raise ConfigError(f"output must be one of {OUTPUT_FORMS}, not {output!r}")
+    return output
+
+
 def _distribution(table: dict[str, Any], where: str) -> Distribution:
     kind = table.get("distribution")
     if kind not in DISTRIBUTIONS:
@@ -240,6 +264,17 @@ def _model(table: dict[str, Any], name: str, directory: Path) -> ModelConfig:
     return ModelConfig(name=name, url=table["url"], ref=table["ref"], sha256=table["sha256"])
 
 
+def _times(value: list[float] | dict[str, float]) -> tuple[float, ...]:
+    """The sampling times: a list, or `{ start, stop, step }` with both ends included."""
+    if not isinstance(value, dict):
+        return tuple(float(time) for time in value)
+    start, stop, step = (float(value[key]) for key in ("start", "stop", "step"))
+    n_steps = (stop - start) / step if step > 0 else 0.0
+    if n_steps < 1 or abs(n_steps - round(n_steps)) > 1e-9:
+        raise ConfigError("[simulation] times needs a positive `step` which divides `stop - start`")
+    return tuple(start + k * step for k in range(round(n_steps) + 1))
+
+
 def _fraction(value: float, where: str) -> float:
     if not 0.0 <= value < 1.0:
         raise ConfigError(f"{where} must be in [0, 1), not {value}")
@@ -260,7 +295,7 @@ def read_data_config(path: Path) -> DataConfig:
     raw = tomllib.loads(text)
     try:
         simulation, population = raw["simulation"], raw["population"]
-        times = tuple(float(time) for time in simulation["times"])
+        times = _times(simulation["times"])
         if len(times) < 2 or any(b <= a for a, b in itertools.pairwise(times)):
             raise ConfigError("[simulation] times must be at least two increasing values")
         observables = {
@@ -320,6 +355,8 @@ def read_learning_config(path: Path) -> LearningConfig:
         network, training = raw["network"], raw["training"]
         if network["activation"] not in ACTIVATIONS:
             raise ConfigError(f"[network] activation must be one of {ACTIVATIONS}")
+        if int(network.get("basis_functions", 12)) < 4:
+            raise ConfigError("[network] basis_functions must be at least 4 (cubic splines)")
         if training.get("loss", "nll") not in LOSSES:
             raise ConfigError(f"[training] loss must be one of {LOSSES}")
         if float(training.get("weight_decay", 0.0)) < 0:
@@ -330,6 +367,7 @@ def read_learning_config(path: Path) -> LearningConfig:
                 width=int(network["width"]),
                 depth=int(network["depth"]),
                 activation=str(network["activation"]),
+                basis_functions=int(network.get("basis_functions", 12)),
             ),
             training=TrainingConfig(
                 batch_size=int(training["batch_size"]),

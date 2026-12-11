@@ -1,5 +1,5 @@
 # A multilayer perceptron and its training: Adam on batches of patients, then
-# L-BFGS on all training patients. Used with configs/data/warmup_apixaban.toml.
+# L-BFGS on all training patients. Used with configs/data/apixaban.toml.
 
 name = "mlp"
 
@@ -7,6 +7,7 @@ name = "mlp"
 width = 64  # units of a hidden layer
 depth = 3  # hidden layers
 activation = "tanh"  # tanh, relu, gelu or softplus
+basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
 
 [training]
 batch_size = 32  # patients per Adam step

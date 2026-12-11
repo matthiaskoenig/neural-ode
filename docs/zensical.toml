@@ -44,8 +44,8 @@ nav = [
   ] },
   { "Hybrid models" = [
     "hybrid/index.md",
-    { "Warm-up" = "hybrid/warmup.md" },
-    { "Walk-through of the warm-up" = "hybrid/walkthrough-warmup.md" },
+    { "SimpleNN-Surrogate" = "hybrid/simple-nn-surrogate.md" },
+    { "Walk-through of the SimpleNN-Surrogate" = "hybrid/walkthrough-simple-nn-surrogate.md" },
   ] },
   { "API reference" = [
     "api/index.md",

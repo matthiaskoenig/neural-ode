@@ -1,6 +1,6 @@
 # hybridode
 
-Neural networks on PK/PD data: the configuration of a case, data generation, the network of the warm-up and evaluation; the generic networks, losses and training are in [mlcore](mlcore.md). See [Warm-up](../hybrid/warmup.md).
+Neural networks on PK/PD data: the configuration of a case, data generation, the network of the SimpleNN-Surrogate (three output forms) and evaluation; the generic networks, losses and training are in [mlcore](mlcore.md). See [SimpleNN-Surrogate](../hybrid/simple-nn-surrogate.md).
 
 ## hybridode.config
 
@@ -18,7 +18,7 @@ Neural networks on PK/PD data: the configuration of a case, data generation, the
 
 ## hybridode.nn
 
-::: hybridode.nn.panel
+::: hybridode.nn.simple_nn
 
 ## hybridode.evaluation
 
@@ -30,6 +30,6 @@ Neural networks on PK/PD data: the configuration of a case, data generation, the
 
 ::: hybridode.runs
 
-## hybridode.warmup
+## hybridode.simple_nn_surrogate
 
-::: hybridode.warmup
+::: hybridode.simple_nn_surrogate

@@ -24,4 +24,4 @@ page() {
 }
 
 page sbml2jax walkthrough sbml2jax/walkthrough
-page hybridode walkthrough_warmup hybrid/walkthrough-warmup
+page hybridode walkthrough_simple_nn_surrogate hybrid/walkthrough-simple-nn-surrogate
