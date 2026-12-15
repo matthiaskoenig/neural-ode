@@ -32,6 +32,8 @@ dependencies = [
 	"equinox>=0.11.10",
 	# optimizers
 	"optax>=0.2.4",
+	# differential equations with networks as right-hand sides
+	"diffrax>=0.7.2",
 ]
 
 [project.optional-dependencies]

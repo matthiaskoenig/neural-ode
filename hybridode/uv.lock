@@ -1360,6 +1360,7 @@ wheels = [
 name = "mlcore"
 source = { editable = "../mlcore" }
 dependencies = [
+    { name = "diffrax" },
     { name = "equinox" },
     { name = "jax", version = "0.10.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1370,6 +1371,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.11.10" },
     { name = "jax", specifier = ">=0.4.35" },
     { name = "numpy", specifier = ">=1.26" },

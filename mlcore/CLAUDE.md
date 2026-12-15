@@ -11,7 +11,7 @@ depends on it; it must not depend on `hybridode` or `sbml2jax` or know anything
 about a mechanistic model, a substance or a panel of patients. Python >= 3.11
 (`.python-version` is 3.13, CI tests 3.13 and 3.14), hatchling (version in
 `src/mlcore/__init__.py`), environment pinned by `uv.lock`. Runtime
-dependencies: `jax`, `numpy`, `equinox`, `optax`.
+dependencies: `jax`, `numpy`, `equinox`, `optax`, `diffrax`.
 
 ## Repository
 
@@ -34,7 +34,10 @@ tox r -e ruff          # lint and format check
 - `src/mlcore/mlp.py` (`mlp`, `ACTIVATIONS`), `scaling.py` (`Scaler`, numpy
   constants which are saved but not trained), `loss.py` (`gaussian_nll`,
   `ErrorModel`, `mean_squared_error`), `fit.py` (`FitSettings`, `fit`,
-  `is_trainable`), `checkpoint.py` (`save_weights`, `load_weights`).
+  `is_trainable`), `checkpoint.py` (`save_weights`, `load_weights`),
+  `ode.py` (`integrate`: solves `dy/dt = field(t, y, args)` with diffrax `Tsit5`
+  and an adaptive step size, differentiable and traceable, so a network can be the
+  right-hand side; the only module which knows diffrax).
 - Importing `mlcore` enables double precision in JAX.
 
 ## Conventions
