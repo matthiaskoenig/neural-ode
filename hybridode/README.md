@@ -4,7 +4,7 @@ Hybrid neural-network ODE models for PK/PD in JAX, work package 2 of the
 M.Sc. thesis "Hybrid neural-network ODE models for PK/PD". Neural networks
 replace poorly known terms of a mechanistic ODE model which
 [`sbml2jax`](../sbml2jax) generates from SBML. The plan is described in the
-[documentation](../docs/content/hybrid/index.md).
+[documentation](../docs/content/models/index.md).
 
 Everything specific to a substance (SBML model, inputs, outputs, dosing,
 covariates) is configuration, so the same code applies to another model
@@ -21,21 +21,21 @@ uv run pytest
 ## SimpleNN-Surrogate: a plain network on a simulated panel
 
 ```bash
-uv run hybridode train configs/data/apixaban.toml configs/networks/mlp.toml
-uv run hybridode train configs/data/apixaban.toml configs/networks/mlp.toml --output grid
-uv run hybridode train configs/data/apixaban.toml configs/networks/mlp.toml --output grid_interpol
+uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml
+uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml --output grid
+uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml --output grid_interpol
 ```
 
 simulates a panel of virtual patients with the apixaban model, trains a network
 on it and evaluates it on patients which were held out, see the
-[documentation](../docs/content/hybrid/simple-nn-surrogate.md). A run is a data file of
+[documentation](../docs/content/models/simple-nn-surrogate.md). A run is a data file of
 `configs/data/` and a network file of `configs/networks/`. The network has three
 output forms: `pointwise` (default; time and patient to the observables at that
 time), `grid` (patient to the whole curve on the time grid of the data) and
 `grid_interpol` (patient to a smooth spline curve). Generated files (datasets, weights, logs, figures) are not part of
 the repository: they are written below `HYBRIDODE_RUNS` (default
 `~/.cache/hybridode/runs`). `notebooks/walkthrough_simple_nn_surrogate.ipynb` follows a run
-(by default `absorption` with `mlp_small`) through every step, with the
+(by default `absorption` with `mlp_32x2_nll`) through every step, with the
 code and the result of each.
 
 ```

@@ -1,0 +1,33 @@
+# The reference network mlp_64x3_nll.toml, made small: width 32 instead of 64, depth 2
+# instead of 3, 1500 Adam steps instead of 4000 and 100 L-BFGS steps instead of
+# 300. The loss is the same. It belongs to the small absorption model
+# (configs/data/absorption.toml), on which the tests and the walk-throughs run,
+# so a run takes a minute instead of an hour.
+#
+# A network file describes the network and its training only, never a variant:
+# `--variant` of `hybridode train` says how the network is used.
+
+name = "mlp_32x2_nll"
+
+[network]
+width = 32  # units of a hidden layer
+depth = 2  # hidden layers
+activation = "tanh"  # tanh, relu, gelu or softplus
+basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
+# the keys below are used by the variants which solve an ODE (--variant neural_ode)
+time_input = true  # the time is an input of the right-hand side
+rtol = 1e-4  # relative tolerance of the solver
+atol = 1e-6  # absolute tolerance of the solver
+max_steps = 4096  # solver steps of one curve
+latent_size = 4  # components of the latent state, only for --variant latent_ode
+
+[training]
+batch_size = 32  # patients per Adam step
+adam_steps = 1500
+learning_rate = 3e-3  # decays on a cosine to 1 %
+lbfgs_steps = 100
+eval_every = 100  # Adam steps between two evaluations
+loss = "nll"  # nll: negative log-likelihood with a trained error model; mse: mean squared error
+weight_decay = 0.0  # decay of the weight matrices in the Adam phase (AdamW); 0 is plain Adam
+horizons = [1.0]  # parts of the time courses trained one after the other, e.g. [0.25, 0.5, 1.0]; only for the variants which solve an ODE
+# seed = 1  # of the initial weights and the batches; without it the seed of the data

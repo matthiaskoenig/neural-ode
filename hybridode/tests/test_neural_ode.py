@@ -28,7 +28,7 @@ from hybridode.variants.simple_nn_surrogate import SimpleNNSurrogate
 
 from .conftest import write_network
 
-SOURCE = "mlp_small.toml"
+SOURCE = "mlp_32x2_nll.toml"
 
 
 @pytest.fixture(scope="session")
@@ -171,7 +171,7 @@ def test_output_form_is_for_the_simple_nn_surrogate(
 def test_command_line(small_data: Path, ode_network: Path, runs: Path, capsys: pytest.CaptureFixture) -> None:
     main(["train", str(small_data), str(ode_network), "--variant", "neural_ode"])
     assert "r2_truth" in capsys.readouterr().out
-    (run,) = (runs / "absorption" / "mlp_small" / "neural_ode").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "neural_ode").iterdir()
     main(["evaluate", str(run)])
     assert "r2_truth" in capsys.readouterr().out
     with pytest.raises(SystemExit):

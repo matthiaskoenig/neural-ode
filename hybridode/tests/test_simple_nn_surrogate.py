@@ -101,7 +101,7 @@ def test_command_line(
     assert len(list((runs / "datasets").glob("*/dataset.npz"))) == 1
     main(["train", str(small_data), str(small_network)])
     assert "r2_truth" in capsys.readouterr().out
-    (run,) = (runs / "absorption" / "mlp_small" / "pointwise").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "pointwise").iterdir()
     main(["evaluate", str(run)])
     assert "r2_truth" in capsys.readouterr().out
 
@@ -157,7 +157,7 @@ def test_command_line_output_form(
     small_data: Path, small_network: Path, runs: Path, capsys: pytest.CaptureFixture
 ) -> None:
     main(["train", str(small_data), str(small_network), "--output", "grid"])
-    (run,) = (runs / "absorption" / "mlp_small" / "grid").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "grid").iterdir()
     assert json.loads((run / "run.json").read_text())["output"] == "grid"
     capsys.readouterr()
     with pytest.raises(SystemExit):

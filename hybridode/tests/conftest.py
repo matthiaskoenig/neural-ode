@@ -13,7 +13,7 @@ CONFIGS = Path(__file__).parents[1] / "configs"
 DATA = CONFIGS / "data"
 NETWORKS = CONFIGS / "networks"
 #: the data and the network which belong together, as the walk-through and the documentation use them
-PAIRS = (("absorption", "mlp_small"), ("apixaban", "mlp"))
+PAIRS = (("absorption", "mlp_32x2_nll"), ("apixaban", "mlp_64x3_nll"))
 #: the walk-through: these pairs with the `pointwise` network, and the first with the other forms
 WALKTHROUGHS = (
     *((data, network, "pointwise") for data, network in PAIRS),
@@ -45,7 +45,7 @@ def write_data(directory: Path, source: str = "absorption.toml", **values: objec
     return _copy(DATA / source, directory, values)
 
 
-def write_network(directory: Path, source: str = "mlp_small.toml", **values: object) -> Path:
+def write_network(directory: Path, source: str = "mlp_32x2_nll.toml", **values: object) -> Path:
     """Copies a file of `configs/networks/` with other values of keys."""
     return _copy(NETWORKS / source, directory, values)
 

@@ -114,7 +114,7 @@ def test_times_as_range(tmp_path: Path) -> None:
 
 def test_basis_functions(tmp_path: Path) -> None:
     """`basis_functions` of the network is optional, 12 by default, at least 4."""
-    default = read_learning_config(NETWORKS / "mlp.toml")
+    default = read_learning_config(NETWORKS / "mlp_64x3_nll.toml")
     assert default.network.basis_functions == 12
     path = tmp_path / "basis.toml"
     path.write_text(default.text.replace("basis_functions = 12", "basis_functions = 3"))

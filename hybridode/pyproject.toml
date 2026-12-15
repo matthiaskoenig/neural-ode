@@ -72,4 +72,7 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "src/hybridode/__init__.py" 
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n auto"
+# one worker per core, at most four: the walk-through tests each run a Jupyter
+# kernel with JAX, and more of them in parallel exhaust the memory of a machine
+# with many cores
+addopts = "-n auto --maxprocesses=4"

@@ -1,14 +1,17 @@
-# A small multilayer perceptron with a short training, for the small absorption
-# model (configs/data/absorption.toml), which the tests run.
+# The reference network mlp_64x3_nll.toml with the mean squared error instead of the
+# negative log-likelihood, which also leaves the error model untrained. Every
+# other value is identical, so a run of this file against a run of mlp_64x3_nll.toml
+# measures the loss and nothing else. It belongs to the apixaban case
+# (configs/data/apixaban.toml) like its reference.
 #
 # A network file describes the network and its training only, never a variant:
 # `--variant` of `hybridode train` says how the network is used.
 
-name = "mlp_small"
+name = "mlp_64x3_mse"
 
 [network]
-width = 32  # units of a hidden layer
-depth = 2  # hidden layers
+width = 64  # units of a hidden layer
+depth = 3  # hidden layers
 activation = "tanh"  # tanh, relu, gelu or softplus
 basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
 # the keys below are used by the variants which solve an ODE (--variant neural_ode)
@@ -16,14 +19,15 @@ time_input = true  # the time is an input of the right-hand side
 rtol = 1e-4  # relative tolerance of the solver
 atol = 1e-6  # absolute tolerance of the solver
 max_steps = 4096  # solver steps of one curve
+latent_size = 8  # components of the latent state, only for --variant latent_ode
 
 [training]
 batch_size = 32  # patients per Adam step
-adam_steps = 1500
+adam_steps = 4000
 learning_rate = 3e-3  # decays on a cosine to 1 %
-lbfgs_steps = 100
+lbfgs_steps = 300
 eval_every = 100  # Adam steps between two evaluations
-loss = "nll"  # nll: negative log-likelihood with a trained error model; mse: mean squared error
+loss = "mse"  # mean squared error of the measurements in units of the scale of each observable
 weight_decay = 0.0  # decay of the weight matrices in the Adam phase (AdamW); 0 is plain Adam
-horizons = [1.0]  # parts of the time courses trained one after the other, e.g. [0.25, 0.5, 1.0]; only for the variants which solve an ODE
+horizons = [0.25, 0.5, 1.0]  # parts of the time courses trained one after the other; only for the variants which solve an ODE
 # seed = 1  # of the initial weights and the batches; without it the seed of the data

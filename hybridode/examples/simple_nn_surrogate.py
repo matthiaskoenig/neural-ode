@@ -1,8 +1,13 @@
 """A run of the SimpleNN-Surrogate: generates the panel, trains the network, evaluates the run.
 
-    uv run python examples/simple_nn_surrogate.py   # the apixaban data with configs/networks/mlp.toml
-    uv run python examples/simple_nn_surrogate.py configs/data/absorption.toml configs/networks/mlp_small.toml
-    uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs/networks/mlp.toml \
+    # the apixaban data with configs/networks/mlp_64x3_nll.toml
+    uv run python examples/simple_nn_surrogate.py
+    # another case
+    uv run python examples/simple_nn_surrogate.py \
+        configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml
+    # with the figure of the documentation
+    uv run python examples/simple_nn_surrogate.py \
+        configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml \
         ../docs/content/images/simple-nn-surrogate-fits.png
 
 The run is written below `HYBRIDODE_RUNS` (default `~/.cache/hybridode/runs`). With a
@@ -21,7 +26,7 @@ from hybridode.training.train import train
 
 CONFIGS = Path(__file__).parents[1] / "configs"
 DEFAULT_DATA = CONFIGS / "data" / "apixaban.toml"
-DEFAULT_NETWORK = CONFIGS / "networks" / "mlp.toml"
+DEFAULT_NETWORK = CONFIGS / "networks" / "mlp_64x3_nll.toml"
 
 
 def main() -> None:
