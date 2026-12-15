@@ -1,14 +1,14 @@
 name: hybridode
 
-# changes of the hybridode module, of sbml2jax or mlcore (path dependencies) or of this
+# changes of the hybridode module, of sbml2jax (a path dependency) or of this
 # workflow run its checks
 on:
   push:
     branches: [develop, main]
-    paths: ["hybridode/**", "sbml2jax/**", "mlcore/**", ".github/workflows/hybridode.yml"]
+    paths: ["hybridode/**", "sbml2jax/**", ".github/workflows/hybridode.yml"]
   pull_request:
     branches: [develop, main]
-    paths: ["hybridode/**", "sbml2jax/**", "mlcore/**", ".github/workflows/hybridode.yml"]
+    paths: ["hybridode/**", "sbml2jax/**", ".github/workflows/hybridode.yml"]
   workflow_dispatch:
 
 permissions:

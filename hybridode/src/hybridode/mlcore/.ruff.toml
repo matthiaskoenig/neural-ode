@@ -1,0 +1,8 @@
+# the rules of the module, plus the one which keeps this subpackage generic
+extend = "../../../.ruff.toml"
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"hybridode" = { msg = "hybridode.mlcore is the lower layer: it must not import from the rest of hybridode." }

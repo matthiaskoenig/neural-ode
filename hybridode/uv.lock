@@ -584,13 +584,14 @@ wheels = [
 name = "hybridode"
 source = { editable = "." }
 dependencies = [
+    { name = "diffrax" },
     { name = "equinox" },
     { name = "jax", version = "0.10.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "matplotlib" },
-    { name = "mlcore" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "optax" },
     { name = "sbml2jax" },
 ]
 
@@ -608,13 +609,14 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "diffrax", specifier = ">=0.7.2" },
     { name = "equinox", specifier = ">=0.11.10" },
     { name = "ipykernel", marker = "extra == 'dev'", specifier = ">=6.29" },
     { name = "jax", specifier = ">=0.4.35" },
     { name = "matplotlib", specifier = ">=3.9" },
-    { name = "mlcore", editable = "../mlcore" },
     { name = "nbconvert", marker = "extra == 'dev'", specifier = ">=7.16" },
     { name = "numpy", specifier = ">=1.26" },
+    { name = "optax", specifier = ">=0.2.4" },
     { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.0" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
@@ -1355,35 +1357,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/93/d2/f2dbf118f42ce4c325a139c9236737f436b7f8e00cd18701c99ef2405e6f/ml_dtypes-0.6.0-cp315-cp315t-win_amd64.whl", hash = "sha256:ce7563e0b1a4482cbc1b4a6272145e54e4489e54fe7428f94908c3d87103abfa", size = 465119, upload-time = "2026-08-13T14:14:37.776Z" },
     { url = "https://files.pythonhosted.org/packages/5a/ff/bda40387b5c5c64254595f4d81a12351770856acc5de4e6d43606a31f161/ml_dtypes-0.6.0-cp315-cp315t-win_arm64.whl", hash = "sha256:f6cb525101b6b903779188c1e9e9490c343b455ab822883e02cf01e5547338d2", size = 572666, upload-time = "2026-08-13T14:14:38.993Z" },
 ]
-
-[[package]]
-name = "mlcore"
-source = { editable = "../mlcore" }
-dependencies = [
-    { name = "diffrax" },
-    { name = "equinox" },
-    { name = "jax", version = "0.10.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "jax", version = "0.12.0.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "optax" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "diffrax", specifier = ">=0.7.2" },
-    { name = "equinox", specifier = ">=0.11.10" },
-    { name = "jax", specifier = ">=0.4.35" },
-    { name = "numpy", specifier = ">=1.26" },
-    { name = "optax", specifier = ">=0.2.4" },
-    { name = "pre-commit", marker = "extra == 'dev'", specifier = ">=4.0" },
-    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.3" },
-    { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
-    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
-    { name = "tox", marker = "extra == 'dev'", specifier = ">=4.23" },
-    { name = "tox-uv", marker = "extra == 'dev'", specifier = ">=1.16" },
-]
-provides-extras = ["dev"]
 
 [[package]]
 name = "nbclient"

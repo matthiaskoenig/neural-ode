@@ -3,7 +3,7 @@
 The state of the ODE are the observables themselves, standardized. A multilayer
 perceptron is the right-hand side `do/dt = f(o, x)` (with the time as a further
 input if `time_input`), the inputs `x` of a patient are constant along the
-curve, and the curve comes from the solver of `mlcore.ode`. The initial value is
+curve, and the curve comes from the solver of `hybridode.mlcore.ode`. The initial value is
 the mean of the training measurements at the first time, a constant which is
 saved with the weights but not trained.
 """
@@ -12,12 +12,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from mlcore.mlp import mlp
-from mlcore.ode import integrate
-from mlcore.scaling import Scaler
 
 from hybridode.config import NetworkConfig
 from hybridode.data.dataset import Panel
+from hybridode.mlcore.mlp import mlp
+from hybridode.mlcore.ode import integrate
+from hybridode.mlcore.scaling import Scaler
 from hybridode.nn.simple_nn import output_scaler
 
 

@@ -5,10 +5,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from mlcore.fit import is_trainable
 
 from hybridode.config import ConfigError, NetworkConfig
 from hybridode.data.dataset import Panel
+from hybridode.mlcore.fit import is_trainable
 from hybridode.nn.simple_nn import SimpleNN
 
 

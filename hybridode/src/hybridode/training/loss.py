@@ -1,8 +1,8 @@
 """The loss which the training minimizes."""
 
 import jax
-from mlcore.loss import gaussian_nll, mean_squared_error
 
+from hybridode.mlcore.loss import gaussian_nll, mean_squared_error
 from hybridode.variants.simple_nn_surrogate import SimpleNNSurrogate
 
 

@@ -1,7 +1,7 @@
 # Models
 
 !!! info "Work package 2, in progress"
-    The models are built in the module `hybridode/`, which imports `sbml2jax` and `mlcore` as packages; the converter itself stays unchanged. Done so far: the [SimpleNN-Surrogate](simple-nn-surrogate.md) (variant A) and the [NeuralODE-Surrogate](neural-ode-surrogate.md) (variant B1).
+    The models are built in the module `hybridode/`, which imports `sbml2jax` as a package; the converter itself stays unchanged. Done so far: the [SimpleNN-Surrogate](simple-nn-surrogate.md) (variant A) and the [NeuralODE-Surrogate](neural-ode-surrogate.md) (variant B1).
 
 A mechanistic model has a state $y$, parameters $p$ and a right-hand side $f$. The inputs $x$ of a patient (dose and covariates) enter the parameters or the initial state, and the observables $o$ follow from the state through the observation function $g$:
 
@@ -30,8 +30,8 @@ The progression is deliberate: no mechanism at all (A), learned dynamics without
 ## What all of them share
 
 - **Data**: panels of virtual patients from `hybridode.data` (population, simulation with `sbml2jax`, noise, split by patient), and the measurements of clinical studies through `hybridode.data.studies` for validation and for fitting the hybrid terms.
-- **Loss**: the negative log-likelihood with a trained combined error model, or the mean squared error (`mlcore.loss`).
-- **Training**: Adam, or AdamW, on batches of patients, then L-BFGS on all training patients; the model with the lowest validation loss is kept (`mlcore.fit`).
+- **Loss**: the negative log-likelihood with a trained combined error model, or the mean squared error (`hybridode.mlcore.loss`).
+- **Training**: Adam, or AdamW, on batches of patients, then L-BFGS on all training patients; the model with the lowest validation loss is kept (`hybridode.mlcore.fit`).
 - **Networks**: the same network files in `hybridode/configs/networks/` for every variant. A network file describes the network and its training only, never a variant; `--variant` of `hybridode train` says how the network is used. Only this makes the variants comparable on equal terms.
 
 The hybrid variants C, D and E share in addition:

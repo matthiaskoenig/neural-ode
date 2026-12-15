@@ -9,7 +9,6 @@ The repository is a monorepo. Every top-level directory is a module: a self-cont
 ```text
 .
 ├── sbml2jax/            # work package 1, see sbml2jax/CLAUDE.md
-├── mlcore/              # generic networks, losses and training, see mlcore/CLAUDE.md
 ├── hybridode/              # work package 2, see hybridode/CLAUDE.md
 ├── docs/                # this documentation, see below
 │   ├── content/         # the pages
@@ -50,17 +49,6 @@ The tests which need no network are `test_jaxmath.py`, `test_variables.py`, `tes
 
 After changes of the converter, rerun the full SBML test suite and commit the regenerated `testsuite/results.json` and `docs/testsuite.md`, see [Command line](sbml2jax/cli.md#sbml2jax-testsuite). Known gaps are documented in `sbml2jax/docs/conversion-issues.md`; fixing one updates the document and the results.
 
-## Checks of mlcore
-
-```bash
-cd mlcore
-uv sync --extra dev
-uv run pytest
-tox r -e ruff
-```
-
-The tests cover the network, the scaling, the losses, the optimization and the saved weights with small regression problems; nothing needs a model or a network connection. CI: `.github/workflows/mlcore.yml`.
-
 ## Checks of hybridode
 
 ```bash
@@ -70,7 +58,7 @@ uv run pytest                                  # unit tests
 tox r -e ruff                                  # lint and format check
 ```
 
-`sbml2jax` and `mlcore` are path dependencies (`../sbml2jax`, `../mlcore`), so the CI workflow of `hybridode` also runs on changes of them.
+`sbml2jax` is a path dependency (`../sbml2jax`), so the CI workflow of `hybridode` also runs on changes of it.
 
 ### Tests of hybridode
 
@@ -78,6 +66,7 @@ tox r -e ruff                                  # lint and format check
 | --- | --- |
 | `tests/test_package.py` | the package imports, double precision is enabled through `sbml2jax` |
 | `tests/test_config.py` | the data and network files of `configs/` are read; a wrong or missing value is a `ConfigError`; the hash of a dataset changes with the data settings only; the options `loss`, `weight_decay` and `seed` of the training and their defaults |
+| `tests/test_mlcore_nn.py`, `tests/test_mlcore_ode.py`, `tests/test_mlcore_training.py` | the generic building blocks of `src/hybridode/mlcore/`: the network and the scaling, the solver `integrate` on problems with a known solution and its gradient, and the losses, the optimization and the saved weights on small regression problems; none of them needs a model |
 | `tests/test_data.py` | sampled patients are within their bounds and reproducible; the batched panel equals the simulation of each patient on its own; ids are checked against the model; noise, split by patient, saving and loading |
 | `tests/test_nn.py` | the network of the SimpleNN-Surrogate: all output forms, scaled to the training patients, scaling constants are not trained; another time grid or output form, or a time outside the data, is an error |
 | `tests/test_evaluation.py` | metrics of a perfect and of a constant prediction; the figures are written |

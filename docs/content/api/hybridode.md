@@ -1,10 +1,26 @@
 # hybridode
 
-Neural networks on PK/PD data: the configuration of a case, data generation, the network of the SimpleNN-Surrogate (three output forms) and evaluation; the generic networks, losses and training are in [mlcore](mlcore.md). See [SimpleNN-Surrogate](../models/simple-nn-surrogate.md).
+Neural networks on PK/PD data: the configuration of a case, data generation, the networks of the variants, training and evaluation. See [Models](../models/index.md).
 
 ## hybridode.config
 
 ::: hybridode.config
+
+## hybridode.mlcore
+
+The generic building blocks, which know neither a mechanistic model nor a substance: networks, scaling, losses, the optimization, saved weights and the differentiable solver.
+
+::: hybridode.mlcore.mlp
+
+::: hybridode.mlcore.scaling
+
+::: hybridode.mlcore.loss
+
+::: hybridode.mlcore.fit
+
+::: hybridode.mlcore.checkpoint
+
+::: hybridode.mlcore.ode
 
 ## hybridode.data
 

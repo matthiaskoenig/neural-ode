@@ -6,8 +6,8 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from mlcore.mlp import ACTIVATIONS, mlp
-from mlcore.scaling import Scaler
+from hybridode.mlcore.mlp import ACTIVATIONS, mlp
+from hybridode.mlcore.scaling import Scaler
 
 
 @pytest.mark.parametrize("activation", sorted(ACTIVATIONS))

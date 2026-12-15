@@ -9,18 +9,18 @@ commands of a module from its directory.
 
 - `sbml2jax/`: SBML to JAX converter and the roadrunner / SBML test suite
   verification (work package 1), see `sbml2jax/CLAUDE.md`.
-- `mlcore/`: generic machine learning building blocks in JAX (networks,
-  scaling, losses, `fit`, checkpoints) which `hybridode` uses, see
-  `mlcore/CLAUDE.md`.
 - `hybridode/`: neural networks in the mechanistic model, data generation and
-  training (work package 2), see `hybridode/CLAUDE.md`.
+  training (work package 2), see `hybridode/CLAUDE.md`. Its subpackage
+  `src/hybridode/mlcore/` holds the generic machine learning building blocks
+  (networks, scaling, losses, `fit`, checkpoints, the solver) and imports
+  nothing from the rest of the module.
 - `docs/`: the documentation site, not a module: pages in `docs/content/`,
   `zensical.toml` and the build tools (`pyproject.toml`, `uv.lock`); run
   `uv sync`, `sh walkthroughs.sh` (pages from the walk-through notebooks of
   the modules) and `uv run zensical build --strict` from `docs/`.
 
 New modules (hybrid models, PEtab SciML export) go into new top-level
-directories and depend on `sbml2jax` and `mlcore` as packages, not by importing its files.
+directories and depend on `sbml2jax` as a package, not by importing its files.
 `local/` is ignored by git in whole and holds everything which is not part of
 the repository: `local/reports/<date>/` the status reports for the supervisor
 (markdown, Word, PDF), `local/thesis-docs/` the personal documentation of the

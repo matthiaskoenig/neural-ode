@@ -3,11 +3,10 @@
 import json
 from pathlib import Path
 
-from mlcore.checkpoint import load_weights
-
 from hybridode.config import DataConfig, LearningConfig, read_data_config, read_learning_config
 from hybridode.data.dataset import Panel
 from hybridode.data.io import load_panel
+from hybridode.mlcore.checkpoint import load_weights
 from hybridode.runs import runs_dir
 from hybridode.variants import build
 from hybridode.variants.neural_ode_surrogate import NeuralODESurrogate

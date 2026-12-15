@@ -5,10 +5,10 @@ No hybrid model yet: the network and the error model of the measurements.
 
 import equinox as eqx
 import jax
-from mlcore.loss import ErrorModel
 
 from hybridode.config import DataConfig, LearningConfig
 from hybridode.data.dataset import Panel
+from hybridode.mlcore.loss import ErrorModel
 from hybridode.nn.simple_nn import SimpleNN
 from hybridode.training.seeds import training_seed
 

@@ -44,8 +44,9 @@ notebooks/       walkthrough_simple_nn_surrogate.ipynb: the SimpleNN-Surrogate s
 examples/        scripts which regenerate the figures of the documentation
 src/hybridode/
   config.py      reads and checks a case
+  core/          generic building blocks: networks, scaling, losses, fit, checkpoints, solver
   data/          population, simulation of the panel, noise, split, files
-  nn/            the network of the SimpleNN-Surrogate (generic parts: ../mlcore)
+  nn/            the network of the SimpleNN-Surrogate (generic parts: core/)
   training/      loss, seeds, a training run and its saved model
   evaluation/    metrics and figures of a run
   variants/      the model of each variant (so far the SimpleNN-Surrogate)

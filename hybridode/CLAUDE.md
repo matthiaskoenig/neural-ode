@@ -16,17 +16,18 @@ the plan. The long working version with the open decisions is
 `local/thesis-docs/models.md`, which is not part of the repository.
 Python >= 3.11 (3.11 for Colab; `.python-version` is 3.13, CI tests 3.13 and 3.14), packaged
 with hatchling (version in `src/hybridode/__init__.py`), environment pinned by
-`uv.lock`. Runtime dependencies: `sbml2jax`, `mlcore` (networks, losses, optimization),
-`jax`, `numpy`, `equinox` (networks and models as one pytree).
+`uv.lock`. Runtime dependencies: `sbml2jax`, `jax`, `numpy`, `equinox` (networks
+and models as one pytree), `optax` (optimizers), `diffrax` (ODEs with a network
+as the right-hand side).
 
 ## Repository
 
 `hybridode` is a module of the monorepo `matthiaskoenig/neural-ode`; this
 directory is a self-contained package (own `pyproject.toml`, `uv.lock`,
-tests). `sbml2jax` and `mlcore` are path dependencies on `../sbml2jax` and `../mlcore` (`[tool.uv.sources]`);
+tests). `sbml2jax` is a path dependency on `../sbml2jax` (`[tool.uv.sources]`);
 never import files of it directly. Run all commands below from `hybridode/`. CI:
 `.github/workflows/hybridode.yml` at the repository root
-(`working-directory: hybridode`, runs on changes under `hybridode/`, `sbml2jax/` or `mlcore/`);
+(`working-directory: hybridode`, runs on changes under `hybridode/` or `sbml2jax/`);
 pre-commit: `.pre-commit-config.yaml` at the root.
 
 ## Commands
@@ -63,6 +64,18 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   with `networks/mlp.toml` the SimpleNN-Surrogate of the documentation.
   `configs/studies/` (`StudiesConfig`, `read_studies_config` in `data/studies.py`)
   describes a dataset of clinical studies in a local copy of a model repository.
+- `src/hybridode/mlcore/`: the generic building blocks, the lower layer of the module.
+  `mlp.py` (`mlp`, `ACTIVATIONS`), `scaling.py` (`Scaler`, numpy constants which are
+  saved but not trained), `loss.py` (`gaussian_nll`, `ErrorModel`,
+  `mean_squared_error`), `fit.py` (`FitSettings`, `fit`, `is_trainable`),
+  `checkpoint.py` (`save_weights`, `load_weights`), `ode.py` (`integrate`: solves
+  `dy/dt = field(t, y, args)` with diffrax `Tsit5` and an adaptive step size,
+  differentiable and traceable, so a network can be the right-hand side; the only
+  place of the module which knows diffrax). Nothing here knows a mechanistic model,
+  a substance or a panel of patients, and nothing here imports from the rest of
+  `hybridode`; `src/hybridode/mlcore/.ruff.toml` enforces that with `TID251`. Its tests
+  are `tests/test_mlcore_nn.py`, `test_mlcore_ode.py` and `test_mlcore_training.py`, small
+  regression problems which need neither a model nor a network connection.
 - `src/hybridode/data/`: `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient), `io.py` (the panel file;
   `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
@@ -81,10 +94,10 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   The form is a switch, not part of the network file: `--output` of
   `hybridode train`, `OUTPUT` in the walk-through, `output` in `run.json`
   (runs without it are `pointwise`). The generic parts (networks, scaling, losses, `fit`,
-  checkpoints) are in the module `mlcore`; change them there.
+  checkpoints) are in `src/hybridode/mlcore/`; change them there.
 - `src/hybridode/nn/neural_ode.py`: `NeuralODE` of variant B1, the same `mlcore.mlp`
   as the right-hand side `do/dt = f(o, x)` of the observables, solved with
-  `mlcore.ode.integrate` (the only place which knows diffrax). The ODE runs in a
+  `mlcore.ode.integrate`. The ODE runs in a
   scaled time `tau` on standardized observables; the initial value is the mean of the
   training measurements at the first time and is not trained (a numpy array, so `fit`
   leaves it alone); `predict` takes any time from the first sampling time on.

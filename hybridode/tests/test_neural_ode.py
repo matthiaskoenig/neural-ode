@@ -13,12 +13,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from mlcore.fit import is_trainable
 
 from hybridode.cli import main
 from hybridode.config import ConfigError, DataConfig, LearningConfig, read_learning_config
 from hybridode.data.dataset import Panel
 from hybridode.evaluation.evaluate import evaluate
+from hybridode.mlcore.fit import is_trainable
 from hybridode.training.load import load
 from hybridode.training.loss import loss
 from hybridode.training.train import train

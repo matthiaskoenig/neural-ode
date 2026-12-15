@@ -7,12 +7,12 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
-from mlcore.checkpoint import save_weights
-from mlcore.fit import FitSettings, fit
 
 from hybridode.config import ConfigError, DataConfig, LearningConfig, check_output, check_variant
 from hybridode.data.io import dataset
 from hybridode.evaluation.evaluate import evaluate
+from hybridode.mlcore.checkpoint import save_weights
+from hybridode.mlcore.fit import FitSettings, fit
 from hybridode.runs import new_run
 from hybridode.training.loss import loss
 from hybridode.training.seeds import training_rng

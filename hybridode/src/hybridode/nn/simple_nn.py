@@ -11,11 +11,11 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
-from mlcore.mlp import mlp
-from mlcore.scaling import Scaler
 
 from hybridode.config import NetworkConfig, check_output
 from hybridode.data.dataset import Panel
+from hybridode.mlcore.mlp import mlp
+from hybridode.mlcore.scaling import Scaler
 
 
 class SimpleNN(eqx.Module):

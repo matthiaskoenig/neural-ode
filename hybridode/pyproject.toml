@@ -27,12 +27,15 @@ keywords = ["JAX", "ODE", "PK/PD", "hybrid modelling", "UDE", "neural networks"]
 dependencies = [
 	# the mechanistic model: SBML to JAX, simulation with diffrax
 	"sbml2jax",
-	# networks, scaling, losses, optimization and checkpoints
-	"mlcore",
 	# arrays, autodiff, compilation
 	"jax>=0.4.35",
 	"numpy>=1.26",
+	# networks and models as one pytree
 	"equinox>=0.11.10",
+	# optimizers
+	"optax>=0.2.4",
+	# differential equations with networks as right-hand sides
+	"diffrax>=0.7.2",
 	"matplotlib>=3.9",
 ]
 
@@ -55,9 +58,8 @@ hybridode = "hybridode.cli:main"
 Repository = "https://github.com/matthiaskoenig/neural-ode/tree/main/hybridode"
 
 [tool.uv.sources]
-# the sibling modules of the monorepo
+# the sibling module of the monorepo
 sbml2jax = { path = "../sbml2jax", editable = true }
-mlcore = { path = "../mlcore", editable = true }
 
 [tool.hatch.version]
 path = "./src/hybridode/__init__.py"
