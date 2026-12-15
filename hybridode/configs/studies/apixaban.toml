@@ -1,0 +1,55 @@
+# Measurements of clinical studies of the apixaban model (version 0.7.0) and the
+# conditions of their groups, read from a local copy of its repository: the tables
+# of the fits (`datapoints.tsv`, in model units, with the prediction of the model)
+# and the exported simulation files `simulations/<study>/<study>.json`. Nothing
+# of it is part of this repository; `root` is relative to this file, the
+# environment variable HYBRIDODE_STUDIES replaces it.
+
+name = "apixaban"
+
+[source]
+root = "../../../local/models/apixaban-model-0.7.0"
+experiments = "simulations"
+
+[source.measurements]
+PK = "fit/PK_20261017_103232__85dfa/datapoints.tsv"
+PD = "fit/PD_20261017_121913__2536d/datapoints.tsv"
+
+# the name of the column of each role
+[columns]
+study = "experiment"
+series = "mapping"
+time = "x"  # [min]
+value = "DV"
+prediction = "PRED"
+sd = "DV_SD"
+n = "N"
+observable = "observable"
+kind = "kind"  # training, validation or outlier
+metadata = [
+    "tissue", "route", "application_form", "dosing", "fasting", "health", "coadministration",
+]
+
+# the unit of the model where it differs from the unit in the simulation files
+[units]
+HEIGHT = "centimeter"
+
+# the group of a series whose name does not tell it (study, then series = group)
+[groups.Frost2014a]  # without naproxen
+fm_Anti_factor_Xa_activity_healthy = "API10"
+fm_apixaban_healthy = "API10"
+fm_inr_healthy = "API10"
+
+[groups.Frost2015]
+fm_antiXa_activity_gram_elderly1 = "elderly"
+fm_antiXa_activity_gram_young1 = "young"
+
+[groups.Frost2015b]
+fm_api_apixaban_M1_PO10 = "api_PO10"
+fm_api_apixaban_M1_PO50 = "api_PO50"
+fm_api_apixaban_PO10 = "api_PO10"
+fm_api_apixaban_PO50 = "api_PO50"
+
+[groups.VandenBosch2021]
+fm_api_apixaban_PO2p5 = "api_PO2p5"
+fm_api_apixaban_PO5 = "api_PO5"
