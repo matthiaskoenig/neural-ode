@@ -88,7 +88,7 @@ class SimpleNN(eqx.Module):
             time_step=time_step,
             scale_in=Scaler.fit(features, log),
             network=mlp(features.shape[1], n_out, config.width, config.depth, config.activation, key),
-            scale_out=_output_scaler(train),
+            scale_out=output_scaler(train),
         )
 
     @property
@@ -180,7 +180,7 @@ def _time_features(times: np.ndarray, time_step: float) -> np.ndarray:
     return np.stack([times, np.log1p(times / time_step)], axis=1)
 
 
-def _output_scaler(train: Panel) -> Scaler:
+def output_scaler(train: Panel) -> Scaler:
     """Mean and standard deviation of the measurements which exist, per observable."""
     values = np.where(train.mask, train.y, np.nan).reshape(-1, len(train.y_names))
     scale = np.nanstd(values, axis=0)

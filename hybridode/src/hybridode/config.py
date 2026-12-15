@@ -29,6 +29,10 @@ LOSSES = ("nll", "mse")
 #: output forms of the SimpleNN-Surrogate: one time point per call, the whole curve on the
 #: time grid, or the whole curve as a spline over smooth basis functions
 OUTPUT_FORMS = ("pointwise", "grid", "grid_interpol")
+#: how a network is used: the SimpleNN-Surrogate (A) predicts the curve, the
+#: NeuralODE-Surrogate (B1) is the right-hand side of an ODE. The variant is not
+#: part of a network file, which describes the network and its training only.
+VARIANTS = ("simple_nn", "neural_ode")
 
 
 class ConfigError(ValueError):
@@ -110,12 +114,21 @@ class NetworkConfig:
         activation: Activation of the hidden layers.
         basis_functions: Cubic B-splines of a curve in the output form
             `grid_interpol`, at least 4; the other forms do not use it.
+        time_input: Whether the time is an input of the right-hand side; only
+            the variants which solve an ODE use it, as the three keys below.
+        rtol: Relative tolerance of the solver.
+        atol: Absolute tolerance of the solver.
+        max_steps: Largest number of solver steps of a curve.
     """
 
     width: int
     depth: int
     activation: str
     basis_functions: int = 12
+    time_input: bool = True
+    rtol: float = 1e-4
+    atol: float = 1e-6
+    max_steps: int = 4096
 
 
 @dataclass(frozen=True)
@@ -132,6 +145,10 @@ class TrainingConfig:
             or `mse`, the mean squared error of the standardized values.
         weight_decay: Decay of the weight matrices in the Adam phase (AdamW);
             0 is plain Adam.
+        horizons: The fractions of the sampling times on which the training runs
+            one after the other, increasing and ending with 1; the Adam steps are
+            divided between them and L-BFGS runs on the last. Only the variants
+            which solve an ODE use it, the others train on the whole curve.
         seed: Seed of the initial weights and the batches; `None` takes the
             seed of the data.
     """
@@ -143,6 +160,7 @@ class TrainingConfig:
     eval_every: int
     loss: str = "nll"
     weight_decay: float = 0.0
+    horizons: tuple[float, ...] = (1.0,)
     seed: int | None = None
 
 
@@ -230,6 +248,17 @@ def check_output(output: str) -> str:
     if output not in OUTPUT_FORMS:
         raise ConfigError(f"output must be one of {OUTPUT_FORMS}, not {output!r}")
     return output
+
+
+def check_variant(variant: str) -> str:
+    """The variant, checked: how the network is used, not part of the network file.
+
+    Raises:
+        ConfigError: The variant does not exist.
+    """
+    if variant not in VARIANTS:
+        raise ConfigError(f"variant must be one of {VARIANTS}, not {variant!r}")
+    return variant
 
 
 def _distribution(table: dict[str, Any], where: str) -> Distribution:
@@ -361,6 +390,15 @@ def read_learning_config(path: Path) -> LearningConfig:
             raise ConfigError(f"[training] loss must be one of {LOSSES}")
         if float(training.get("weight_decay", 0.0)) < 0:
             raise ConfigError("[training] weight_decay must not be negative")
+        if float(network.get("rtol", 1e-4)) <= 0 or float(network.get("atol", 1e-6)) <= 0:
+            raise ConfigError("[network] rtol and atol must be positive")
+        if int(network.get("max_steps", 4096)) < 1:
+            raise ConfigError("[network] max_steps must be at least 1")
+        horizons = tuple(float(value) for value in training.get("horizons", (1.0,)))
+        if not horizons or horizons[-1] != 1.0 or any(value <= 0 for value in horizons):
+            raise ConfigError("[training] horizons must end with 1 and be positive")
+        if any(b <= a for a, b in itertools.pairwise(horizons)):
+            raise ConfigError("[training] horizons must increase")
         return LearningConfig(
             name=str(raw["name"]),
             network=NetworkConfig(
@@ -368,6 +406,10 @@ def read_learning_config(path: Path) -> LearningConfig:
                 depth=int(network["depth"]),
                 activation=str(network["activation"]),
                 basis_functions=int(network.get("basis_functions", 12)),
+                time_input=bool(network.get("time_input", True)),
+                rtol=float(network.get("rtol", 1e-4)),
+                atol=float(network.get("atol", 1e-6)),
+                max_steps=int(network.get("max_steps", 4096)),
             ),
             training=TrainingConfig(
                 batch_size=int(training["batch_size"]),
@@ -377,6 +419,7 @@ def read_learning_config(path: Path) -> LearningConfig:
                 eval_every=int(training["eval_every"]),
                 loss=str(training.get("loss", "nll")),
                 weight_decay=float(training.get("weight_decay", 0.0)),
+                horizons=horizons,
                 seed=int(training["seed"]) if "seed" in training else None,
             ),
             text=text,

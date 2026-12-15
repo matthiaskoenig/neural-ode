@@ -5,7 +5,7 @@ import json
 import logging
 from pathlib import Path
 
-from hybridode.config import OUTPUT_FORMS, read_data_config, read_learning_config
+from hybridode.config import OUTPUT_FORMS, VARIANTS, read_data_config, read_learning_config
 from hybridode.data.io import dataset
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.runs import RUNS_ENV, runs_dir
@@ -27,11 +27,18 @@ def main(argv: list[str] | None = None) -> None:
         "network", type=Path, help="TOML file of the network and its training (configs/networks/)"
     )
     train_parser.add_argument(
+        "--variant",
+        choices=VARIANTS,
+        default="simple_nn",
+        help="how the network is used: simple_nn predicts the curve;"
+        " neural_ode is the right-hand side of an ODE which the solver integrates",
+    )
+    train_parser.add_argument(
         "--output",
         choices=OUTPUT_FORMS,
         default="pointwise",
-        help="pointwise: one time point per call; grid: the whole curve on the time grid of the data;"
-        " grid_interpol: the whole curve as a spline",
+        help="the output form of simple_nn: pointwise, one time point per call; grid, the whole curve"
+        " on the time grid of the data; grid_interpol, the whole curve as a spline",
     )
     train_parser.add_argument(
         "--regenerate", action="store_true", help="simulate the panel again even if its file exists"
@@ -45,7 +52,9 @@ def main(argv: list[str] | None = None) -> None:
         dataset(read_data_config(args.data), regenerate=True)
     elif args.command == "train":
         data, learning = read_data_config(args.data), read_learning_config(args.network)
-        directory = train(data, learning, regenerate=args.regenerate, output=args.output)
+        directory = train(
+            data, learning, regenerate=args.regenerate, variant=args.variant, output=args.output
+        )
         print((directory / "metrics.json").read_text())
     else:
         print(json.dumps(evaluate(args.run), indent=2))
