@@ -1,0 +1,89 @@
+# NeuralODE-Surrogate: the network as the right-hand side
+
+Variant B1 replaces the whole ODE system by a learned one. It is still a surrogate and not a hybrid model: no equation of the mechanistic model is kept. What changes against the [SimpleNN-Surrogate](simple-nn-surrogate.md) is **what the network computes**, not the network itself.
+
+| | A, SimpleNN-Surrogate | B1, NeuralODE-Surrogate |
+| --- | --- | --- |
+| the network computes | the observables themselves | the **derivative** of the observables |
+| the curve comes from | the network, one call per time | a **solver**, which integrates the derivative |
+| state of the problem | none, every time stands on its own | the observables, carried through time |
+| times which can be asked for | `pointwise` and `grid_interpol`: any; `grid`: only its grid | any time from the first one on |
+
+## The model
+
+The state of the surrogate are the $K$ observables $\hat o$ themselves. One multilayer perceptron $f_\theta$ is their right-hand side, and the inputs $x$ of a patient (dose and covariates) are constant along the curve:
+
+$$
+\frac{\mathrm{d} \hat o}{\mathrm{d} t} = f_\theta\bigl(\hat o(t),\, x\bigr), \qquad
+\hat o_k(0) = \bar o_k = \frac{1}{N} \sum_{i=1}^{N} y_{i1k}
+$$
+
+Three decisions are in that formula.
+
+**The initial value is not learned.** It is the mean of the measurements of the $N$ training patients at the first sampling time. The measurement of a single patient is noisy and is a value the model is supposed to predict; a new patient has no measurement at all; and for these data the start does not depend on the patient, because the substances are zero before the dose and the coagulation markers are at their normal values. The limit of this choice is an intravenous dose, where the concentration starts at dose over volume: such data would need a network for the initial value.
+
+**The ODE runs in a scaled time.** The right-hand side works in $\tau = (t - t_\text{start}) / (t_\text{end} - t_\text{start})$, so the training interval is $[0, 1]$ and the derivatives are of order 1. Without it the derivatives carry the unit of the data, for apixaban per minute over 1440 minutes, which the solver and the optimizer both dislike.
+
+**The ODE runs on standardized observables**, one mean and standard deviation per observable, so a concentration in mmol/l and a clotting time in seconds are the same size to the network.
+
+## The time as an input
+
+Strictly a neural ODE does not need the time: the state should determine the derivative. In practice it often does not, and the small absorption model shows why. Its plasma concentration rises and then falls, so the same concentration occurs twice with opposite derivatives; what tells them apart is the amount still in the gut, which is not observed. The time stands in for it.
+
+This is the **structural assumption** of the variant, and the reason it may fail: the observables must be a sufficient state. For apixaban the amount in the intestine drives the absorption and is not observed. The cumulative amounts in urine and feces carry part of that information, and how far it carries is a question for the experiment, not for the plan. Variant [B2](latent-ode-surrogate.md) answers it differently, with a hidden state of its own. The coagulation markers are functions of the plasma concentration, so as states they are redundant.
+
+## Training with a growing horizon
+
+A neural ODE trained on the whole time course from the start has a hard problem: an error early in the curve is carried along by the solver and grows, so the gradients are long and the first steps are unstable. The training therefore starts on the first part of the time courses and lengthens it stage by stage (`horizons` in the network file, for example `[0.25, 0.5, 1.0]`). The Adam steps are divided between the stages, L-BFGS runs on the last one, and the time axis is **cut** rather than masked, so the early stages are also cheaper.
+
+Everything else is shared with variant A: the data, the loss with its trained error model, Adam followed by L-BFGS, the metrics and the figures.
+
+## The same network file
+
+The variant is a switch, not a property of the network:
+
+```bash
+cd hybridode
+uv run hybridode train configs/data/absorption.toml configs/networks/mlp_small.toml --variant neural_ode
+```
+
+`configs/networks/` never distinguishes the variants. The same `mlp_small.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Four keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input`, `rtol`, `atol` and `max_steps` in `[network]`, and `horizons` in `[training]`. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
+
+## Result for the small model
+
+On `absorption` (128 patients, 241 sampling times, the plasma concentration and the effect), validation R² against the simulated values without noise:
+
+| network | loss | R², concentration | R², effect |
+| --- | --- | --- | --- |
+| width 32, depth 2, 1500 steps | `nll` | 0.995 | 0.944 |
+| width 32, depth 2, 1500 steps | `mse` | 0.993 | 0.987 |
+| width 64, depth 3, 3000 steps | `nll` | 0.997 | 0.991 |
+| width 64, depth 3, 3000 steps | `mse` | 0.9985 | 0.9975 |
+
+More capacity helps, and on these data the mean squared error is the better loss. The result on apixaban, and the comparison with the three output forms of variant A, are still open.
+
+## What this variant cannot do
+
+It has no mass balance and no guarantee that a concentration starts at zero or stays positive. It knows one dose at time zero; further doses would have to enter as jumps of the state at the dosing times. Extrapolation outside the training data is not guaranteed. And it rests on the sufficiency of the observables as a state, which is false in general.
+
+## Walk-through
+
+[Walk-through of the NeuralODE-Surrogate](walkthrough-neural-ode-surrogate.md) follows one run step by step: the right-hand side, the initial value, the solver, the loss, the training in stages and the evaluation, each with its code and its result. It is the notebook `hybridode/notebooks/walkthrough_neural_ode_surrogate.ipynb`.
+
+## References
+
+The form of the model:
+
+> Chen RTQ, Rubanova Y, Bettencourt J, Duvenaud D.
+> **Neural ordinary differential equations.**
+> *Advances in Neural Information Processing Systems.* 2018;31.
+> [arXiv:1806.07366](https://arxiv.org/abs/1806.07366)
+
+The solver and the gradients through it:
+
+> Kidger P.
+> **On neural differential equations.**
+> PhD thesis, University of Oxford. 2021.
+> [arXiv:2202.02435](https://arxiv.org/abs/2202.02435)
+
+All publications of the project are collected in [References](../references.md).

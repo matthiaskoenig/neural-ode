@@ -1,6 +1,6 @@
 # sbml2jax
 
-`sbml2jax` converts the ODE system of an [SBML](https://sbml.org) model ([Keating *et al.* 2020](../references.md#standards)) into a readable, differentiable [JAX](https://github.com/jax-ml/jax) module and simulates it with [diffrax](https://github.com/patrick-kidger/diffrax) ([Kidger 2021](../references.md#jax)). The model is an [equinox](https://github.com/patrick-kidger/equinox) module ([Kidger and Garcia 2021](../references.md#jax)), so `jax.grad` gives gradients with respect to every number of the SBML model, and neural networks can be added to its right-hand side ([Hybrid models](../hybrid/index.md)).
+`sbml2jax` converts the ODE system of an [SBML](https://sbml.org) model ([Keating *et al.* 2020](../references.md#standards)) into a readable, differentiable [JAX](https://github.com/jax-ml/jax) module and simulates it with [diffrax](https://github.com/patrick-kidger/diffrax) ([Kidger 2021](../references.md#jax)). The model is an [equinox](https://github.com/patrick-kidger/equinox) module ([Kidger and Garcia 2021](../references.md#jax)), so `jax.grad` gives gradients with respect to every number of the SBML model, and neural networks can be added to its right-hand side ([Models](../models/index.md)).
 
 It is work package 1 of the thesis: the mechanistic baseline into which work package 2 puts neural networks. Its structure follows [sbml2cellml](https://github.com/matthiaskoenig/sbml2cellml), and [libRoadRunner](https://libroadrunner.org) is the reference simulator.
 

@@ -7,7 +7,7 @@ Every work package is a module of the monorepo: a self-contained Python package 
 | work package | content | module | status |
 | --- | --- | --- | --- |
 | 1 | SBML to differentiable JAX code, diffrax simulation, verification against roadrunner and the SBML test suite | [`sbml2jax`](sbml2jax/index.md) | done: apixaban model verified, 1442 of 1823 test suite cases pass |
-| 2 | hybrid models: three placements of a neural network in the apixaban model (covariates, effects, absorption), training and validation | `hybridode` | in progress |
+| 2 | hybrid models: five variants from a purely learned surrogate to networks inside the apixaban model, training and validation | `hybridode`, `mlcore` | in progress: A and B1 done |
 | 3 | evaluation of the hybrid models against the mechanistic model and the data | | planned |
 | 4 | export of the hybrid models in PEtab SciML | | planned |
 
@@ -23,24 +23,31 @@ Every work package is a module of the monorepo: a self-contained Python package 
 
 ## Work package 2: hybrid models
 
-A new module `hybridode/`, which imports `sbml2jax` as a package; the converter stays unchanged. Each variant is trained and validated on its own data, see [Hybrid models](hybrid/index.md).
+Two new modules: `hybridode/`, which puts the networks into the model, and `mlcore/`, the generic machine learning building blocks. Both import `sbml2jax` as a package; the converter stays unchanged. The five variants go from a purely learned surrogate to networks inside the ODE system, see [Models](models/index.md).
 
-- [x] Neural networks on example data (no hybrid model): a network trained on a simulated panel of patients to set up and test the training pipeline, see [SimpleNN-Surrogate](hybrid/simple-nn-surrogate.md)
 - [x] Prerequisite: simulation compiled with `jax.jit` and batched with `jax.vmap` over subjects and doses
-- [ ] Prerequisites: common training setup (experiments, parameter mask, NLL loss, Adam then L-BFGS) and a test that every hybrid model equals the mechanistic model at initialization
-- [ ] Variant A, covariate model: a network maps covariates (renal and hepatic function, body weight, age) to scaling factors of the renal and hepatic clearance, evaluated once before the simulation
-- [ ] Variant B, effect model: a network maps the plasma concentration to PT, INR, aPTT, mPT and anti-Xa, replacing the Emax and linear laws
-- [ ] Variant C, absorption (UDE): a network for the dissolution rate of the tablet in the right-hand side of the ODE system, evaluated in every solver step
-- [ ] Optional: purely data-driven baseline, a neural ODE on the observed quantities
+- [x] Prerequisite: data generation (population, simulation, noise, split by patient) and the training pipeline (loss with a trained error model, Adam then L-BFGS, checkpoints, metrics and figures)
+- [x] Prerequisite: a loader for the measurements of clinical studies with the conditions of their treatment groups, checked against the predictions of the published model
+- [x] Variant A, SimpleNN-Surrogate: a network predicts the observables themselves, in three output forms (single times, a fixed grid, splines), see [SimpleNN-Surrogate](models/simple-nn-surrogate.md)
+- [x] Variant B1, NeuralODE-Surrogate: the network is the right-hand side of an ODE whose state are the observables, solved with diffrax and trained through the solver
+- [ ] Variant B2, LatentODE-Surrogate: encoder, an ODE on a hidden state, decoder
+- [ ] Comparison of A (single times, grid, splines), B1 and B2 on the same panel
+- [ ] Prerequisite of the hybrid variants: a test that every hybrid model equals the mechanistic model at initialization
+- [ ] Variant C, pharmacodynamics: a network maps the plasma concentration to PT, INR, aPTT, mPT and anti-Xa, replacing the Emax and linear laws
+- [ ] Variant D, covariates: a network maps renal function, cirrhosis, body weight and age to scaling factors of the renal and hepatic clearance, evaluated once before the simulation
+- [ ] Variant D, absorption (UDE): a network for the dissolution rate of the tablet in the right-hand side of the ODE system, evaluated in every solver step
+- [ ] Variant E: several of these networks in one model, trained first alone and then together
 
 ## Work package 3: evaluation
 
-- [ ] Comparison of the mechanistic model, the hybrid variants A to C and the data-driven baseline, also outside the training data (left-out patient groups and doses)
-- [ ] Interpretation of the learned terms, e.g. the dissolution rate of variant C compared with the saturation law of the mechanistic model
+- [ ] Comparison of the mechanistic model and the variants A to E, also outside the training data (left-out treatment groups and doses), with the error measures of the field (fold error, share within a factor of two, errors in AUC, Cmax and tmax)
+- [ ] Speed of the surrogates B1 and B2 against the mechanistic model and libRoadRunner, with the training cost reported separately
+- [ ] Uncertainty of the predictions: choose a method, implement it and check the coverage of the intervals
+- [ ] Interpretation of the learned terms, e.g. the dissolution rate of variant D compared with the saturation law of the mechanistic model
 
 ## Work package 4: PEtab SciML export
 
-- [ ] Export of the hybrid models in [PEtab SciML](https://petab-sciml.readthedocs.io): variant A as pre-initialization hybridization, B in the observables, C in the right-hand side of the ODE system
+- [ ] Export of the hybrid models in [PEtab SciML](https://petab-sciml.readthedocs.io): variant D as a covariate model as pre-initialization hybridization, C in the observables, D as a UDE in the right-hand side of the ODE system
 - [ ] Loading and reproducing the exported models in an independent tool
 
 ## Principles

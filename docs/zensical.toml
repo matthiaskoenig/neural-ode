@@ -42,10 +42,32 @@ nav = [
     { "Conversion issues" = "sbml2jax/conversion-issues.md" },
     { "Adopted from sbmlode" = "sbml2jax/sbmlode.md" },
   ] },
-  { "Hybrid models" = [
-    "hybrid/index.md",
-    { "SimpleNN-Surrogate" = "hybrid/simple-nn-surrogate.md" },
-    { "Walk-through of the SimpleNN-Surrogate" = "hybrid/walkthrough-simple-nn-surrogate.md" },
+  { "Models" = [
+    "models/index.md",
+    { "Mechanistic model" = [
+      { "Description" = "models/mechanistic-model.md" },
+      { "Walk-through" = "models/walkthrough-mechanistic-ode.md" },
+    ] },
+    { "A, SimpleNN-Surrogate" = [
+      { "Description" = "models/simple-nn-surrogate.md" },
+      { "Walk-through" = "models/walkthrough-simple-nn-surrogate.md" },
+    ] },
+    { "B1, NeuralODE-Surrogate" = [
+      { "Description" = "models/neural-ode-surrogate.md" },
+      { "Walk-through" = "models/walkthrough-neural-ode-surrogate.md" },
+    ] },
+    { "B2, LatentODE-Surrogate" = [
+      { "Description" = "models/latent-ode-surrogate.md" },
+    ] },
+    { "C, Pharmacodynamics" = [
+      { "Description" = "models/pharmacodynamics.md" },
+    ] },
+    { "D, Parts of the ODE system" = [
+      { "Description" = "models/ode-terms.md" },
+    ] },
+    { "E, Coupled networks" = [
+      { "Description" = "models/coupled-networks.md" },
+    ] },
   ] },
   { "API reference" = [
     "api/index.md",

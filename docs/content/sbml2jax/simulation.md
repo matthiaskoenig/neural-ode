@@ -136,4 +136,4 @@ The function is compiled once; further calls with other values reuse it, also wi
 
 ## The right-hand side
 
-`JaxModel.rhs(t, y, c)` returns `module.rhs(t, y, c)`, and `simulate` integrates `self.rhs`. A subclass which overrides it, with neural networks as additional fields, is a hybrid model; see [Hybrid models](../hybrid/index.md).
+`JaxModel.rhs(t, y, c)` returns `module.rhs(t, y, c)`, and `simulate` integrates `self.rhs`. A subclass which overrides it, with neural networks as additional fields, is a hybrid model; see [Models](../models/index.md).

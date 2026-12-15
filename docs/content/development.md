@@ -100,12 +100,12 @@ uv run zensical build --strict       # the site in docs/site/, a broken link fai
 
 ## Walk-throughs
 
-Every module has a walk-through: a notebook in `<module>/notebooks/` which follows an example from the input to the output, step by step, with the code and the result of each step. The example is chosen in its cell tagged `parameters`: a model of `sbml2jax/examples/models/models.toml` or the id of an SBML test suite case, or a case of `hybridode/configs/`; nothing in the notebook is specific to it, and the tests run it for every model or case. It is the only source of the walk-through page of its module. `docs/walkthroughs.sh` executes it with its default (the small absorption model) in the environment of the module and writes it as a page with its figures (`docs/content/sbml2jax/walkthrough.md`, `docs/content/hybrid/walkthrough-simple-nn-surrogate.md`); the pages are generated and not committed. The test `tests/test_walkthrough.py` of the module runs the notebook, so a change of the code which breaks it fails the checks of the module.
+Every module has a walk-through: a notebook in `<module>/notebooks/` which follows an example from the input to the output, step by step, with the code and the result of each step. The example is chosen in its cell tagged `parameters`: a model of `sbml2jax/examples/models/models.toml` or the id of an SBML test suite case, or a case of `hybridode/configs/`; nothing in the notebook is specific to it, and the tests run it for every model or case. It is the only source of the walk-through page of its module. `docs/walkthroughs.sh` executes it with its default (the small absorption model) in the environment of the module and writes it as a page with its figures (`docs/content/sbml2jax/walkthrough.md`, `docs/content/models/walkthrough-simple-nn-surrogate.md`); the pages are generated and not committed. The test `tests/test_walkthrough.py` of the module runs the notebook, so a change of the code which breaks it fails the checks of the module.
 
 | notebook | page |
 | --- | --- |
 | `sbml2jax/notebooks/walkthrough.ipynb` | [Walk-through](sbml2jax/walkthrough.md) |
-| `hybridode/notebooks/walkthrough_simple_nn_surrogate.ipynb` | [Walk-through of the SimpleNN-Surrogate](hybrid/walkthrough-simple-nn-surrogate.md) |
+| `hybridode/notebooks/walkthrough_simple_nn_surrogate.ipynb` | [Walk-through of the SimpleNN-Surrogate](models/walkthrough-simple-nn-surrogate.md) |
 
 Notebooks are committed without outputs. A later hybrid variant gets its own notebook, `walkthrough_<variant>.ipynb`, and a line in `docs/walkthroughs.sh`.
 
@@ -117,7 +117,7 @@ Some pages show files of the repository, included with `--8<--` (pymdownx.snippe
 | [Conversion issues](sbml2jax/conversion-issues.md) | `sbml2jax/docs/conversion-issues.md` | edited by hand |
 | [Home](index.md#a-first-simulation) | `sbml2jax/examples/first_simulation.py`, figure `docs/content/images/first-simulation.png` | `uv run python examples/first_simulation.py ../docs/content/images/first-simulation.png` in `sbml2jax/` |
 | [Generated module](sbml2jax/generated-module.md) | `docs/content/examples/absorption.py` | `uv run sbml2jax ../docs/content/examples/absorption.xml -o ../docs/content/examples/absorption.py` in `sbml2jax/` |
-| [SimpleNN-Surrogate](hybrid/simple-nn-surrogate.md) | `hybridode/configs/data/apixaban.toml`, `hybridode/configs/networks/mlp.toml`, figure `docs/content/images/simple-nn-surrogate-fits.png` | `uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs/networks/mlp.toml ../docs/content/images/simple-nn-surrogate-fits.png` in `hybridode/` |
+| [SimpleNN-Surrogate](models/simple-nn-surrogate.md) | `hybridode/configs/data/apixaban.toml`, `hybridode/configs/networks/mlp.toml`, figure `docs/content/images/simple-nn-surrogate-fits.png` | `uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs/networks/mlp.toml ../docs/content/images/simple-nn-surrogate-fits.png` in `hybridode/` |
 | [Pinned models](sbml2jax/models.md) | `sbml2jax/examples/models/models.toml`, `sbml2jax/examples/verify_model.py` | edited by hand |
 
 The workflow `.github/workflows/docs.yml` regenerates `docs/content/examples/absorption.py` and fails if it differs from the committed file, executes the walk-throughs, builds the site with `--strict` on every pull request, and publishes it to GitHub Pages on every push to `main`. The site is https://matthiaskoenig.github.io/neural-ode/; GitHub Pages is enabled in the settings of the repository (Pages, source "GitHub Actions").
