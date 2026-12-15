@@ -32,13 +32,23 @@ The generic building blocks, which know neither a mechanistic model nor a substa
 
 ::: hybridode.data.io
 
+::: hybridode.data.studies
+
 ## hybridode.nn
 
 ::: hybridode.nn.simple_nn
 
+::: hybridode.nn.neural_ode
+
+::: hybridode.nn.latent_ode
+
 ## hybridode.variants
 
 ::: hybridode.variants.simple_nn_surrogate
+
+::: hybridode.variants.neural_ode_surrogate
+
+::: hybridode.variants.latent_ode_surrogate
 
 ## hybridode.training
 

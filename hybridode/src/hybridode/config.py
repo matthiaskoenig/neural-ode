@@ -30,9 +30,11 @@ LOSSES = ("nll", "mse")
 #: time grid, or the whole curve as a spline over smooth basis functions
 OUTPUT_FORMS = ("pointwise", "grid", "grid_interpol")
 #: how a network is used: the SimpleNN-Surrogate (A) predicts the curve, the
-#: NeuralODE-Surrogate (B1) is the right-hand side of an ODE. The variant is not
-#: part of a network file, which describes the network and its training only.
-VARIANTS = ("simple_nn", "neural_ode")
+#: NeuralODE-Surrogate (B1) is the right-hand side of an ODE on the observables,
+#: the LatentODE-Surrogate (B2) one on a latent state with an encoder and a
+#: decoder. The variant is not part of a network file, which describes the
+#: network and its training only.
+VARIANTS = ("simple_nn", "neural_ode", "latent_ode")
 
 
 class ConfigError(ValueError):
@@ -115,10 +117,15 @@ class NetworkConfig:
         basis_functions: Cubic B-splines of a curve in the output form
             `grid_interpol`, at least 4; the other forms do not use it.
         time_input: Whether the time is an input of the right-hand side; only
-            the variants which solve an ODE use it, as the three keys below.
+            the variants which solve an ODE use it, as the four keys below.
         rtol: Relative tolerance of the solver.
         atol: Absolute tolerance of the solver.
         max_steps: Largest number of solver steps of a curve.
+        latent_size: Components of the latent state of the LatentODE-Surrogate,
+            at least 1; the other variants do not use it. It decides what the
+            state can carry, not the size of the networks: the three networks
+            have the hidden layers of `width` and `depth` like every other
+            variant.
     """
 
     width: int
@@ -129,6 +136,7 @@ class NetworkConfig:
     rtol: float = 1e-4
     atol: float = 1e-6
     max_steps: int = 4096
+    latent_size: int = 8
 
 
 @dataclass(frozen=True)
@@ -394,6 +402,8 @@ def read_learning_config(path: Path) -> LearningConfig:
             raise ConfigError("[network] rtol and atol must be positive")
         if int(network.get("max_steps", 4096)) < 1:
             raise ConfigError("[network] max_steps must be at least 1")
+        if int(network.get("latent_size", 8)) < 1:
+            raise ConfigError("[network] latent_size must be at least 1")
         horizons = tuple(float(value) for value in training.get("horizons", (1.0,)))
         if not horizons or horizons[-1] != 1.0 or any(value <= 0 for value in horizons):
             raise ConfigError("[training] horizons must end with 1 and be positive")
@@ -410,6 +420,7 @@ def read_learning_config(path: Path) -> LearningConfig:
                 rtol=float(network.get("rtol", 1e-4)),
                 atol=float(network.get("atol", 1e-6)),
                 max_steps=int(network.get("max_steps", 4096)),
+                latent_size=int(network.get("latent_size", 8)),
             ),
             training=TrainingConfig(
                 batch_size=int(training["batch_size"]),

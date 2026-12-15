@@ -8,14 +8,10 @@ from hybridode.data.dataset import Panel
 from hybridode.data.io import load_panel
 from hybridode.mlcore.checkpoint import load_weights
 from hybridode.runs import runs_dir
-from hybridode.variants import build
-from hybridode.variants.neural_ode_surrogate import NeuralODESurrogate
-from hybridode.variants.simple_nn_surrogate import SimpleNNSurrogate
+from hybridode.variants import Surrogate, build
 
 
-def load(
-    directory: Path,
-) -> tuple[DataConfig, LearningConfig, Panel, SimpleNNSurrogate | NeuralODESurrogate]:
+def load(directory: Path) -> tuple[DataConfig, LearningConfig, Panel, Surrogate]:
     """The data and the learning configuration, the panel and the trained model of a run."""
     data = read_data_config(directory / "data.toml")
     learning = read_learning_config(directory / "network.toml")

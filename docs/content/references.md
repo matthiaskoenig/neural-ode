@@ -46,6 +46,41 @@ The publications behind the models, standards and tools of the project. Cite the
 > *Advances in Neural Information Processing Systems.* 2019;32.
 > [arXiv:1907.03907](https://arxiv.org/abs/1907.03907)
 
+**Augmented neural ODEs.** There are simple functions a neural ODE cannot represent on the space of the observables alone, because its trajectories may not cross; more dimensions remove the obstacle. This is the argument for variant B2 over B1.
+
+> Dupont E, Doucet A, Teh YW.
+> **Augmented neural ODEs.**
+> *Advances in Neural Information Processing Systems.* 2019;32:3140-3150.
+> [arXiv:1904.01681](https://arxiv.org/abs/1904.01681)
+
+**Multiple shooting.** Why a long time series cannot be fitted in one piece and why the interval is broken up; the `horizons` of this project are the simpler, one-sided form of that idea.
+
+> Turan EM, Jäschke J.
+> **Multiple shooting for training neural differential equations on time series.**
+> *IEEE Control Systems Letters.* 2021.
+> [doi:10.1109/LCSYS.2021.3135835](https://doi.org/10.1109/LCSYS.2021.3135835)
+
+**Stiff neural ODEs.** What goes wrong when the learned dynamics become stiff, and why the scaling of the states and of the loss is not cosmetic.
+
+> Kim S, Ji W, Deng S, Ma Y, Rackauckas C.
+> **Stiff neural ordinary differential equations.**
+> *Chaos.* 2021;31(9):093122.
+> [doi:10.1063/5.0060697](https://doi.org/10.1063/5.0060697)
+
+**Neural ODEs in pharmacokinetics.** The first application of a neural ODE to PK data. The alternatives are as good as long as training and test data come from the same dosing regimen, and the neural ODE pulls ahead when an untested regimen is predicted.
+
+> Lu J, Deng K, Zhang X, Liu G, Guan Y.
+> **Neural-ODE for pharmacokinetics modeling and its advantage to alternative machine learning models in predicting new dosing regimens.**
+> *iScience.* 2021;24(7):102804.
+> [doi:10.1016/j.isci.2021.102804](https://doi.org/10.1016/j.isci.2021.102804)
+
+**Networks on concentration-time data.** A network trained on simulated concentration-time curves, then applied to clinical data and extrapolated to other dosing schemes; the closest published counterpart to variant A.
+
+> Bräm DS, Parrott N, Hutchinson L, Steiert B.
+> **Introduction of an artificial neural network-based method for concentration-time predictions.**
+> *CPT: Pharmacometrics & Systems Pharmacology.* 2022;11(6):745-754.
+> [doi:10.1002/psp4.12786](https://doi.org/10.1002/psp4.12786)
+
 **PEtab SciML.** The exchange format of hybrid problems of a mechanistic model and neural networks, in which the hybrid models are exported.
 
 > Persson S, Snelling B, Philipps M, Weindl D, Cvijovic M, Hasenauer J, Pathirana D, Fröhlich F.
@@ -79,6 +114,13 @@ The publications behind the models, standards and tools of the project. Cite the
 > **libRoadRunner 2.0: a high performance SBML simulation and analysis library.**
 > *Bioinformatics.* 2023;39(1):btac770.
 > [doi:10.1093/bioinformatics/btac770](https://doi.org/10.1093/bioinformatics/btac770)
+
+**Tsit5.** The explicit Runge-Kutta pair of order 5(4) with which the learned ODEs of variants B1 and B2 are solved.
+
+> Tsitouras C.
+> **Runge-Kutta pairs of order 5(4) satisfying only the first column simplifying assumption.**
+> *Computers & Mathematics with Applications.* 2011;62(2):770-775.
+> [doi:10.1016/j.camwa.2011.06.002](https://doi.org/10.1016/j.camwa.2011.06.002)
 
 **libSBML.** Reading, validating and flattening of the SBML models.
 

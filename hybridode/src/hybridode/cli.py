@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> None:
         choices=VARIANTS,
         default="simple_nn",
         help="how the network is used: simple_nn predicts the curve;"
-        " neural_ode is the right-hand side of an ODE which the solver integrates",
+        " neural_ode is the right-hand side of an ODE on the observables;"
+        " latent_ode one on a latent state, with an encoder and a decoder",
     )
     train_parser.add_argument(
         "--output",

@@ -58,6 +58,7 @@ nav = [
     ] },
     { "B2, LatentODE-Surrogate" = [
       { "Description" = "models/latent-ode-surrogate.md" },
+      { "Walk-through" = "models/walkthrough-latent-ode-surrogate.md" },
     ] },
     { "C, Pharmacodynamics" = [
       { "Description" = "models/pharmacodynamics.md" },

@@ -1,13 +1,35 @@
 """The loss which the training minimizes."""
 
+from typing import Protocol
+
 import jax
 
-from hybridode.mlcore.loss import gaussian_nll, mean_squared_error
-from hybridode.variants.simple_nn_surrogate import SimpleNNSurrogate
+from hybridode.mlcore.loss import ErrorModel, gaussian_nll, mean_squared_error
+from hybridode.mlcore.scaling import Scaler
+
+
+class Network(Protocol):
+    """What the loss needs of a network: a prediction and the scale of the observables."""
+
+    scale_out: Scaler
+
+    def predict(self, times: jax.Array, x: jax.Array) -> jax.Array:
+        """The time courses `(n_subjects, n_times, n_observables)` of the patients `x`."""
+        ...
+
+
+class Surrogate(Protocol):
+    """What the loss needs of a model: the network and the error model of the measurements.
+
+    Every variant of `hybridode.variants` satisfies this, whichever network it holds.
+    """
+
+    network: Network
+    error: ErrorModel
 
 
 def loss(
-    model: SimpleNNSurrogate,
+    model: Surrogate,
     times: jax.Array,
     x: jax.Array,
     y: jax.Array,

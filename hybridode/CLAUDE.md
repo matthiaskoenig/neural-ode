@@ -36,13 +36,13 @@ pre-commit: `.pre-commit-config.yaml` at the root.
 uv sync --extra dev
 uv run pre-commit install
 
-uv run pytest          # unit tests (-n 4 with pytest-xdist)
+uv run pytest          # unit tests (pytest-xdist, one worker per core, at most four)
 tox r -e ruff          # lint and format check
 
 uv run hybridode generate configs/data/absorption.toml                      # simulate the panel of the data
-uv run hybridode train configs/data/apixaban.toml configs/networks/mlp.toml # generate if missing, train, evaluate
+uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml # generate if missing, train, evaluate
 uv run hybridode evaluate <run directory>                  # metrics and figures from saved weights
-uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs/networks/mlp.toml ../docs/content/images/simple-nn-surrogate-fits.png
+uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml ../docs/content/images/simple-nn-surrogate-fits.png
 ```
 
 ## Structure
@@ -56,12 +56,24 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `loss` (`nll` default, `mse`), `weight_decay` (AdamW on the weight matrices,
   0 default), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
   and for the variants which solve an ODE `time_input`, `rtol`, `atol`, `max_steps`
-  in `[network]` and `horizons` in `[training]`).
+  and `latent_size` of B2 (8 default) in `[network]` and `horizons` in `[training]`).
   A network file never names a variant: it describes the network and its training
   only, and the same file serves every variant, which is what makes the variants
-  comparable. `data/absorption.toml` with `networks/mlp_small.toml` is the small test
-  model (`docs/content/examples/absorption.xml`); `data/apixaban.toml`
-  with `networks/mlp.toml` the SimpleNN-Surrogate of the documentation.
+  comparable. `networks/mlp_64x3_nll.toml` is the reference; a sibling names in its file name
+  how it differs from it, and its header says so as the first thing:
+
+  | file | data | width x depth | Adam / L-BFGS | loss |
+  | --- | --- | --- | --- | --- |
+  | `mlp_64x3_nll.toml` | `apixaban` | 64 x 3 | 4000 / 300 | `nll` |
+  | `mlp_64x3_mse.toml` | `apixaban` | 64 x 3 | 4000 / 300 | `mse` |
+  | `mlp_32x2_nll.toml` | `absorption` | 32 x 2 | 1500 / 100 | `nll` |
+
+  `data/absorption.toml` with `networks/mlp_32x2_nll.toml` is the small test
+  model (`docs/content/examples/absorption.xml`), on which the tests and the
+  walk-throughs run; `data/apixaban.toml` with `networks/mlp_64x3_nll.toml` the
+  SimpleNN-Surrogate of the documentation. The file name is part of the run
+  directory (`<data>/<network>/...`), so renaming one makes earlier runs harder to
+  find.
   `configs/studies/` (`StudiesConfig`, `read_studies_config` in `data/studies.py`)
   describes a dataset of clinical studies in a local copy of a model repository.
 - `src/hybridode/mlcore/`: the generic building blocks, the lower layer of the module.
@@ -101,13 +113,25 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   scaled time `tau` on standardized observables; the initial value is the mean of the
   training measurements at the first time and is not trained (a numpy array, so `fit`
   leaves it alone); `predict` takes any time from the first sampling time on.
+- `src/hybridode/nn/latent_ode.py`: `LatentODE` of variant B2, three networks from the same
+  `mlcore.mlp` on a latent state of `latent_size` components: an encoder for its initial
+  value from the inputs of the patient, the right-hand side `dz/dtau = f(z, x, tau)`, and a
+  decoder to the standardized observables. Scaled time, scaling and `predict` are those of
+  `NeuralODE`. All three networks get the `width` and `depth` of the network file, so the
+  same file serves A, B1 and B2; `latent_size` says what the state carries, not how large
+  the networks are (for apixaban it changes the parameter count by 11 percent between 4 and
+  16, because the hidden layers dominate). The last decoder layer starts at `DECODER_SCALE`
+  (0.01) times its weights, so the first curves are flat. Not zero, which would make the
+  prediction independent of the latent state and cut the gradient to the encoder and the
+  right-hand side in the first step.
 - `src/hybridode/training/`: `train.py` (a run), `load.py` (the model of a run),
   `loss.py`, `seeds.py`.
 - `src/hybridode/evaluation/`: `evaluate.py` (metrics and figures of a run),
   `metrics.py`, `plots.py`.
 - `src/hybridode/variants/`: the model of each variant and `build`, which dispatches
-  on the variant (`config.VARIANTS`): `simple_nn_surrogate.py` (`SimpleNNSurrogate`)
-  and `neural_ode_surrogate.py` (`NeuralODESurrogate`). The hybrid models come here.
+  on the variant (`config.VARIANTS`): `simple_nn_surrogate.py` (`SimpleNNSurrogate`),
+  `neural_ode_surrogate.py` (`NeuralODESurrogate`) and `latent_ode_surrogate.py`
+  (`LatentODESurrogate`). The hybrid models come here.
   The variant is a switch like the output form: `--variant` of `hybridode train`,
   `VARIANT` in the walk-through, `variant` in `run.json` (runs without it are
   `simple_nn`). `training/train.py` runs the variants which solve an ODE on growing
@@ -118,7 +142,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `network.toml` and `run.json`. `cli.py`: the command `hybridode`.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
   `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`
-  with `mlp_small`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result
+  with `mlp_32x2_nll`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result
   of each step. Nothing in it is specific to the data. It is the only source of
   the documentation page (`docs/walkthroughs.sh` executes it with the default);
   `tests/test_walkthrough.py` runs it for the pairs of `tests/conftest.py`
@@ -126,9 +150,14 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   A change of an interface it uses updates the notebook. A later variant gets
   its own `walkthrough_<variant>.ipynb`.
 - `notebooks/walkthrough_neural_ode_surrogate.ipynb`: the same for variant B1
-  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with `mlp_small`), with the
+  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with `mlp_32x2_nll`), with the
   right-hand side, the initial value, the solver and the training with growing
   horizons.
+- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: the same for variant B2
+  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with
+  `mlp_32x2_nll`), with the three networks, the learned initial value of the latent
+  state, the small start of the decoder, the latent trajectory next to the decoded
+  observables, and the training with growing horizons.
 - `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline
   (`DATA`, `OBSERVABLE`, `STUDY_LIMIT`, `SCAN_POINTS`): one patient, the states behind the
   observables, the treatment groups of the studies against their measurements, dose dependence,

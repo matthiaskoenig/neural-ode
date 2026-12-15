@@ -16,6 +16,8 @@ docs/content/models/walkthrough-simple-nn-surrogate.md
 docs/content/models/walkthrough-simple-nn-surrogate_files/
 docs/content/models/walkthrough-neural-ode-surrogate.md
 docs/content/models/walkthrough-neural-ode-surrogate_files/
+docs/content/models/walkthrough-latent-ode-surrogate.md
+docs/content/models/walkthrough-latent-ode-surrogate_files/
 
 # local skills of Claude Code, not part of the repository
 /.claude/skills/

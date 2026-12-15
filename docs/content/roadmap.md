@@ -7,7 +7,7 @@ Every work package is a module of the monorepo: a self-contained Python package 
 | work package | content | module | status |
 | --- | --- | --- | --- |
 | 1 | SBML to differentiable JAX code, diffrax simulation, verification against roadrunner and the SBML test suite | [`sbml2jax`](sbml2jax/index.md) | done: apixaban model verified, 1442 of 1823 test suite cases pass |
-| 2 | hybrid models: five variants from a purely learned surrogate to networks inside the apixaban model, training and validation | [`hybridode`](api/hybridode.md) | in progress: A and B1 done |
+| 2 | hybrid models: five variants from a purely learned surrogate to networks inside the apixaban model, training and validation | [`hybridode`](api/hybridode.md) | in progress: A, B1 and B2 done |
 | 3 | evaluation of the hybrid models against the mechanistic model and the data | | planned |
 | 4 | export of the hybrid models in PEtab SciML | | planned |
 
@@ -30,7 +30,7 @@ One new module, `hybridode/`, which puts the networks into the model; its subpac
 - [x] Prerequisite: a loader for the measurements of clinical studies with the conditions of their treatment groups, checked against the predictions of the published model
 - [x] Variant A, SimpleNN-Surrogate: a network predicts the observables themselves, in three output forms (single times, a fixed grid, splines), see [SimpleNN-Surrogate](models/simple-nn-surrogate.md)
 - [x] Variant B1, NeuralODE-Surrogate: the network is the right-hand side of an ODE whose state are the observables, solved with diffrax and trained through the solver
-- [ ] Variant B2, LatentODE-Surrogate: encoder, an ODE on a hidden state, decoder
+- [x] Variant B2, LatentODE-Surrogate: encoder, an ODE on a hidden state, decoder
 - [ ] Comparison of A (single times, grid, splines), B1 and B2 on the same panel
 - [ ] Prerequisite of the hybrid variants: a test that every hybrid model equals the mechanistic model at initialization
 - [ ] Variant C, pharmacodynamics: a network maps the plasma concentration to PT, INR, aPTT, mPT and anti-Xa, replacing the Emax and linear laws

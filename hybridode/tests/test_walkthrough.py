@@ -19,6 +19,7 @@ from .conftest import CONFIGS, PAIRS, WALKTHROUGHS
 NOTEBOOKS = Path(__file__).parents[1] / "notebooks"
 NOTEBOOK = NOTEBOOKS / "walkthrough_simple_nn_surrogate.ipynb"
 NEURAL_ODE = NOTEBOOKS / "walkthrough_neural_ode_surrogate.ipynb"
+LATENT_ODE = NOTEBOOKS / "walkthrough_latent_ode_surrogate.ipynb"
 DATALOADING = NOTEBOOKS / "walkthrough_dataloading.ipynb"
 MECHANISTIC = NOTEBOOKS / "walkthrough_mechanistic_ode.ipynb"
 #: the study data of two of the notebooks; a local copy, not part of the repository
@@ -50,6 +51,12 @@ def test_neural_ode_walkthrough_runs() -> None:
     _run(NEURAL_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'neural_ode'")
 
 
+def test_latent_ode_walkthrough_runs() -> None:
+    """The LatentODE-Surrogate on the small model: encoder, an ODE on the hidden state, decoder."""
+    data, network = PAIRS[0]
+    _run(LATENT_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'latent_ode'")
+
+
 def test_dataloading_walkthrough_runs() -> None:
     """The study data, which only run where the local copy of the model repository is."""
     root = read_studies_config(STUDIES).root
@@ -65,7 +72,7 @@ def test_mechanistic_walkthrough_runs(data: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "notebook", [NOTEBOOK, NEURAL_ODE, DATALOADING, MECHANISTIC], ids=lambda path: path.stem
+    "notebook", [NOTEBOOK, NEURAL_ODE, LATENT_ODE, DATALOADING, MECHANISTIC], ids=lambda path: path.stem
 )
 def test_notebook_has_no_outputs(notebook: Path) -> None:
     for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:

@@ -1,9 +1,15 @@
 # LatentODE-Surrogate: an ODE on a hidden state
 
-!!! info "Planned"
-    Variant B2 is specified but not built yet. The walk-through follows with the implementation.
+Variant B2 keeps everything of [B1](neural-ode-surrogate.md) except the middle: the ODE no longer runs on the observables but on a state of its own, which an encoder fills and a decoder reads.
 
-Variant B1 fails where the observables are not a sufficient state, which for a PBPK model is the normal case: the quantity which drives the absorption is in the gut and nobody measures it. Variant B2 answers that by giving the learned ODE a state of its own.
+| | B1, NeuralODE-Surrogate | B2, LatentODE-Surrogate |
+| --- | --- | --- |
+| state of the ODE | the observables | a latent state of `latent_size` components |
+| networks | one, the right-hand side | three: encoder, right-hand side, decoder |
+| initial value | the mean of the training measurements, the same for everybody | learned, per patient |
+| state has a meaning | yes | no |
+| quantities which are not observed | cannot be represented | can be carried by the state |
+| parameters, apixaban, width 64, depth 3 | 10639 | 28767 |
 
 ## The model
 
@@ -11,30 +17,75 @@ The surrogate carries a latent state $z \in \mathbb{R}^{n_z}$. An encoder $e_\ph
 
 $$
 z(0) = e_\phi(x), \qquad
-\frac{\mathrm{d} z}{\mathrm{d} t} = f_\theta\bigl(z(t),\, x\bigr), \qquad
-\hat o(t) = d_\psi\bigl(z(t)\bigr)
+\frac{\mathrm{d} z}{\mathrm{d} \tau} = f_\theta\bigl(z(\tau),\, x,\, \tau\bigr), \qquad
+\hat o(\tau) = d_\psi\bigl(z(\tau)\bigr)
 $$
 
-Three networks instead of one. The latent state can carry what is not observed, which is exactly what [B1](neural-ode-surrogate.md) lacks, and the initial value is learned rather than assumed, which removes B1's restriction to data whose start does not depend on the patient.
+The scaled time $\tau$, the scaling of the inputs and the standardization of the observables are the same as in B1; only the three networks in the middle are new.
 
-This is a **deterministic** latent ODE with the inputs of a patient as the encoder input. It is not the variational model of Rubanova *et al.*, whose encoder reads a measured time series backwards in time and whose latent state is a distribution; here there is no time series to read at prediction time, only the dose and the covariates.
+This is a **deterministic** latent ODE. It is not the variational model of Rubanova *et al.*, whose encoder reads a measured time series backwards in time and whose latent state is a distribution. That encoder has no counterpart here: at prediction time there is no time series, only a dose and a few covariates. The structural argument that does carry over is the one of Dupont *et al.*: there are simple functions a neural ODE cannot represent on the space of the observables alone, and giving the ODE more dimensions removes the obstacle, because in the larger space the trajectories need not cross.
 
-## What has to be decided
+## What it fixes about B1
 
-- **The size $n_z$.** Too small cannot carry the hidden quantities, too large is hard to identify. Compared as a hyperparameter, starting around 8.
-- **The decoder at the start.** Its weights are initialized small, so the first curves are flat rather than wild.
-- **Whether the states of the mechanistic model are used as additional targets.** Giving the latent state a meaning would make it interpretable, at the price of no longer being a purely data-driven baseline.
+**The quantity nobody measures.** For a PBPK model the observables are not a sufficient state. The amount in the intestine drives the absorption and is never measured, so B1 has nowhere to put it and has to approximate its effect through the time input. In B2 it is one of the $n_z$ components, learned rather than assumed away.
 
-## What it buys and what it costs
+**The initial value.** $z(0) = e_\phi(x)$ depends on the patient, so the start of the curve may depend on the dose and the covariates. That removes B1's restriction to data whose start is the same for everybody, and with it the obstacle to intravenous dosing.
 
-$z$ has no meaning and is not unique: other encoders, right-hand sides and decoders give the same observables. That is acceptable for a surrogate, whose purpose is speed and accuracy rather than interpretation, but it ends any hope of reading something off the learned dynamics. Everything else is as in B1: solved with diffrax, trained through the solver with a growing horizon, no mass balance, no guarantee of positivity, one dose at time zero.
+A third, smaller gain: with a latent state the right-hand side could be autonomous again, because the state can encode where on the curve the solution is. Whether `time_input` can be switched off is a question for the experiment, and the switch is honored so that it can be asked.
+
+## Three decisions
+
+**The three networks have the same hidden layers.** The network file names one `width` and one `depth`, and the encoder, the right-hand side and the decoder all use them; only `latent_size` is read in addition. The same file therefore serves A, B1 and B2, which is what keeps the comparison fair. The price is in the parameter count: at equal width and depth B2 has about 2.7 times the parameters of B1, and that belongs in any comparison which calls the two "the same size".
+
+**`latent_size` is a structural choice, not a capacity knob.** For apixaban, going from 4 to 16 components changes the total parameter count by 11 percent, because the hidden layers of width 64 dominate. What it decides is what the state can carry. The default is 8 for apixaban, where the 15 observables are strongly dependent on each other (three plasma concentrations, the cumulative amounts in urine and feces, and five coagulation markers which follow the apixaban concentration), and 4 for the small absorption model with its 2 observables.
+
+**The decoder starts small, not zero.** The weights of its last layer are scaled by 0.01 at initialization, so the first curves are flat near the mean of the measurements instead of wild. Zero would be wrong here, although the hybrid variants C to E use it: with a zero last layer the prediction does not depend on the latent state, so the gradient with respect to it vanishes and neither the encoder nor the right-hand side is trained in the first step.
+
+## The same network file
+
+```bash
+cd hybridode
+uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant latent_ode
+```
+
+As for every variant, `--variant` says how the network is used and the network file says nothing about it. The run directory is `<data>/<network>/<variant>/<time>-<commit>` and `run.json` records the variant.
+
+## Result on the absorption model
+
+Both variants on the small absorption model with the same file `mlp_32x2_nll.toml` (32 x 2, 1500 Adam steps and 100 L-BFGS steps, loss `nll`), on the 32 validation patients, against the noise-free truth:
+
+| observable | | B1 | B2 |
+| --- | --- | --- | --- |
+| C, the plasma concentration | R<sup>2</sup> | 0.9968 | 0.9997 |
+| | NRMSE | 0.056 | 0.017 |
+| E, the effect | R<sup>2</sup> | 0.9520 | 0.9992 |
+| | NRMSE | 0.219 | 0.029 |
+
+The effect is exactly where B1 was weak, and it is where the gain is largest: the NRMSE falls by a factor of 7.5. That fits the structural argument, because the effect lags behind the concentration, so its course is not a function of the observables at that time alone, and the latent state can carry what is missing. Two qualifications belong next to the numbers: B2 has about 2.7 times the parameters at equal width and depth, and this is one run on one small simulated model, not a comparison.
+
+## What this variant cannot do
+
+The latent state has **no meaning and is not unique**: other triples of encoder, right-hand side and decoder give the same observables, and the state can be rotated and rescaled as long as the decoder compensates. For a surrogate, whose purpose is speed and accuracy, that is acceptable, but nothing can be read off the learned dynamics. This is the dividing line to variants C to E, where the network sits in a place which has a meaning.
+
+Nothing ties $z(0)$ to the measured values at the first time either. In B1 the state is the observables, so the start is anchored in the data; here the encoder and the decoder have to learn it together. Everything else is as in B1: no mass balance, no guarantee of positivity, one dose at time zero, and no guaranteed extrapolation.
 
 ## References
+
+The latent ODE, of which this is the deterministic form:
 
 > Rubanova Y, Chen RTQ, Duvenaud D.
 > **Latent ordinary differential equations for irregularly-sampled time series.**
 > *Advances in Neural Information Processing Systems.* 2019;32.
 > [arXiv:1907.03907](https://arxiv.org/abs/1907.03907)
+
+Why extra dimensions help:
+
+> Dupont E, Doucet A, Teh YW.
+> **Augmented neural ODEs.**
+> *Advances in Neural Information Processing Systems.* 2019;32:3140-3150.
+> [arXiv:1904.01681](https://arxiv.org/abs/1904.01681)
+
+The form of the learned dynamics:
 
 > Chen RTQ, Rubanova Y, Bettencourt J, Duvenaud D.
 > **Neural ordinary differential equations.**

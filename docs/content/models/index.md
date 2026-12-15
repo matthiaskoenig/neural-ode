@@ -1,7 +1,7 @@
 # Models
 
 !!! info "Work package 2, in progress"
-    The models are built in the module `hybridode/`, which imports `sbml2jax` as a package; the converter itself stays unchanged. Done so far: the [SimpleNN-Surrogate](simple-nn-surrogate.md) (variant A) and the [NeuralODE-Surrogate](neural-ode-surrogate.md) (variant B1).
+    The models are built in the module `hybridode/`, which imports `sbml2jax` as a package; the converter itself stays unchanged. Done so far: the [SimpleNN-Surrogate](simple-nn-surrogate.md) (variant A), the [NeuralODE-Surrogate](neural-ode-surrogate.md) (variant B1) and the [LatentODE-Surrogate](latent-ode-surrogate.md) (variant B2).
 
 A mechanistic model has a state $y$, parameters $p$ and a right-hand side $f$. The inputs $x$ of a patient (dose and covariates) enter the parameters or the initial state, and the observables $o$ follow from the state through the observation function $g$:
 
@@ -19,8 +19,8 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | --- | --- | --- | --- | --- | --- |
 | [Mechanistic model](mechanistic-model.md) | nothing: the baseline everything is compared with | | | published ODE model | done |
 | [A, SimpleNN-Surrogate](simple-nn-surrogate.md) | the whole ODE system and $g$ | dose, covariates (and time) | observables at one time, on a fixed grid or as a spline | data-driven surrogate | done |
-| [B1, NeuralODE-Surrogate](neural-ode-surrogate.md) | the whole ODE system and $g$ | observables, dose, covariates | derivative of the observables | neural ODE | built, trained on the small model |
-| [B2, LatentODE-Surrogate](latent-ode-surrogate.md) | the whole ODE system and $g$ | latent state, dose, covariates | derivative of the latent state | latent ODE | planned |
+| [B1, NeuralODE-Surrogate](neural-ode-surrogate.md) | the whole ODE system and $g$ | observables, dose, covariates | derivative of the observables | neural ODE | built, trained on the small model and on apixaban |
+| [B2, LatentODE-Surrogate](latent-ode-surrogate.md) | the whole ODE system and $g$ | latent state, dose, covariates | derivative of the latent state | latent ODE | built, trained on the small model |
 | [C, Pharmacodynamics](pharmacodynamics.md) | the effect equations in $g$ | plasma concentration | coagulation markers | hybrid in the observation | planned |
 | [D, Parts of the ODE system](ode-terms.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
 | [E, Coupled networks](coupled-networks.md) | several terms at once | as in C and D | as in C and D | several networks in one model | planned |

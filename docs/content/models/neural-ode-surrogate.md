@@ -44,10 +44,10 @@ The variant is a switch, not a property of the network:
 
 ```bash
 cd hybridode
-uv run hybridode train configs/data/absorption.toml configs/networks/mlp_small.toml --variant neural_ode
+uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant neural_ode
 ```
 
-`configs/networks/` never distinguishes the variants. The same `mlp_small.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Four keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input`, `rtol`, `atol` and `max_steps` in `[network]`, and `horizons` in `[training]`. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
+`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Four keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input`, `rtol`, `atol` and `max_steps` in `[network]`, and `horizons` in `[training]`. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
 
 ## Result for the small model
 
@@ -60,7 +60,22 @@ On `absorption` (128 patients, 241 sampling times, the plasma concentration and 
 | width 64, depth 3, 3000 steps | `nll` | 0.997 | 0.991 |
 | width 64, depth 3, 3000 steps | `mse` | 0.9985 | 0.9975 |
 
-More capacity helps, and on these data the mean squared error is the better loss. The result on apixaban, and the comparison with the three output forms of variant A, are still open.
+More capacity helps, and on these data the mean squared error is the better loss.
+
+## Result for apixaban
+
+On `apixaban` (256 patients, 1441 sampling times, 15 observables, 192 training and 64 validation patients) with `mlp_64x3_nll.toml` and `mlp_64x3_mse.toml`, validation R² against the simulated values without noise:
+
+| loss | best observable | worst observable | NRMSE |
+| --- | --- | --- | --- |
+| `nll` | 0.9996 | 0.9725 (PT) | 0.020 to 0.166 |
+| `mse` | 0.9998 | 0.9975 (PT) | 0.015 to 0.050 |
+
+The mean squared error is better on **every** observable here as well, and by more than a factor of three on the prothrombin time. The reason is in the loss itself: under `nll` the residual of an observable is divided by its error model, which is trained along with the network, so the training can lower the loss either by fitting the curve or by declaring the observable noisier than it is. For PT and aPTT it chose the second route, and their additive parts ran up to 0.26 and 0.41 although the data carry none. Under `mse` the weighting is the fixed scale of each observable.
+
+Two qualifications: this is simulated data whose noise model is known, and R² measures the fit of the curve, not the calibration of the predicted uncertainty, which is what `nll` is for. The conclusion is therefore narrow: `mse` is the reference for comparing surrogates, `nll` stays for the questions in which the uncertainty is the answer. The failure of the error model is useful in itself, because an inflated additive part points at the observables the model does not fit.
+
+The comparison with the output forms of variant A is still open.
 
 ## What this variant cannot do
 
