@@ -5,8 +5,9 @@ run`) and draws a case with events, sbml2jax against the expected results.
 Run it from `sbml2jax/`:
 
     git show <ref>:sbml2jax/testsuite/results.json > before.json
-    uv run python examples/report_figures.py before.json testsuite/results.json ../reports/<date>/figures
+    uv run python examples/report_figures.py before.json testsuite/results.json <figures>
 
+with `<figures>` the figure directory of a report, `../local/reports/<date>/figures`.
 The reports are local and never committed.
 """
 

@@ -10,17 +10,18 @@ __pycache__/
 # pages generated from the walk-through notebooks by docs/walkthroughs.sh
 docs/content/sbml2jax/walkthrough.md
 docs/content/sbml2jax/walkthrough_files/
-docs/content/hybrid/walkthrough-simple-nn-surrogate.md
-docs/content/hybrid/walkthrough-simple-nn-surrogate_files/
-
-# status reports (markdown, Word, PDF, figures), kept locally, never committed
-/reports/
+docs/content/models/walkthrough-mechanistic-ode.md
+docs/content/models/walkthrough-mechanistic-ode_files/
+docs/content/models/walkthrough-simple-nn-surrogate.md
+docs/content/models/walkthrough-simple-nn-surrogate_files/
+docs/content/models/walkthrough-neural-ode-surrogate.md
+docs/content/models/walkthrough-neural-ode-surrogate_files/
 
 # local skills of Claude Code, not part of the repository
 /.claude/skills/
 
-# local helpers (e.g. serving the documentation), not part of the repository
+# everything which is not part of the repository: the status reports for the
+# supervisor (local/reports/), the personal documentation of the thesis
+# (local/thesis-docs/), local copies of model repositories (local/models/) and
+# local helpers such as serving the documentation (local/tools/)
 /local/
-
-# personal documentation for the thesis, not part of the repository
-/thesis-docs/

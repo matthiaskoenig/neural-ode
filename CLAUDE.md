@@ -21,8 +21,10 @@ commands of a module from its directory.
 
 New modules (hybrid models, PEtab SciML export) go into new top-level
 directories and depend on `sbml2jax` and `mlcore` as packages, not by importing its files.
-Status reports for the supervisor are local files in `reports/<date>/`
-(markdown, Word, PDF), which is ignored by git: never commit a report or put
-it into `docs/`.
+`local/` is ignored by git in whole and holds everything which is not part of
+the repository: `local/reports/<date>/` the status reports for the supervisor
+(markdown, Word, PDF), `local/thesis-docs/` the personal documentation of the
+thesis, `local/models/` local copies of model repositories and
+`local/tools/` local helpers. Never commit any of it or put it into `docs/`.
 `.pre-commit-config.yaml` at the root serves all modules; ruff uses the
 `.ruff.toml` of each module.
