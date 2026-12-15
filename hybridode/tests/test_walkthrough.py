@@ -1,7 +1,7 @@
-"""The walk-through notebook runs for the data and networks of `configs/` and is committed without outputs.
+"""The notebooks of `notebooks/` run and are committed without outputs.
 
-The data, the network and the output form replace the cell tagged `parameters`. The generated files
-go to the temporary `HYBRIDODE_RUNS` of the test; the apixaban model is
+The data, the network and the output form or variant replace the cell tagged `parameters`. The
+generated files go to the temporary `HYBRIDODE_RUNS` of the test; the apixaban model is
 downloaded once, as in `test_apixaban.py`.
 """
 
@@ -12,19 +12,61 @@ import nbformat
 import pytest
 from nbclient import NotebookClient
 
-from .conftest import WALKTHROUGHS
+from hybridode.data.studies import read_studies_config
 
-NOTEBOOK = Path(__file__).parents[1] / "notebooks" / "walkthrough_simple_nn_surrogate.ipynb"
+from .conftest import CONFIGS, PAIRS, WALKTHROUGHS
+
+NOTEBOOKS = Path(__file__).parents[1] / "notebooks"
+NOTEBOOK = NOTEBOOKS / "walkthrough_simple_nn_surrogate.ipynb"
+NEURAL_ODE = NOTEBOOKS / "walkthrough_neural_ode_surrogate.ipynb"
+DATALOADING = NOTEBOOKS / "walkthrough_dataloading.ipynb"
+MECHANISTIC = NOTEBOOKS / "walkthrough_mechanistic_ode.ipynb"
+#: the study data of two of the notebooks; a local copy, not part of the repository
+STUDIES = CONFIGS / "studies" / "apixaban.toml"
+
+
+#: seconds a cell may take. Generous, because the notebooks run in parallel with each other and
+#: with the rest of the suite, and a cell which takes seconds alone can take minutes under that load.
+CELL_TIMEOUT = 5400
+
+
+def _run(notebook: Path, parameters: str) -> None:
+    """Runs a notebook with other values in its cell tagged `parameters`."""
+    document = nbformat.read(notebook, as_version=4)
+    [cell] = [cell for cell in document.cells if "parameters" in cell.metadata.get("tags", [])]
+    cell.source = parameters
+    resources = {"metadata": {"path": str(notebook.parent)}}
+    NotebookClient(document, timeout=CELL_TIMEOUT, resources=resources).execute()
 
 
 @pytest.mark.parametrize(("data", "network", "output"), WALKTHROUGHS)
 def test_walkthrough_runs(data: str, network: str, output: str) -> None:
-    notebook = nbformat.read(NOTEBOOK, as_version=4)
-    [cell] = [cell for cell in notebook.cells if "parameters" in cell.metadata.get("tags", [])]
-    cell.source = f"DATA = {data!r}\nNETWORK = {network!r}\nOUTPUT = {output!r}"
-    NotebookClient(notebook, timeout=1800, resources={"metadata": {"path": str(NOTEBOOK.parent)}}).execute()
+    _run(NOTEBOOK, f"DATA = {data!r}\nNETWORK = {network!r}\nOUTPUT = {output!r}")
 
 
-def test_walkthrough_has_no_outputs() -> None:
-    for cell in json.loads(NOTEBOOK.read_text(encoding="utf-8"))["cells"]:
+def test_neural_ode_walkthrough_runs() -> None:
+    """The NeuralODE-Surrogate on the small model; every training step solves an ODE per patient."""
+    data, network = PAIRS[0]
+    _run(NEURAL_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'neural_ode'")
+
+
+def test_dataloading_walkthrough_runs() -> None:
+    """The study data, which only run where the local copy of the model repository is."""
+    root = read_studies_config(STUDIES).root
+    if not root.exists():
+        pytest.skip(f"no local copy of the model repository at {root}")
+    _run(DATALOADING, "CASE = 'apixaban'\nOBSERVABLE = ''")
+
+
+@pytest.mark.parametrize("data", [data for data, _ in PAIRS])
+def test_mechanistic_walkthrough_runs(data: str) -> None:
+    """The mechanistic baseline. Its section on the studies skips itself without the local data."""
+    _run(MECHANISTIC, f"DATA = {data!r}\nOBSERVABLE = ''\nSTUDY_LIMIT = 2\nSCAN_POINTS = 5")
+
+
+@pytest.mark.parametrize(
+    "notebook", [NOTEBOOK, NEURAL_ODE, DATALOADING, MECHANISTIC], ids=lambda path: path.stem
+)
+def test_notebook_has_no_outputs(notebook: Path) -> None:
+    for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:
         assert not cell.get("outputs") and cell.get("execution_count") is None, cell["id"]

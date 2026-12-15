@@ -7,10 +7,13 @@ This file provides guidance when working with code in this repository.
 `hybridode` puts neural networks into mechanistic PK/PD models: work package 2 of
 the M.Sc. thesis "Hybrid neural-network ODE models for PK/PD" (supervisor
 Matthias König). The mechanistic model comes from `sbml2jax`, imported as a
-package; this module adds data generation, networks and training. The plan of
-the three variants (A covariate model, B effect model, C absorption UDE) and
-the SimpleNN-Surrogate with plain networks is in `docs/content/hybrid/index.md` and
-`docs/content/roadmap.md` at the repository root.
+package; this module adds data generation, networks and training. The five
+variants (A SimpleNN-Surrogate, B1 NeuralODE-Surrogate, B2 LatentODE-Surrogate,
+C pharmacodynamics, D parts of the ODE system, E coupled networks) are described
+in `docs/content/models/` at the repository root, one page per model, with
+`docs/content/models/index.md` as the overview and `docs/content/roadmap.md` as
+the plan. The long working version with the open decisions is
+`local/thesis-docs/models.md`, which is not part of the repository.
 Python >= 3.11 (3.11 for Colab; `.python-version` is 3.13, CI tests 3.13 and 3.14), packaged
 with hatchling (version in `src/hybridode/__init__.py`), environment pinned by
 `uv.lock`. Runtime dependencies: `sbml2jax`, `mlcore` (networks, losses, optimization),
@@ -50,13 +53,21 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   depends on it only) and `configs/networks/` (`LearningConfig`,
   `read_learning_config`: `[network]` and `[training]`, with the options
   `loss` (`nll` default, `mse`), `weight_decay` (AdamW on the weight matrices,
-  0 default), `basis_functions` of `grid_interpol` (12 default) and `seed` (default the seed of the data)).
-  `data/absorption.toml` with `networks/mlp_small.toml` is the small test
+  0 default), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
+  and for the variants which solve an ODE `time_input`, `rtol`, `atol`, `max_steps`
+  in `[network]` and `horizons` in `[training]`).
+  A network file never names a variant: it describes the network and its training
+  only, and the same file serves every variant, which is what makes the variants
+  comparable. `data/absorption.toml` with `networks/mlp_small.toml` is the small test
   model (`docs/content/examples/absorption.xml`); `data/apixaban.toml`
   with `networks/mlp.toml` the SimpleNN-Surrogate of the documentation.
+  `configs/studies/` (`StudiesConfig`, `read_studies_config` in `data/studies.py`)
+  describes a dataset of clinical studies in a local copy of a model repository.
 - `src/hybridode/data/`: `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient), `io.py` (the panel file;
-  `dataset()` loads or generates it).
+  `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
+  studies with the conditions of their treatment groups, from a local copy of the
+  model repository which `HYBRIDODE_STUDIES` points at; never in this repository).
 - `src/hybridode/nn/simple_nn.py`: `SimpleNN`, built from `mlcore.mlp` and
   `mlcore.scaling`, with three output forms (`config.OUTPUT_FORMS`) and the same
   hidden layers: `pointwise` (default; time, dose and covariates to the
@@ -71,15 +82,27 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `hybridode train`, `OUTPUT` in the walk-through, `output` in `run.json`
   (runs without it are `pointwise`). The generic parts (networks, scaling, losses, `fit`,
   checkpoints) are in the module `mlcore`; change them there.
+- `src/hybridode/nn/neural_ode.py`: `NeuralODE` of variant B1, the same `mlcore.mlp`
+  as the right-hand side `do/dt = f(o, x)` of the observables, solved with
+  `mlcore.ode.integrate` (the only place which knows diffrax). The ODE runs in a
+  scaled time `tau` on standardized observables; the initial value is the mean of the
+  training measurements at the first time and is not trained (a numpy array, so `fit`
+  leaves it alone); `predict` takes any time from the first sampling time on.
 - `src/hybridode/training/`: `train.py` (a run), `load.py` (the model of a run),
   `loss.py`, `seeds.py`.
 - `src/hybridode/evaluation/`: `evaluate.py` (metrics and figures of a run),
   `metrics.py`, `plots.py`.
-- `src/hybridode/variants/`: the model of each variant; `simple_nn_surrogate.py`
-  (`SimpleNNSurrogate`, `build`). The hybrid models A, B and C come here.
+- `src/hybridode/variants/`: the model of each variant and `build`, which dispatches
+  on the variant (`config.VARIANTS`): `simple_nn_surrogate.py` (`SimpleNNSurrogate`)
+  and `neural_ode_surrogate.py` (`NeuralODESurrogate`). The hybrid models come here.
+  The variant is a switch like the output form: `--variant` of `hybridode train`,
+  `VARIANT` in the walk-through, `variant` in `run.json` (runs without it are
+  `simple_nn`). `training/train.py` runs the variants which solve an ODE on growing
+  fractions of the sampling times (`horizons`, the time axis is cut), L-BFGS only on
+  the last stage.
 - `src/hybridode/runs.py`: `HYBRIDODE_RUNS`, dataset files by hash, run directories
-  `<data>/<network>/<output>/<time>-<commit>` with `data.toml`, `network.toml`
-  and `run.json`. `cli.py`: the command `hybridode`.
+  `<data>/<network>/<output form or variant>/<time>-<commit>` with `data.toml`,
+  `network.toml` and `run.json`. `cli.py`: the command `hybridode`.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
   `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`
   with `mlp_small`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result
@@ -89,6 +112,22 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   (`WALKTHROUGHS`: both pairs `pointwise`, the small one also `grid` and `grid_interpol`). Committed without outputs.
   A change of an interface it uses updates the notebook. A later variant gets
   its own `walkthrough_<variant>.ipynb`.
+- `notebooks/walkthrough_neural_ode_surrogate.ipynb`: the same for variant B1
+  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with `mlp_small`), with the
+  right-hand side, the initial value, the solver and the training with growing
+  horizons.
+- `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline
+  (`DATA`, `OBSERVABLE`, `STUDY_LIMIT`, `SCAN_POINTS`): one patient, the states behind the
+  observables, the treatment groups of the studies against their measurements, dose dependence,
+  covariate scans, sensitivities with `jax.grad`, and the time per simulated patient as the
+  reference of the speed comparison. Its section on the studies skips itself where the local
+  copy of the data is missing, the rest runs anyway.
+- `notebooks/walkthrough_dataloading.ipynb`: the study data of `configs/studies/` before any
+  model is fitted (`CASE`, `OBSERVABLE`): coverage per study and observable, the
+  conditions of the treatment groups next to the ranges of the simulated panel, the
+  time courses, data quality, the measurements against the predictions of the
+  authors, and one group simulated with `sbml2jax`. It needs the local copy of the
+  data, so its test skips where there is none.
 - Tests write to a temporary `HYBRIDODE_RUNS` (autouse fixture in `tests/conftest.py`).
 
 ## Principles
