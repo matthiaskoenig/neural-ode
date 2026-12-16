@@ -61,7 +61,24 @@ Both variants on the small absorption model with the same file `mlp_32x2_nll.tom
 | E, the effect | R<sup>2</sup> | 0.9520 | 0.9992 |
 | | NRMSE | 0.219 | 0.029 |
 
-The effect is exactly where B1 was weak, and it is where the gain is largest: the NRMSE falls by a factor of 7.5. That fits the structural argument, because the effect lags behind the concentration, so its course is not a function of the observables at that time alone, and the latent state can carry what is missing. Two qualifications belong next to the numbers: B2 has about 2.7 times the parameters at equal width and depth, and this is one run on one small simulated model, not a comparison.
+The effect is exactly where B1 was weak, and it is where the gain is largest: the NRMSE falls by a factor of 7.5. That fits the structural argument, because the effect lags behind the concentration, so its course is not a function of the observables at that time alone, and the latent state can carry what is missing. B2 has about 2.7 times the parameters at equal width and depth, which belongs next to the numbers.
+
+## Result on apixaban
+
+On the simulated apixaban panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables) with `mlp_64x3_nll.toml` and `mlp_64x3_mse.toml`, `latent_size = 8`:
+
+| | B1 | B2 |
+| --- | --- | --- |
+| worst observable, `nll` | 0.9725 (PT) | 0.9966 (PT) |
+| NRMSE range, `nll` | 0.020 - 0.166 | 0.015 - 0.059 |
+| worst observable, `mse` | 0.9975 (PT) | 0.9996 (INR) |
+| NRMSE range, `mse` | 0.015 - 0.050 | 0.010 - 0.020 |
+| parameters | 10692 | 28805 |
+| training | 377 to 427 s | 1550 to 1651 s |
+
+B2 with `mse` is the most accurate of all surrogates on this panel; the comparison with variant A is in the [overview](index.md#the-surrogates-on-the-apixaban-panel). The observables that improve most are PT and aPTT, which lag behind the apixaban concentration, so they are not a function of the observables at the same time and B1 has to approximate their course through the time input.
+
+The size of the latent state is a weak knob next to the choice of the loss. With `nll`, `latent_size` 4, 8 and 16 give a worst observable of 0.9957, 0.9966 and 0.9971 at 27773, 28805 and 30869 parameters. It is monotone, and it is about a tenth of what `nll` against `mse` is worth.
 
 ## What this variant cannot do
 

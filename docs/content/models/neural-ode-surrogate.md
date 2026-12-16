@@ -75,7 +75,7 @@ The mean squared error is better on **every** observable here as well, and by mo
 
 Two qualifications: this is simulated data whose noise model is known, and R² measures the fit of the curve, not the calibration of the predicted uncertainty, which is what `nll` is for. The conclusion is therefore narrow: `mse` is the reference for comparing surrogates, `nll` stays for the questions in which the uncertainty is the answer. The failure of the error model is useful in itself, because an inflated additive part points at the observables the model does not fit.
 
-The comparison with the output forms of variant A is still open.
+Next to the other surrogates on the same panel, B1 is the weakest of the usable models: A `pointwise` and A `grid_interpol` reach a worst observable of 0.9988 and 0.9989 under the same loss, and [B2](latent-ode-surrogate.md) lifts PT to 0.9966 with `nll` and to 0.9996 with `mse`. The table is in the [overview](index.md#the-surrogates-on-the-apixaban-panel). The weak observables are PT and aPTT, which lag behind the apixaban concentration, and that is the assumption of this variant failing: they are not a function of the observables at the same time.
 
 ## What this variant cannot do
 

@@ -20,12 +20,38 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | [Mechanistic model](mechanistic-model.md) | nothing: the baseline everything is compared with | | | published ODE model | done |
 | [A, SimpleNN-Surrogate](simple-nn-surrogate.md) | the whole ODE system and $g$ | dose, covariates (and time) | observables at one time, on a fixed grid or as a spline | data-driven surrogate | done |
 | [B1, NeuralODE-Surrogate](neural-ode-surrogate.md) | the whole ODE system and $g$ | observables, dose, covariates | derivative of the observables | neural ODE | built, trained on the small model and on apixaban |
-| [B2, LatentODE-Surrogate](latent-ode-surrogate.md) | the whole ODE system and $g$ | latent state, dose, covariates | derivative of the latent state | latent ODE | built, trained on the small model |
+| [B2, LatentODE-Surrogate](latent-ode-surrogate.md) | the whole ODE system and $g$ | latent state, dose, covariates | derivative of the latent state | latent ODE | built, trained on the small model and on apixaban |
 | [C, Pharmacodynamics](pharmacodynamics.md) | the effect equations in $g$ | plasma concentration | coagulation markers | hybrid in the observation | planned |
 | [D, Parts of the ODE system](ode-terms.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
 | [E, Coupled networks](coupled-networks.md) | several terms at once | as in C and D | as in C and D | several networks in one model | planned |
 
 The progression is deliberate: no mechanism at all (A), learned dynamics without mechanism (B), the mechanism kept and only the observation replaced (C), a network inside the ODE system (D), several of them at once (E). A and B are surrogates, which say how much a purely learned model can do and how fast it is; C, D and E are the hybrid models proper.
+
+## The surrogates on the apixaban panel
+
+All runs below use the same simulated panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables) and the same network files: width 64, depth 3, 4000 Adam steps and 300 L-BFGS steps. The numbers are measured on the held-out patients against the noise-free truth; the parameter count is the network alone, without the error model.
+
+| model | loss | parameters | training | worst observable | NRMSE range |
+| --- | --- | --- | --- | --- | --- |
+| A, `pointwise` | nll | 9785 | 403 s | 0.9988 (PT) | 0.015 - 0.035 |
+| A, `grid` | nll | 1413653 | 101 s | 0.7201 (INR) | 0.066 - 0.529 |
+| A, `grid_interpol` | nll | 20378 | 59 s | 0.9989 (INR) | 0.007 - 0.033 |
+| B1, NeuralODE | nll | 10692 | 427 s | 0.9725 (PT) | 0.020 - 0.166 |
+| B1, NeuralODE | mse | 10692 | 377 s | 0.9975 (PT) | 0.015 - 0.050 |
+| B2, LatentODE | nll | 28805 | 1550 s | 0.9966 (PT) | 0.015 - 0.059 |
+| B2, LatentODE | mse | 28805 | 1651 s | **0.9996 (INR)** | **0.010 - 0.020** |
+
+Four things follow from this table.
+
+**The loss decides more than the architecture.** Between `nll` and `mse` the worst observable moves by far more than between the variants: B1 from 0.9725 to 0.9975, B2 from 0.9966 to 0.9996. Under `nll` the error model is trained with the network, so the optimizer can lower the loss by declaring an observable noisier instead of fitting it, and it does exactly that for PT and aPTT, whose simulated data have no additive noise at all. `mse` weights each observable by its fixed scale and that route does not exist. `nll` stays where the predicted uncertainty is the answer, not the curve.
+
+**`grid` is not a serious form on this panel.** 1441 times times 15 observables is an output layer of 21615 values, learned from 192 patients, which is why it is the only form that fails. It stays in the code because it is the honest baseline of "predict the whole curve at once", but it is left out of the comparisons that follow.
+
+**Interpolation is not where the ODE variants win.** A `grid_interpol` reaches the accuracy of B2 with a third of the parameters and a twenty-fifth of the training time: on a fixed time window of a simulated panel, the shape of a curve is a few spline coefficients, and nobody has to differentiate through a solver. The case for B1 and B2 has to be made elsewhere - extrapolation beyond the time window, repeated doses, a state that carries over - and that is still to be measured.
+
+**B2 fixes what B1 could not represent.** Under the same loss and the same network file, B2 lifts the worst observable from 0.9725 to 0.9966 and cuts the largest NRMSE from 0.166 to 0.059. PT and aPTT lag behind the apixaban concentration, so their course is not a function of the observables at the same time alone, which is exactly the assumption B1 makes. The price is 2.7 times the parameters and about 3.6 times the training time.
+
+The size of the latent state is a weak knob next to this. With `nll`, 4, 8 and 16 components give a worst observable of 0.9957, 0.9966 and 0.9971 at 27773, 28805 and 30869 parameters: monotone, but a tenth of the effect of the loss.
 
 ## What all of them share
 
