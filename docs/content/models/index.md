@@ -56,8 +56,8 @@ The size of the latent state is a weak knob next to this. With `nll`, 4, 8 and 1
 ## What all of them share
 
 - **Data**: panels of virtual patients from `hybridode.data` (population, simulation with `sbml2jax`, noise, split by patient), and the measurements of clinical studies through `hybridode.data.studies` for validation and for fitting the hybrid terms.
-- **Loss**: the negative log-likelihood with a trained combined error model, or the mean squared error (`hybridode.mlcore.loss`).
-- **Training**: Adam, or AdamW, on batches of patients, then L-BFGS on all training patients; the model with the lowest validation loss is kept (`hybridode.mlcore.fit`).
+- **Loss**: the negative log-likelihood with a trained combined error model, or the mean squared error (`hybridode.tuning.objective`).
+- **Training**: Adam, or AdamW, on batches of patients, then L-BFGS on all training patients; the model with the lowest validation loss is kept (`hybridode.tuning.fit`).
 - **Networks**: the same network files in `hybridode/configs/networks/` for every variant. A network file describes the network and its training only, never a variant; `--variant` of `hybridode train` says how the network is used. Only this makes the variants comparable on equal terms.
 
 The hybrid variants C, D and E share in addition:

@@ -7,7 +7,6 @@ produced it.
 """
 
 import json
-import os
 import platform
 import subprocess
 import sys
@@ -15,20 +14,9 @@ from datetime import datetime
 from importlib import metadata
 from pathlib import Path
 
-from hybridode.config import DataConfig, LearningConfig
-
-#: environment variable with the directory of the generated files
-RUNS_ENV = "HYBRIDODE_RUNS"
-
-
-def runs_dir() -> Path:
-    """Root of the generated files, `HYBRIDODE_RUNS` or `~/.cache/hybridode/runs`."""
-    return Path(os.environ.get(RUNS_ENV, Path.home() / ".cache" / "hybridode" / "runs"))
-
-
-def dataset_path(config: DataConfig) -> Path:
-    """File of the dataset of the data; a change of the data settings gives another file."""
-    return runs_dir() / "datasets" / f"{config.name}-{config.data_hash()}" / "dataset.npz"
+from hybridode.data.config import DataConfig
+from hybridode.data.io import dataset_path, runs_dir
+from hybridode.setup.config import LearningConfig
 
 
 def commit() -> tuple[str, bool]:
@@ -60,6 +48,14 @@ def commit() -> tuple[str, bool]:
         return json.loads(direct_url or "{}")["vcs_info"]["commit_id"], False
     except (metadata.PackageNotFoundError, KeyError, json.JSONDecodeError):
         return "unknown", False
+
+
+def update_record(directory: Path, **fields: object) -> None:
+    """Adds fields to the `run.json` of a run, for what is only known after the training."""
+    path = directory / "run.json"
+    record = json.loads(path.read_text())
+    record.update(fields)
+    path.write_text(json.dumps(record, indent=2) + "\n")
 
 
 def new_run(

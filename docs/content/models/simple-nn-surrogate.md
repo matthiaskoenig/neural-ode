@@ -51,8 +51,8 @@ uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.
 | command | |
 | --- | --- |
 | `hybridode generate DATA` | simulates the panel of the data and saves it |
-| `hybridode train DATA NETWORK [--output pointwise\|grid\|grid_interpol]` | generates the panel if it does not exist, trains the network on it and evaluates it |
-| `hybridode evaluate RUN` | writes the metrics and figures of a run again, from its saved weights |
+| `hybridode train DATA NETWORK [--output pointwise\|grid\|grid_interpol]` | generates the panel if it does not exist, trains the network on it and diagnoses it on the training and validation patients |
+| `hybridode evaluate RUN` | evaluates a trained run on the test patients, once the model is chosen: adds `test` to its metrics and writes the figures of the test patients |
 
 ## Walk-through
 
@@ -68,11 +68,11 @@ $HYBRIDODE_RUNS/
 └── apixaban/mlp/pointwise/20261201-151000-7472ac7/   a run: data, network, output form, time and commit
     ├── data.toml          the data as it was run
     ├── network.toml       the network and its training as they were run
-    ├── run.json           output form, commit, seed, dataset, versions of the packages, device
+    ├── run.json           output form, commit, seed, dataset, patients per part, chosen checkpoint, versions of the packages, device
     ├── weights.eqx        the trained network and error model
     ├── log.csv            training and validation loss
-    ├── metrics.json       errors per observable, trained error model
-    └── fits.png, parity.png, learning.png
+    ├── metrics.json       errors per observable on the training and validation patients, trained error model
+    └── learning.png       (`hybridode evaluate` adds `test` to the metrics and test_fits.png, test_parity.png)
 ```
 
 The simulated data and the split are the same on every machine. The trained weights can differ in the last digits between a CPU and a GPU.
@@ -81,10 +81,10 @@ The simulated data and the split are the same on every machine. The trained weig
 
 1. **Population** (`hybridode.data.population`): the dose and the covariates of every patient are sampled from the distributions of the data file.
 2. **Simulation** (`hybridode.data.simulate`): all patients are simulated with the mechanistic model in batches, with one function compiled by `jax.jit` and batched by `jax.vmap`, see [Compilation and batching](../sbml2jax/simulation.md#compilation-and-batching). Normal noise with $\sigma = a + b \cdot y$ is added per observable.
-3. **Network** (`hybridode.nn`, built from `hybridode.mlcore.mlp` and `hybridode.mlcore.scaling`): a multilayer perceptron on the dose and the covariates (and, in the `pointwise` form only, the time, linear and logarithmic), each standardized on the training patients; positive inputs over a ratio scale enter as logarithm. The scaling constants are part of the network and saved with it.
-4. **Loss** (`hybridode.mlcore.loss`): the negative log-likelihood of the measurements under the combined error model $\sigma_k = a_k + b_k \, |\hat y_k|$. The additive part $a_k$ and the proportional part $b_k$ of every observable are trained with the network. Missing measurements are masked. With `loss = "mse"` in the network file the loss is the mean squared error in units of the scale of each observable instead, which assumes a constant noise and leaves the error model untrained.
-5. **Training** (`hybridode.mlcore.fit`): Adam on batches of patients with a decaying learning rate, then L-BFGS on all training patients. The returned model is the one with the lowest loss on the validation patients. `weight_decay` above 0 in the network file makes the Adam phase AdamW, which decays the weight matrices (not the biases and the error model); `seed` in the network file sets the initial weights and the batches, by default they come from the seed of the data.
-6. **Evaluation** (`hybridode.evaluation`): errors against the measurements and against the simulated values without noise, and the figures.
+3. **Network** (`hybridode.setup.nn`, built from `hybridode.setup.mlp` and `hybridode.setup.scaling`): a multilayer perceptron on the dose and the covariates (and, in the `pointwise` form only, the time, linear and logarithmic), each standardized on the training patients; positive inputs over a ratio scale enter as logarithm. The scaling constants are part of the network and saved with it.
+4. **Loss** (`hybridode.tuning.objective`): the negative log-likelihood of the measurements under the combined error model $\sigma_k = a_k + b_k \, |\hat y_k|$. The additive part $a_k$ and the proportional part $b_k$ of every observable are trained with the network. Missing measurements are masked. With `loss = "mse"` in the network file the loss is the mean squared error in units of the scale of each observable instead, which assumes a constant noise and leaves the error model untrained.
+5. **Training** (`hybridode.tuning.fit`): Adam on batches of patients with a decaying learning rate, then L-BFGS on all training patients. The returned model is the one with the lowest loss on the validation patients. `weight_decay` above 0 in the network file makes the Adam phase AdamW, which decays the weight matrices (not the biases and the error model); `seed` in the network file sets the initial weights and the batches, by default they come from the seed of the data.
+6. **Diagnosis** (`hybridode.tuning.diagnostics`) and **evaluation** (`hybridode.evaluation`): errors against the measurements and against the simulated values without noise (`hybridode.shared.metrics`), on the training and validation patients while the model is chosen, on the test patients at the end, and the figures.
 
 `fit` and the loss know nothing about the SimpleNN-Surrogate; the hybrid variants train with the same functions.
 

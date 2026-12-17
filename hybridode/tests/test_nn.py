@@ -6,10 +6,11 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from hybridode.config import ConfigError, NetworkConfig
+from hybridode.data.config import ConfigError
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.fit import is_trainable
-from hybridode.nn.simple_nn import SimpleNN
+from hybridode.setup.config import NetworkConfig
+from hybridode.setup.nn.simple_nn import SimpleNN
+from hybridode.tuning.fit import is_trainable
 
 
 def test_simple_nn(small_panel: Panel) -> None:
@@ -21,7 +22,7 @@ def test_simple_nn(small_panel: Panel) -> None:
     assert prediction.shape == (5, len(times), 2)
     np.testing.assert_allclose(prediction[3, 4], network(times[4], x[3]), rtol=1e-12)
     # scaled to the training patients: the scaled inputs are standardized
-    train = small_panel.subset(train=True)
+    train = small_panel.subset("train")
     assert network.time_step == 5.0
     np.testing.assert_allclose(network.scale_in.shift[2:], np.log(train.x).mean(axis=0), rtol=1e-12)
     measured = np.where(train.mask, train.y, np.nan)
@@ -56,7 +57,7 @@ def test_grid_network(small_panel: Panel) -> None:
     # scaled per observable over all times, as in the pointwise form
     np.testing.assert_allclose(network.scale_out.shift, pointwise.scale_out.shift, rtol=1e-12)
     np.testing.assert_allclose(network.scale_out.scale, pointwise.scale_out.scale, rtol=1e-12)
-    train = small_panel.subset(train=True)
+    train = small_panel.subset("train")
     np.testing.assert_allclose(network.scale_in.shift, np.log(train.x).mean(axis=0), rtol=1e-12)
 
 

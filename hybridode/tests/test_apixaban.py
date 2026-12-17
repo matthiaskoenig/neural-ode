@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hybridode.config import read_data_config
+from hybridode.data.config import read_data_config
 from hybridode.data.dataset import generate_panel
 
 from .conftest import write_data

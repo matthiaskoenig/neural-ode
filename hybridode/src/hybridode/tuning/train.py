@@ -1,4 +1,4 @@
-"""A training run: generate the data, train, evaluate; files go below `hybridode.runs.runs_dir`."""
+"""A training run: generate the data, train, diagnose; files go below `hybridode.data.io.runs_dir`."""
 
 import csv
 import logging
@@ -8,15 +8,17 @@ from pathlib import Path
 import jax
 import jax.numpy as jnp
 
-from hybridode.config import ConfigError, DataConfig, LearningConfig, check_output, check_variant
+from hybridode.data.config import ConfigError, DataConfig
+from hybridode.data.dataset import TEST, TRAIN, VALID
 from hybridode.data.io import dataset
-from hybridode.evaluation.evaluate import evaluate
-from hybridode.mlcore.checkpoint import save_weights
-from hybridode.mlcore.fit import FitSettings, fit
-from hybridode.runs import new_run
-from hybridode.training.loss import loss
-from hybridode.training.seeds import training_rng
-from hybridode.variants import build
+from hybridode.setup.checkpoint import save_weights
+from hybridode.setup.config import LearningConfig, check_output, check_variant
+from hybridode.setup.runs import new_run, update_record
+from hybridode.setup.variants import build
+from hybridode.tuning.diagnostics import diagnose
+from hybridode.tuning.fit import FitSettings, fit
+from hybridode.tuning.objective import objective
+from hybridode.tuning.seeds import training_rng
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +42,8 @@ def train(
 
     Returns:
         The directory of the run with `data.toml`, `network.toml`, `run.json`,
-        `weights.eqx`, `log.csv`, `metrics.json` and the figures.
+        `weights.eqx`, `log.csv`, `metrics.json` (training and validation patients) and
+        `learning.png`. The test patients are not used.
     """
     check_output(output)
     if check_variant(variant) != "simple_nn" and output != "pointwise":
@@ -48,7 +51,7 @@ def train(
     panel = dataset(data, regenerate)
     directory = new_run(data, learning, variant, output)
     logger.info("run %s", directory)
-    parts = [panel.subset(train=True), panel.subset(train=False)]
+    parts = [panel.subset(TRAIN), panel.subset(VALID)]
     model = build(data, learning, panel, variant, output)
     rng = training_rng(data, learning)
     log: list[dict[str, float | int | str]] = []
@@ -86,10 +89,17 @@ def train(
         writer = csv.DictWriter(file, fieldnames=["step", "phase", "train", "valid"])
         writer.writeheader()
         writer.writerows(log)
-    evaluate(directory)
+    # the checkpoint is a decision of the tuning: the lowest loss on the validation patients of the last stage
+    chosen = min(log[-len(stage_log) :], key=lambda entry: entry["valid"])
+    update_record(
+        directory,
+        subjects={part: int((panel.split == part).sum()) for part in (TRAIN, VALID, TEST)},
+        checkpoint={"chosen_on": VALID, "step": chosen["step"], "valid_loss": chosen["valid"]},
+    )
+    diagnose(directory)
     return directory
 
 
 def _loss_on(times: jax.Array, kind: str) -> Callable[..., jax.Array]:
     """The loss of the measurements at the first `times` of the patients."""
-    return lambda model, x, y, mask: loss(model, times, x, y, mask, kind)
+    return lambda model, x, y, mask: objective(model, times, x, y, mask, kind)

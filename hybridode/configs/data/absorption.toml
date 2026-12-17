@@ -37,5 +37,6 @@ additive = 0.005
 
 [population]
 n_subjects = 128
-validation_fraction = 0.25
+validation_fraction = 0.2
+test_fraction = 0.2
 missing_fraction = 0.1

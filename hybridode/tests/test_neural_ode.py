@@ -15,16 +15,17 @@ import numpy as np
 import pytest
 
 from hybridode.cli import main
-from hybridode.config import ConfigError, DataConfig, LearningConfig, read_learning_config
+from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.evaluation.evaluate import evaluate
-from hybridode.mlcore.fit import is_trainable
-from hybridode.training.load import load
-from hybridode.training.loss import loss
-from hybridode.training.train import train
-from hybridode.variants import build
-from hybridode.variants.neural_ode_surrogate import NeuralODESurrogate
-from hybridode.variants.simple_nn_surrogate import SimpleNNSurrogate
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.load import load
+from hybridode.setup.variants import build
+from hybridode.setup.variants.neural_ode_surrogate import NeuralODESurrogate
+from hybridode.setup.variants.simple_nn_surrogate import SimpleNNSurrogate
+from hybridode.tuning.diagnostics import diagnose
+from hybridode.tuning.fit import is_trainable
+from hybridode.tuning.objective import objective
+from hybridode.tuning.train import train
 
 from .conftest import write_network
 
@@ -80,7 +81,7 @@ def test_initial_value_is_the_mean_of_the_first_measurements(
     ode_model: NeuralODESurrogate, small_panel: Panel
 ) -> None:
     """At the first time every patient starts at the mean of the training measurements (not trained)."""
-    train_panel = small_panel.subset(train=True)
+    train_panel = small_panel.subset("train")
     expected = np.nanmean(np.where(train_panel.mask[:, 0], train_panel.y[:, 0], np.nan), axis=0)
     prediction = ode_model.network.predict(jnp.asarray(small_panel.times[:1]), jnp.asarray(small_panel.x))
     assert prediction.shape == (len(small_panel.x), 1, len(small_panel.y_names))
@@ -104,9 +105,9 @@ def test_time_before_the_first_sampling_time_is_an_error(
 
 def test_gradients_are_finite(ode_model: NeuralODESurrogate, small_panel: Panel) -> None:
     """The loss is differentiated through the solver, for the network and for the error model."""
-    part = small_panel.subset(train=True)
+    part = small_panel.subset("train")
     args = (jnp.asarray(small_panel.times), jnp.asarray(part.x[:8]), jnp.asarray(part.y[:8]))
-    grads = eqx.filter_grad(lambda m: loss(m, *args, jnp.asarray(part.mask[:8])))(ode_model)
+    grads = eqx.filter_grad(lambda m: objective(m, *args, jnp.asarray(part.mask[:8])))(ode_model)
     leaves = jax.tree.leaves(eqx.filter(grads, is_trainable))
     assert leaves and all(np.all(np.isfinite(leaf)) for leaf in leaves)
     assert any(np.any(leaf != 0) for leaf in leaves)
@@ -148,13 +149,13 @@ def test_ode_run(small_config: DataConfig, ode_learning: LearningConfig, runs: P
     assert run.parent == runs / small_config.name / ode_learning.name / "neural_ode"
     record = json.loads((run / "run.json").read_text())
     assert record["variant"] == "neural_ode" and "output" not in record
-    assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "fits.png"}
+    assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "learning.png"}
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
-        assert metrics["observables"]["valid"][name]["r2_truth"] > 0.9, name
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
     assert isinstance(load(run)[3], NeuralODESurrogate)
     (run / "metrics.json").unlink()
-    assert evaluate(run) == metrics
+    assert diagnose(run) == metrics
     # the three horizons run one after the other and the last ends with L-BFGS on the whole curve
     steps = [int(line.split(",")[0]) for line in (run / "log.csv").read_text().splitlines()[1:]]
     assert steps == sorted(steps) and steps[-1] == ode_learning.training.adam_steps + 30

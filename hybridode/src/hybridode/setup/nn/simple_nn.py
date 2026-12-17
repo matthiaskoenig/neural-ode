@@ -12,10 +12,10 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.config import NetworkConfig, check_output
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.mlp import mlp
-from hybridode.mlcore.scaling import Scaler
+from hybridode.setup.config import NetworkConfig, check_output
+from hybridode.setup.mlp import mlp
+from hybridode.setup.scaling import Scaler
 
 
 class SimpleNN(eqx.Module):
@@ -57,7 +57,7 @@ class SimpleNN(eqx.Module):
         cls, panel: Panel, config: NetworkConfig, key: jax.Array, output: str = "pointwise"
     ) -> "SimpleNN":
         """A network with random weights, scaled to the training patients of the panel."""
-        train = panel.subset(train=True)
+        train = panel.subset("train")
         check_output(output)
         grid, knots, time_range = None, None, None
         if output == "grid":

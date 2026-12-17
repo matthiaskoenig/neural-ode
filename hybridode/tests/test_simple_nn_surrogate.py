@@ -1,20 +1,23 @@
 """The SimpleNN-Surrogate from the configuration to the evaluated run, and where its files go."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 import pytest
 
 from hybridode.cli import main
-from hybridode.config import DataConfig, LearningConfig, read_learning_config
-from hybridode.data.io import dataset
+from hybridode.data.config import DataConfig
+from hybridode.data.io import dataset, dataset_path, runs_dir, save_panel
 from hybridode.evaluation.evaluate import evaluate
-from hybridode.runs import commit, dataset_path, runs_dir
-from hybridode.training.load import load
-from hybridode.training.seeds import training_seed
-from hybridode.training.train import train
-from hybridode.variants.simple_nn_surrogate import build
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.load import load
+from hybridode.setup.runs import commit
+from hybridode.setup.variants.simple_nn_surrogate import build
+from hybridode.tuning.diagnostics import diagnose
+from hybridode.tuning.seeds import training_seed
+from hybridode.tuning.train import train
 
 from .conftest import write_network
 
@@ -57,8 +60,6 @@ def test_run(run: Path, runs: Path, small_config: DataConfig, small_learning: Le
         "weights.eqx",
         "log.csv",
         "metrics.json",
-        "fits.png",
-        "parity.png",
         "learning.png",
     }
     assert (run / "data.toml").read_text() == small_config.text
@@ -68,15 +69,22 @@ def test_run(run: Path, runs: Path, small_config: DataConfig, small_learning: Le
     assert (record["data"], record["network"]) == (small_config.name, small_learning.name)
     assert (runs / record["dataset"]).is_file()
     assert set(record["packages"]) >= {"hybridode", "sbml2jax", "jax", "equinox", "optax"}
+    # what the choice of the checkpoint and the split were
+    assert record["subjects"] == {"train": 28, "valid": 10, "test": 10}
+    assert record["checkpoint"]["chosen_on"] == "valid"
+    log = (run / "log.csv").read_text().splitlines()[1:]
+    assert str(record["checkpoint"]["step"]) in {line.split(",")[0] for line in log}
 
 
 def test_network_learns_the_panel(run: Path) -> None:
     """Validation patients, which the training has not seen, are predicted."""
     metrics = json.loads((run / "metrics.json").read_text())
-    assert metrics["n_train"] == 36 and metrics["n_valid"] == 12
+    assert (metrics["train"]["n_subjects"], metrics["valid"]["n_subjects"]) == (28, 10)
+    assert "test" not in metrics
     for part in ("train", "valid"):
+        assert metrics[part]["split"] == part
         for name in ("C", "E"):
-            assert metrics["observables"][part][name]["r2_truth"] > 0.9, (part, name)
+            assert metrics[part]["observables"][name]["r2_truth"] > 0.9, (part, name)
     assert set(metrics["error_model"]["C"]) == {
         "proportional",
         "proportional_data",
@@ -85,13 +93,41 @@ def test_network_learns_the_panel(run: Path) -> None:
     }
 
 
-def test_evaluate_from_saved_weights(run: Path) -> None:
-    """The weights file is the trained model: the evaluation of a run can be repeated."""
+def test_diagnose_from_saved_weights(run: Path) -> None:
+    """The weights file is the trained model: the diagnosis of a run can be repeated."""
     first = json.loads((run / "metrics.json").read_text())
-    for name in ("metrics.json", "fits.png"):
+    for name in ("metrics.json", "learning.png"):
         (run / name).unlink()
-    assert evaluate(run) == first
-    assert (run / "fits.png").is_file()
+    assert diagnose(run) == first
+    assert (run / "learning.png").is_file()
+
+
+def test_evaluate_on_the_test_patients(run: Path) -> None:
+    """The final evaluation adds the test patients to the metrics and writes their figures."""
+    first = json.loads((run / "metrics.json").read_text())
+    test = evaluate(run)
+    assert (test["split"], test["n_subjects"]) == ("test", 10)
+    assert all(test["observables"][name]["r2_truth"] > 0.9 for name in ("C", "E"))
+    metrics = json.loads((run / "metrics.json").read_text())
+    assert metrics["test"] == test
+    assert {part: metrics[part] for part in ("train", "valid", "error_model")} == first
+    assert {"test_fits.png", "test_parity.png"} <= {path.name for path in run.iterdir()}
+
+
+def test_training_does_not_touch_the_test_patients(
+    small_config: DataConfig, small_learning: LearningConfig
+) -> None:
+    """The measurements of the test patients are not finite, and still the training and the diagnosis are."""
+    panel = dataset(small_config)
+    test = panel.split == "test"
+    y, y_clean = panel.y.copy(), panel.y_clean.copy()
+    y[test], y_clean[test] = np.nan, np.nan
+    save_panel(dataset_path(small_config), replace(panel, y=y, y_clean=y_clean))
+    run = train(small_config, small_learning)
+    metrics = json.loads((run / "metrics.json").read_text())
+    for part in ("train", "valid"):
+        assert np.isfinite(metrics[part]["observables"]["C"]["rmse_truth"])
+    assert np.isnan(evaluate(run)["observables"]["C"]["rmse_truth"])
 
 
 def test_command_line(
@@ -125,7 +161,7 @@ def test_mean_squared_error_loss(small_config: DataConfig, tmp_path: Path) -> No
     run = train(small_config, read_learning_config(path))
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
-        assert metrics["observables"]["valid"][name]["r2_truth"] > 0.9, name
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
         assert metrics["error_model"][name]["proportional"] == pytest.approx(0.05)
 
 
@@ -137,10 +173,11 @@ def test_curve_run(small_config: DataConfig, small_learning: LearningConfig, run
     assert json.loads((run / "run.json").read_text())["output"] == output
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
-        assert metrics["observables"]["valid"][name]["r2_truth"] > 0.9, name
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
     assert load(run)[3].network.output == output
     (run / "metrics.json").unlink()
-    assert evaluate(run) == metrics
+    assert diagnose(run) == metrics
+    assert evaluate(run)["n_subjects"] == 10
 
 
 def test_run_without_output_form_is_pointwise(run: Path) -> None:
@@ -150,7 +187,7 @@ def test_run_without_output_form_is_pointwise(run: Path) -> None:
     del record["output"]
     (run / "run.json").write_text(json.dumps(record))
     assert load(run)[3].network.output == "pointwise"
-    assert evaluate(run) == first
+    assert diagnose(run) == first
 
 
 def test_command_line_output_form(

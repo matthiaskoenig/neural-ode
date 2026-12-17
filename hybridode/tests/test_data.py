@@ -6,8 +6,8 @@ import numpy as np
 import pytest
 from sbml2jax.model import JaxModel, Segment, SolverSettings
 
-from hybridode.config import ConfigError, DataConfig, Distribution, read_data_config
-from hybridode.data.dataset import Panel, generate_panel, split_subjects
+from hybridode.data.config import ConfigError, DataConfig, Distribution, read_data_config
+from hybridode.data.dataset import SPLITS, Panel, generate_panel, split_subjects
 from hybridode.data.io import load_panel, save_panel
 from hybridode.data.population import sample, sample_population
 from hybridode.data.simulate import add_noise, panel_model, simulate_panel
@@ -83,20 +83,24 @@ def test_noise(small_config: DataConfig) -> None:
 
 
 def test_split_by_subject() -> None:
-    train = split_subjects(20, 0.25, np.random.default_rng(0))
-    assert train.sum() == 15
-    # never empty
-    assert split_subjects(2, 0.0, np.random.default_rng(0)).sum() == 1
-    assert split_subjects(2, 0.9, np.random.default_rng(0)).sum() == 1
+    split = split_subjects(20, 0.2, 0.2, np.random.default_rng(0))
+    assert {part: int((split == part).sum()) for part in SPLITS} == {"train": 12, "valid": 4, "test": 4}
+    # no part is ever empty
+    for validation, test in ((0.0, 0.0), (0.9, 0.9)):
+        small = split_subjects(3, validation, test, np.random.default_rng(0))
+        assert {part: int((small == part).sum()) for part in SPLITS} == {"train": 1, "valid": 1, "test": 1}
 
 
 def test_panel(small_config: DataConfig, small_panel: Panel) -> None:
     n, n_times = small_config.n_subjects, len(small_config.times)
     assert small_panel.y.shape == small_panel.y_clean.shape == small_panel.mask.shape == (n, n_times, 2)
     assert small_panel.x_names == ("Agut", "ka", "CL") and small_panel.y_names == ("C", "E")
-    train, valid = small_panel.subset(train=True), small_panel.subset(train=False)
-    assert len(train.x) + len(valid.x) == n and len(valid.x) == 12
-    assert train.train.all() and not valid.train.any()
+    parts = {part: small_panel.subset(part) for part in SPLITS}
+    assert sum(len(panel.x) for panel in parts.values()) == n
+    assert [len(parts[part].x) for part in SPLITS] == [28, 10, 10]
+    assert all((parts[part].split == part).all() for part in SPLITS)
+    with pytest.raises(ValueError, match="split must be one of"):
+        small_panel.subset("training")
     # the concentration starts at zero and the dose reaches the plasma
     assert np.all(small_panel.y_clean[:, 0, 0] == 0) and np.all(small_panel.y_clean[:, 3, 0] > 0)
 
@@ -105,7 +109,7 @@ def test_generation_is_reproducible(small_config: DataConfig, small_panel: Panel
     again = generate_panel(small_config)
     np.testing.assert_array_equal(again.x, small_panel.x)
     np.testing.assert_array_equal(again.y, small_panel.y)
-    np.testing.assert_array_equal(again.train, small_panel.train)
+    np.testing.assert_array_equal(again.split, small_panel.split)
 
 
 def test_save_and_load(tmp_path: Path, small_panel: Panel) -> None:
@@ -114,5 +118,5 @@ def test_save_and_load(tmp_path: Path, small_panel: Panel) -> None:
     loaded = load_panel(path)
     assert loaded.x_names == small_panel.x_names and loaded.y_names == small_panel.y_names
     assert loaded.log_x == small_panel.log_x and all(isinstance(value, bool) for value in loaded.log_x)
-    for name in ("times", "x", "y", "y_clean", "mask", "train"):
+    for name in ("times", "x", "y", "y_clean", "mask", "split"):
         np.testing.assert_array_equal(getattr(loaded, name), getattr(small_panel, name))

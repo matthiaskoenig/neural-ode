@@ -1,0 +1,88 @@
+"""The diagnosis of a run: its errors on the training and validation patients and its learning curve.
+
+It belongs to the choice of the model: the numbers are computed on the patients the choice looks at,
+so they are optimistic. The final assessment on the test patients is `hybridode.evaluation`.
+"""
+
+import csv
+import json
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from matplotlib.figure import Figure
+
+from hybridode.data.dataset import TRAIN, VALID
+from hybridode.setup.load import load
+from hybridode.shared.metrics import panel_metrics
+from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
+
+
+def plot_learning(path: Path, log: list[dict], title: str) -> None:
+    """Training and validation loss over the steps; a line marks the start of L-BFGS."""
+    figure = Figure(figsize=(5.2, 3.2), layout="constrained")
+    axis = figure.subplots()
+    style_axis(axis)
+    steps = np.asarray([entry["step"] for entry in log])
+    axis.plot(
+        steps, [entry["train"] for entry in log], color=NETWORK, linewidth=1.8, label="training patients"
+    )
+    axis.plot(
+        steps,
+        [entry["valid"] for entry in log],
+        color=MECHANISTIC,
+        linewidth=1.8,
+        label="validation patients",
+    )
+    lbfgs = [entry["step"] for entry in log if entry["phase"] == "lbfgs"]
+    if lbfgs:
+        start = max(entry["step"] for entry in log if entry["phase"] == "adam")
+        axis.axvline(start, color=MUTED, linewidth=1.0, linestyle=":")
+        axis.annotate(
+            " L-BFGS", (start, 1.0), xycoords=("data", "axes fraction"), va="top", fontsize=7, color=MUTED
+        )
+    axis.set_xlabel("step", fontsize=8, color=INK)
+    axis.set_ylabel("negative log-likelihood per measurement", fontsize=8, color=INK)
+    axis.legend(frameon=False, fontsize=8, labelcolor=INK)
+    axis.set_title(title, fontsize=10, color=INK, loc="left")
+    save_figure(figure, path)
+
+
+def diagnose(directory: Path) -> dict:
+    """Writes `metrics.json` and `learning.png` of a run from its saved weights.
+
+    Returns:
+        The metrics: errors per observable on the training and on the validation patients,
+        and the trained error model next to the one of the data.
+    """
+    data, learning, panel, model = load(directory)
+    predict = jax.jit(lambda times, x: model.network.predict(times, x))
+    times = jnp.asarray(panel.times)
+    metrics: dict = {}
+    for name in (TRAIN, VALID):
+        part = panel.subset(name)
+        metrics[name] = panel_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part)
+    metrics["error_model"] = {}
+    for k, (name, observable) in enumerate(data.observables.items()):
+        metrics["error_model"][name] = {
+            "proportional": float(model.error.proportional[k]),
+            "proportional_data": observable.proportional,
+            "additive": float(model.error.additive[k]),
+            "additive_data": observable.additive,
+        }
+    (directory / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    log_path = directory / "log.csv"
+    if log_path.is_file():
+        with log_path.open(newline="") as file:
+            log = [
+                {
+                    "step": int(row["step"]),
+                    "phase": row["phase"],
+                    "train": float(row["train"]),
+                    "valid": float(row["valid"]),
+                }
+                for row in csv.DictReader(file)
+            ]
+        plot_learning(directory / "learning.png", log, f"{data.name}, {learning.name}: training")
+    return metrics

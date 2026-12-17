@@ -6,11 +6,12 @@ No hybrid model yet: the network and the error model of the measurements.
 import equinox as eqx
 import jax
 
-from hybridode.config import DataConfig, LearningConfig
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.loss import ErrorModel
-from hybridode.nn.simple_nn import SimpleNN
-from hybridode.training.seeds import training_seed
+from hybridode.setup.config import LearningConfig
+from hybridode.setup.error_model import ErrorModel
+from hybridode.setup.nn.simple_nn import SimpleNN
+from hybridode.tuning.seeds import training_seed
 
 
 class SimpleNNSurrogate(eqx.Module):

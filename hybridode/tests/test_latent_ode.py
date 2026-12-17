@@ -16,17 +16,18 @@ import numpy as np
 import pytest
 
 from hybridode.cli import main
-from hybridode.config import ConfigError, DataConfig, LearningConfig, read_learning_config
+from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.evaluation.evaluate import evaluate
-from hybridode.mlcore.fit import is_trainable
-from hybridode.nn.latent_ode import DECODER_SCALE
-from hybridode.training.load import load
-from hybridode.training.loss import loss
-from hybridode.training.train import train
-from hybridode.variants import build
-from hybridode.variants.latent_ode_surrogate import LatentODESurrogate
-from hybridode.variants.neural_ode_surrogate import NeuralODESurrogate
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.load import load
+from hybridode.setup.nn.latent_ode import DECODER_SCALE
+from hybridode.setup.variants import build
+from hybridode.setup.variants.latent_ode_surrogate import LatentODESurrogate
+from hybridode.setup.variants.neural_ode_surrogate import NeuralODESurrogate
+from hybridode.tuning.diagnostics import diagnose
+from hybridode.tuning.fit import is_trainable
+from hybridode.tuning.objective import objective
+from hybridode.tuning.train import train
 
 from .conftest import write_network
 
@@ -134,9 +135,9 @@ def test_the_gradient_reaches_all_three_networks(
     latent_model: LatentODESurrogate, small_panel: Panel
 ) -> None:
     """The point of the small, non-zero decoder: encoder and right-hand side are trained from the start."""
-    part = small_panel.subset(train=True)
+    part = small_panel.subset("train")
     args = (jnp.asarray(small_panel.times), jnp.asarray(part.x[:8]), jnp.asarray(part.y[:8]))
-    grads = eqx.filter_grad(lambda m: loss(m, *args, jnp.asarray(part.mask[:8])))(latent_model)
+    grads = eqx.filter_grad(lambda m: objective(m, *args, jnp.asarray(part.mask[:8])))(latent_model)
     leaves = jax.tree.leaves(eqx.filter(grads, is_trainable))
     assert leaves and all(np.all(np.isfinite(leaf)) for leaf in leaves)
     for part_name in ("encoder", "network", "decoder"):
@@ -169,13 +170,13 @@ def test_latent_run(small_config: DataConfig, latent_learning: LearningConfig, r
     assert run.parent == runs / small_config.name / latent_learning.name / "latent_ode"
     record = json.loads((run / "run.json").read_text())
     assert record["variant"] == "latent_ode" and "output" not in record
-    assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "fits.png"}
+    assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "learning.png"}
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
-        assert metrics["observables"]["valid"][name]["r2_truth"] > 0.9, name
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
     assert isinstance(load(run)[3], LatentODESurrogate)
     (run / "metrics.json").unlink()
-    assert evaluate(run) == metrics
+    assert diagnose(run) == metrics
     # the three horizons run one after the other and the last ends with L-BFGS on the whole curve
     steps = [int(line.split(",")[0]) for line in (run / "log.csv").read_text().splitlines()[1:]]
     assert steps == sorted(steps) and steps[-1] == latent_learning.training.adam_steps + 30

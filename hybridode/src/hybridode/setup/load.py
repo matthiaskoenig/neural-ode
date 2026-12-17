@@ -3,12 +3,12 @@
 import json
 from pathlib import Path
 
-from hybridode.config import DataConfig, LearningConfig, read_data_config, read_learning_config
+from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.dataset import Panel
-from hybridode.data.io import load_panel
-from hybridode.mlcore.checkpoint import load_weights
-from hybridode.runs import runs_dir
-from hybridode.variants import Surrogate, build
+from hybridode.data.io import load_panel, runs_dir
+from hybridode.setup.checkpoint import load_weights
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.variants import Surrogate, build
 
 
 def load(directory: Path) -> tuple[DataConfig, LearningConfig, Panel, Surrogate]:

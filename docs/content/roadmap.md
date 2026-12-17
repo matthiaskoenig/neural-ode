@@ -23,7 +23,7 @@ Every work package is a module of the monorepo: a self-contained Python package 
 
 ## Work package 2: hybrid models
 
-One new module, `hybridode/`, which puts the networks into the model; its subpackage `src/hybridode/mlcore/` holds the generic machine learning building blocks. It imports `sbml2jax` as a package; the converter stays unchanged. The five variants go from a purely learned surrogate to networks inside the ODE system, see [Models](models/index.md).
+One new module, `hybridode/`, which puts the networks into the model; its source is divided into the data and the three parts of a model (`setup/`, `tuning/`, `evaluation/`). It imports `sbml2jax` as a package; the converter stays unchanged. The five variants go from a purely learned surrogate to networks inside the ODE system, see [Models](models/index.md).
 
 - [x] Prerequisite: simulation compiled with `jax.jit` and batched with `jax.vmap` over subjects and doses
 - [x] Prerequisite: data generation (population, simulation, noise, split by patient) and the training pipeline (loss with a trained error model, Adam then L-BFGS, checkpoints, metrics and figures)

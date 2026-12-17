@@ -1,28 +1,12 @@
 # hybridode
 
-Neural networks on PK/PD data: the configuration of a case, data generation, the networks of the variants, training and evaluation. See [Models](../models/index.md).
-
-## hybridode.config
-
-::: hybridode.config
-
-## hybridode.mlcore
-
-The generic building blocks, which know neither a mechanistic model nor a substance: networks, scaling, losses, the optimization, saved weights and the differentiable solver.
-
-::: hybridode.mlcore.mlp
-
-::: hybridode.mlcore.scaling
-
-::: hybridode.mlcore.loss
-
-::: hybridode.mlcore.fit
-
-::: hybridode.mlcore.checkpoint
-
-::: hybridode.mlcore.ode
+Neural networks on PK/PD data, in the three parts of a model: the setup (configuration, networks, the variants, the saved model), the tuning (loss, training) and the evaluation (metrics and figures), after the data. See [Models](../models/index.md).
 
 ## hybridode.data
+
+The data comes first and knows nothing of the rest of the package.
+
+::: hybridode.data.config
 
 ::: hybridode.data.population
 
@@ -34,40 +18,66 @@ The generic building blocks, which know neither a mechanistic model nor a substa
 
 ::: hybridode.data.studies
 
-## hybridode.nn
+## hybridode.setup
 
-::: hybridode.nn.simple_nn
+What a model is made of: the configuration of the learning, the building blocks of the networks, the networks of the variants, the model of each variant and the files of a run.
 
-::: hybridode.nn.neural_ode
+::: hybridode.setup.config
 
-::: hybridode.nn.latent_ode
+::: hybridode.setup.mlp
 
-## hybridode.variants
+::: hybridode.setup.scaling
 
-::: hybridode.variants.simple_nn_surrogate
+::: hybridode.setup.error_model
 
-::: hybridode.variants.neural_ode_surrogate
+::: hybridode.setup.ode
 
-::: hybridode.variants.latent_ode_surrogate
+::: hybridode.setup.checkpoint
 
-## hybridode.training
+::: hybridode.setup.load
 
-::: hybridode.training.train
+::: hybridode.setup.runs
 
-::: hybridode.training.load
+### hybridode.setup.nn
 
-::: hybridode.training.loss
+::: hybridode.setup.nn.simple_nn
 
-::: hybridode.training.seeds
+::: hybridode.setup.nn.neural_ode
+
+::: hybridode.setup.nn.latent_ode
+
+### hybridode.setup.variants
+
+::: hybridode.setup.variants.simple_nn_surrogate
+
+::: hybridode.setup.variants.neural_ode_surrogate
+
+::: hybridode.setup.variants.latent_ode_surrogate
+
+## hybridode.tuning
+
+What the training minimizes and how it runs, with the diagnosis of a run on the training and validation patients, on which the model is chosen.
+
+::: hybridode.tuning.objective
+
+::: hybridode.tuning.fit
+
+::: hybridode.tuning.diagnostics
+
+::: hybridode.tuning.seeds
+
+::: hybridode.tuning.train
 
 ## hybridode.evaluation
 
-::: hybridode.evaluation.evaluate
+The final assessment on the test patients.
 
-::: hybridode.evaluation.metrics
+::: hybridode.evaluation.evaluate
 
 ::: hybridode.evaluation.plots
 
-## hybridode.runs
+## Shared by the tuning and the evaluation
 
-::: hybridode.runs
+::: hybridode.shared.metrics
+
+::: hybridode.shared.plotting

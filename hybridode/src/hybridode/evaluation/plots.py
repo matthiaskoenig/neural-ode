@@ -1,4 +1,4 @@
-"""Figures of a trained model: fits of single patients, predicted against simulated, learning curves."""
+"""Figures of a trained model on the test patients: fits of single patients, predicted against simulated."""
 
 from pathlib import Path
 
@@ -6,27 +6,10 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from hybridode.data.dataset import Panel
+from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
 
-NETWORK = "#2a78d6"
-MECHANISTIC = "#eb6834"
-INK = "#3d3d3a"
-MUTED = "#8a8980"
-GRID = "#e4e3dc"
 #: with more sampling times than this, markers would cover the curves
 MANY_TIMES = 50
-
-
-def _style(axis) -> None:
-    axis.spines[["top", "right"]].set_visible(False)
-    axis.spines[["left", "bottom"]].set_color(MUTED)
-    axis.tick_params(colors=MUTED, labelsize=7, length=3)
-    axis.grid(color=GRID, linewidth=0.6)
-    axis.set_axisbelow(True)
-
-
-def _save(figure: Figure, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    figure.savefig(path, dpi=200, facecolor="white")
 
 
 def spread_subjects(panel: Panel, n: int) -> np.ndarray:
@@ -48,7 +31,7 @@ def plot_fits(
 
     Args:
         path: File of the figure.
-        panel: The patients, usually the validation patients.
+        panel: The patients, usually the test patients.
         rows: The patients which are shown, one column each.
         network_times: Times of the predictions of the network.
         network_prediction: Predictions `(len(rows), len(network_times), n_observables)`.
@@ -67,7 +50,7 @@ def plot_fits(
         axes[0, j].set_title(inputs.replace(", ", "\n"), fontsize=7, color=INK, loc="left")
         for k in range(n_rows):
             axis = axes[k, j]
-            _style(axis)
+            style_axis(axis)
             mask = panel.mask[row, :, k]
             (truth,) = axis.plot(
                 panel.times, panel.y_clean[row, :, k], color=MECHANISTIC, linewidth=1.5, linestyle="--"
@@ -105,7 +88,7 @@ def plot_fits(
         fontsize=8,
         labelcolor=INK,
     )
-    _save(figure, path)
+    save_figure(figure, path)
 
 
 def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
@@ -118,7 +101,7 @@ def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) ->
     for axis in axes.flat[n:]:
         axis.set_visible(False)
     for k, (axis, name) in enumerate(zip(axes.flat[:n], panel.y_names, strict=True)):
-        _style(axis)
+        style_axis(axis)
         truth, predicted = panel.y_clean[..., k].ravel(), prediction[..., k].ravel()
         low, high = min(truth.min(), predicted.min()), max(truth.max(), predicted.max())
         axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
@@ -129,34 +112,4 @@ def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) ->
     for axis in axes[:, 0]:
         axis.set_ylabel("network", fontsize=8, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    _save(figure, path)
-
-
-def plot_learning(path: Path, log: list[dict], title: str) -> None:
-    """Training and validation loss over the steps; a line marks the start of L-BFGS."""
-    figure = Figure(figsize=(5.2, 3.2), layout="constrained")
-    axis = figure.subplots()
-    _style(axis)
-    steps = np.asarray([entry["step"] for entry in log])
-    axis.plot(
-        steps, [entry["train"] for entry in log], color=NETWORK, linewidth=1.8, label="training patients"
-    )
-    axis.plot(
-        steps,
-        [entry["valid"] for entry in log],
-        color=MECHANISTIC,
-        linewidth=1.8,
-        label="validation patients",
-    )
-    lbfgs = [entry["step"] for entry in log if entry["phase"] == "lbfgs"]
-    if lbfgs:
-        start = max(entry["step"] for entry in log if entry["phase"] == "adam")
-        axis.axvline(start, color=MUTED, linewidth=1.0, linestyle=":")
-        axis.annotate(
-            " L-BFGS", (start, 1.0), xycoords=("data", "axes fraction"), va="top", fontsize=7, color=MUTED
-        )
-    axis.set_xlabel("step", fontsize=8, color=INK)
-    axis.set_ylabel("negative log-likelihood per measurement", fontsize=8, color=INK)
-    axis.legend(frameon=False, fontsize=8, labelcolor=INK)
-    axis.set_title(title, fontsize=10, color=INK, loc="left")
-    _save(figure, path)
+    save_figure(figure, path)

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from sbml2jax.model import JaxModel, Segment
 
-from hybridode.config import ConfigError, read_data_config
+from hybridode.data.config import ConfigError, read_data_config
 from hybridode.data.studies import (
     STUDIES_ENV,
     Group,

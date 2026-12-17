@@ -18,12 +18,12 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
-from hybridode.config import NetworkConfig
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.mlp import mlp
-from hybridode.mlcore.ode import integrate
-from hybridode.mlcore.scaling import Scaler
-from hybridode.nn.simple_nn import output_scaler
+from hybridode.setup.config import NetworkConfig
+from hybridode.setup.mlp import mlp
+from hybridode.setup.nn.simple_nn import output_scaler
+from hybridode.setup.ode import integrate
+from hybridode.setup.scaling import Scaler
 
 #: the weights and biases of the last decoder layer are scaled by this at initialization
 DECODER_SCALE = 0.01
@@ -61,7 +61,7 @@ class LatentODE(eqx.Module):
     @classmethod
     def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "LatentODE":
         """A network with random weights, scaled to the training patients of the panel."""
-        train = panel.subset(train=True)
+        train = panel.subset("train")
         n_latent = config.latent_size
         n_inputs = len(panel.x_names)
         keys = jax.random.split(key, 3)

@@ -66,5 +66,6 @@ additive = 2e-8
 
 [population]
 n_subjects = 256
-validation_fraction = 0.25  # of the patients, never seen in training
+validation_fraction = 0.2  # of the patients: the model is chosen on them
+test_fraction = 0.2  # of the patients: only the final evaluation uses them
 missing_fraction = 0.0  # of the measurements, dropped at random

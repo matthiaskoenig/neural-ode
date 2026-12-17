@@ -7,7 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 from sbml2jax.model import JaxModel, Segment, SolverSettings
 
-from hybridode.config import ConfigError, DataConfig
+from hybridode.data.config import ConfigError, DataConfig
 
 
 def panel_model(config: DataConfig) -> JaxModel:

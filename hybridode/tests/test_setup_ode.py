@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from hybridode.mlcore.ode import integrate
+from hybridode.setup.ode import integrate
 
 
 def decay(t: jax.Array, y: jax.Array, k: jax.Array) -> jax.Array:  # noqa: ARG001

@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from hybridode.config import ConfigError, read_data_config, read_learning_config
+from hybridode.data.config import ConfigError, read_data_config
+from hybridode.setup.config import read_learning_config
 
 from .conftest import DATA, NETWORKS, write_data, write_network
 
@@ -45,6 +46,8 @@ def test_data_hash(tmp_path: Path) -> None:
     # the seed and the population change the data, a comment does not
     assert read_data_config(write_data(tmp_path, seed=1)).data_hash() != base
     assert read_data_config(write_data(tmp_path, n_subjects=5)).data_hash() != base
+    # so do the parts of the split, which are part of the dataset
+    assert read_data_config(write_data(tmp_path, test_fraction=0.1)).data_hash() != base
     path = write_data(tmp_path)
     path.write_text("# a comment\n" + path.read_text())
     assert read_data_config(path).data_hash() == base
@@ -55,6 +58,8 @@ def test_data_hash(tmp_path: Path) -> None:
     [
         ({"times": "[0, 10, 10]"}, "increasing"),
         ({"validation_fraction": 1.0}, "validation_fraction"),
+        ({"test_fraction": 1.0}, "test_fraction"),
+        ({"validation_fraction": 0.6, "test_fraction": 0.4}, "leave patients"),
         ({"n_subjects": 1}, "n_subjects"),
         ({"target": '"ka"'}, "dose target"),
         ({"values": "[]"}, "values"),

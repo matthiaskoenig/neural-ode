@@ -1,12 +1,17 @@
-"""The panel: many patients with one time course each, split by patient."""
+"""The panel: many patients with one time course each, split by patient into training, validation and test."""
 
 from dataclasses import dataclass, replace
 
 import numpy as np
 
-from hybridode.config import DataConfig
+from hybridode.data.config import DataConfig
 from hybridode.data.population import sample_population
 from hybridode.data.simulate import add_noise, panel_model, simulate_panel
+
+#: the parts of the split: the network learns from the training patients, the model is chosen on the
+#: validation patients, and only the final evaluation uses the test patients
+TRAIN, VALID, TEST = "train", "valid", "test"
+SPLITS = (TRAIN, VALID, TEST)
 
 #: streams of the random numbers of a case, so that one does not shift another
 STREAM_POPULATION, STREAM_NOISE, STREAM_SPLIT, STREAM_TRAINING = range(4)
@@ -27,7 +32,7 @@ class Panel:
         y: Measurements `(n_subjects, n_times, n_observables)`.
         y_clean: The simulated values without noise, of the shape of `y`.
         mask: Which measurements exist, of the shape of `y`.
-        train: Which patients are used for training `(n_subjects,)`; the others validate.
+        split: The part of every patient `(n_subjects,)`: `train`, `valid` or `test`.
         x_names: Names of the columns of `x`.
         y_names: Names of the observables.
         log_x: Which columns of `x` the network sees as logarithm.
@@ -38,34 +43,41 @@ class Panel:
     y: np.ndarray
     y_clean: np.ndarray
     mask: np.ndarray
-    train: np.ndarray
+    split: np.ndarray
     x_names: tuple[str, ...]
     y_names: tuple[str, ...]
     log_x: tuple[bool, ...]
 
-    def subset(self, train: bool) -> "Panel":
-        """The training patients, or the validation patients."""
-        rows = self.train if train else ~self.train
+    def subset(self, split: str) -> "Panel":
+        """The patients of one part of the split: `train`, `valid` or `test`."""
+        if split not in SPLITS:
+            raise ValueError(f"split must be one of {SPLITS}, not {split!r}")
+        rows = self.split == split
         return replace(
             self,
             x=self.x[rows],
             y=self.y[rows],
             y_clean=self.y_clean[rows],
             mask=self.mask[rows],
-            train=self.train[rows],
+            split=self.split[rows],
         )
 
 
-def split_subjects(n: int, validation_fraction: float, generator: np.random.Generator) -> np.ndarray:
-    """A random split by patient: `True` for training.
+def split_subjects(
+    n: int, validation_fraction: float, test_fraction: float, generator: np.random.Generator
+) -> np.ndarray:
+    """A random split by patient: `train`, `valid` or `test` for every patient.
 
     At least one patient is in each part, so no patient contributes
-    measurements to both.
+    measurements to more than one.
     """
-    n_validation = min(max(round(n * validation_fraction), 1), n - 1)
-    train = np.ones(n, dtype=bool)
-    train[generator.permutation(n)[:n_validation]] = False
-    return train
+    n_test = min(max(round(n * test_fraction), 1), n - 2)
+    n_validation = min(max(round(n * validation_fraction), 1), n - 1 - n_test)
+    split = np.full(n, TRAIN, dtype="<U5")
+    order = generator.permutation(n)
+    split[order[:n_test]] = TEST
+    split[order[n_test : n_test + n_validation]] = VALID
+    return split
 
 
 def generate_panel(config: DataConfig) -> Panel:
@@ -79,7 +91,9 @@ def generate_panel(config: DataConfig) -> Panel:
         y=y,
         y_clean=y_clean,
         mask=mask,
-        train=split_subjects(config.n_subjects, config.validation_fraction, rng(config, STREAM_SPLIT)),
+        split=split_subjects(
+            config.n_subjects, config.validation_fraction, config.test_fraction, rng(config, STREAM_SPLIT)
+        ),
         x_names=config.subject_inputs,
         y_names=tuple(config.observables),
         log_x=tuple(distribution.log for distribution in config.subject_distributions),

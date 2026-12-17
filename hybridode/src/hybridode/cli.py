@@ -5,11 +5,11 @@ import json
 import logging
 from pathlib import Path
 
-from hybridode.config import OUTPUT_FORMS, VARIANTS, read_data_config, read_learning_config
-from hybridode.data.io import dataset
+from hybridode.data.config import read_data_config
+from hybridode.data.io import RUNS_ENV, dataset, runs_dir
 from hybridode.evaluation.evaluate import evaluate
-from hybridode.runs import RUNS_ENV, runs_dir
-from hybridode.training.train import train
+from hybridode.setup.config import OUTPUT_FORMS, VARIANTS, read_learning_config
+from hybridode.tuning.train import train
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -21,7 +21,9 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="simulate the panel of the data and save it")
     generate.add_argument("data", type=Path, help="TOML file of the data (configs/data/)")
-    train_parser = commands.add_parser("train", help="train a network on the data and evaluate it")
+    train_parser = commands.add_parser(
+        "train", help="train a network on the data and diagnose it on the training and validation patients"
+    )
     train_parser.add_argument("data", type=Path, help="TOML file of the data (configs/data/)")
     train_parser.add_argument(
         "network", type=Path, help="TOML file of the network and its training (configs/networks/)"
@@ -44,7 +46,9 @@ def main(argv: list[str] | None = None) -> None:
     train_parser.add_argument(
         "--regenerate", action="store_true", help="simulate the panel again even if its file exists"
     )
-    evaluate_parser = commands.add_parser("evaluate", help="write the metrics and figures of a run again")
+    evaluate_parser = commands.add_parser(
+        "evaluate", help="evaluate a trained run on the test patients, once the model is chosen"
+    )
     evaluate_parser.add_argument("run", type=Path, help="directory of the run")
     args = parser.parse_args(argv)
 

@@ -3,7 +3,7 @@
 The state of the ODE are the observables themselves, standardized. A multilayer
 perceptron is the right-hand side `do/dt = f(o, x)` (with the time as a further
 input if `time_input`), the inputs `x` of a patient are constant along the
-curve, and the curve comes from the solver of `hybridode.mlcore.ode`. The initial value is
+curve, and the curve comes from the solver of `hybridode.setup.ode`. The initial value is
 the mean of the training measurements at the first time, a constant which is
 saved with the weights but not trained.
 """
@@ -13,12 +13,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.config import NetworkConfig
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.mlp import mlp
-from hybridode.mlcore.ode import integrate
-from hybridode.mlcore.scaling import Scaler
-from hybridode.nn.simple_nn import output_scaler
+from hybridode.setup.config import NetworkConfig
+from hybridode.setup.mlp import mlp
+from hybridode.setup.nn.simple_nn import output_scaler
+from hybridode.setup.ode import integrate
+from hybridode.setup.scaling import Scaler
 
 
 class NeuralODE(eqx.Module):
@@ -51,7 +51,7 @@ class NeuralODE(eqx.Module):
     @classmethod
     def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "NeuralODE":
         """A network with random weights, scaled to the training patients of the panel."""
-        train = panel.subset(train=True)
+        train = panel.subset("train")
         scale_out = output_scaler(train)
         n_observables = len(panel.y_names)
         n_in = n_observables + len(panel.x_names) + int(config.time_input)

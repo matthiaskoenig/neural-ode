@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 
-from hybridode.config import DataConfig, LearningConfig, read_data_config, read_learning_config
+from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.dataset import Panel, generate_panel
-from hybridode.runs import RUNS_ENV
+from hybridode.data.io import RUNS_ENV
+from hybridode.setup.config import LearningConfig, read_learning_config
 
 CONFIGS = Path(__file__).parents[1] / "configs"
 DATA = CONFIGS / "data"

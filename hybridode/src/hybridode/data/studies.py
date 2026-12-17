@@ -25,7 +25,7 @@ from pathlib import Path
 
 import numpy as np
 
-from hybridode.config import ConfigError
+from hybridode.data.config import ConfigError
 
 #: environment variable which replaces `root` of the configuration
 STUDIES_ENV = "HYBRIDODE_STUDIES"

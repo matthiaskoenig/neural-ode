@@ -2,8 +2,9 @@
 
 import numpy as np
 
-from hybridode.config import DataConfig, LearningConfig
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import STREAM_TRAINING, rng
+from hybridode.setup.config import LearningConfig
 
 
 def training_seed(data: DataConfig, learning: LearningConfig) -> int:

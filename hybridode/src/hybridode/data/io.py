@@ -1,18 +1,36 @@
-"""Saving and loading a panel as one `.npz` file."""
+"""Saving and loading a panel as one `.npz` file, and where the files of the datasets go.
+
+All generated files (datasets, and the weights, logs and figures of the runs) are written
+below one directory, `HYBRIDODE_RUNS` or `~/.cache/hybridode/runs`. In Colab the variable
+points to a folder of Google Drive.
+"""
 
 import logging
+import os
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
 
-from hybridode.config import DataConfig
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel, generate_panel
-from hybridode.runs import dataset_path
 
 logger = logging.getLogger(__name__)
 
+#: environment variable with the directory of the generated files
+RUNS_ENV = "HYBRIDODE_RUNS"
+
 _TUPLES = ("x_names", "y_names", "log_x")
+
+
+def runs_dir() -> Path:
+    """Root of the generated files, `HYBRIDODE_RUNS` or `~/.cache/hybridode/runs`."""
+    return Path(os.environ.get(RUNS_ENV, Path.home() / ".cache" / "hybridode" / "runs"))
+
+
+def dataset_path(config: DataConfig) -> Path:
+    """File of the dataset of the data; a change of the data settings gives another file."""
+    return runs_dir() / "datasets" / f"{config.name}-{config.data_hash()}" / "dataset.npz"
 
 
 def save_panel(path: Path, panel: Panel) -> None:

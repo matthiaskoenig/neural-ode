@@ -7,11 +7,12 @@ SimpleNN-Surrogate. The curve comes from the solver, so any time can be asked fo
 import equinox as eqx
 import jax
 
-from hybridode.config import DataConfig, LearningConfig
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.mlcore.loss import ErrorModel
-from hybridode.nn.neural_ode import NeuralODE
-from hybridode.training.seeds import training_seed
+from hybridode.setup.config import LearningConfig
+from hybridode.setup.error_model import ErrorModel
+from hybridode.setup.nn.neural_ode import NeuralODE
+from hybridode.tuning.seeds import training_seed
 
 
 class NeuralODESurrogate(eqx.Module):

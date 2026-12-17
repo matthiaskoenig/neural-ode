@@ -1,8 +1,9 @@
 """The models of the variants: the network of each and the error model of the measurements."""
 
-from hybridode.config import DataConfig, LearningConfig, check_variant
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.variants import latent_ode_surrogate, neural_ode_surrogate, simple_nn_surrogate
+from hybridode.setup.config import LearningConfig, check_variant
+from hybridode.setup.variants import latent_ode_surrogate, neural_ode_surrogate, simple_nn_surrogate
 
 #: the model of any variant: a network with `predict` and `scale_out`, and the error model
 Surrogate = (

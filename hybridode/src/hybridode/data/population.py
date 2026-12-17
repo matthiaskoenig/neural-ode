@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from hybridode.config import DataConfig, Distribution
+from hybridode.data.config import DataConfig, Distribution
 
 
 def sample(distribution: Distribution, n: int, rng: np.random.Generator) -> np.ndarray:
