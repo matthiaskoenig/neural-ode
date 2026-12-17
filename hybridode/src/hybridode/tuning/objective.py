@@ -8,9 +8,26 @@ import jax.numpy as jnp
 from hybridode.setup.error_model import ErrorModel
 from hybridode.setup.scaling import Scaler
 
+#: smallest value of the logarithmic loss, as a fraction of the scale of the observable
+LOG_FLOOR = 1e-2
+
+
+def _weighted_mean(terms: jax.Array, mask: jax.Array, weights: jax.Array | None) -> jax.Array:
+    """Mean of the terms of the measurements which exist; the last axis is the observable.
+
+    Without `weights` every measurement counts the same; with them an observable counts as much as
+    its weight, so the weights 1 for all are the plain mean.
+    """
+    weight = jnp.where(mask, 1.0 if weights is None else weights, 0.0)
+    return jnp.sum(jnp.where(mask, terms, 0.0) * weight) / jnp.sum(weight)
+
 
 def gaussian_nll(
-    prediction: jax.Array, observation: jax.Array, sigma: jax.Array, mask: jax.Array
+    prediction: jax.Array,
+    observation: jax.Array,
+    sigma: jax.Array,
+    mask: jax.Array,
+    weights: jax.Array | None = None,
 ) -> jax.Array:
     """Mean negative log-likelihood of the measurements which exist.
 
@@ -20,14 +37,19 @@ def gaussian_nll(
             a measurement are ignored and may be anything finite.
         sigma: Standard deviation of every measurement, of the same shape.
         mask: Which measurements exist, of the same shape.
+        weights: Weight of every observable `(n_observables,)`, 1 where `None`.
     """
     residual = jnp.where(mask, (observation - prediction) / sigma, 0.0)
     terms = jnp.log(sigma) + 0.5 * residual**2 + 0.5 * jnp.log(2 * jnp.pi)
-    return jnp.sum(jnp.where(mask, terms, 0.0)) / jnp.sum(mask)
+    return _weighted_mean(terms, mask, weights)
 
 
 def mean_squared_error(
-    prediction: jax.Array, observation: jax.Array, scale: jax.Array, mask: jax.Array
+    prediction: jax.Array,
+    observation: jax.Array,
+    scale: jax.Array,
+    mask: jax.Array,
+    weights: jax.Array | None = None,
 ) -> jax.Array:
     """Mean squared error of the measurements which exist, in units of the scale of each observable.
 
@@ -38,9 +60,36 @@ def mean_squared_error(
         scale: Scale of every observable `(n_observables,)`, so that each
             contributes in its own units.
         mask: Which measurements exist, of the shape of `prediction`.
+        weights: Weight of every observable `(n_observables,)`, 1 where `None`.
     """
     residual = jnp.where(mask, (observation - prediction) / scale, 0.0)
-    return jnp.sum(residual**2) / jnp.sum(mask)
+    return _weighted_mean(residual**2, mask, weights)
+
+
+def mean_squared_log_error(
+    prediction: jax.Array,
+    observation: jax.Array,
+    scale: jax.Array,
+    mask: jax.Array,
+    weights: jax.Array | None = None,
+) -> jax.Array:
+    """Mean squared error of the logarithms of the measurements which exist.
+
+    The logarithm is taken of `max(value, 0) + eps` with `eps` the fraction `LOG_FLOOR` of the
+    scale of the observable, so zero and slightly negative values are finite, and the error of a
+    value is relative to its size: the late, small concentrations count as much as the peak.
+
+    Args:
+        prediction: Predicted values `(..., n_observables)`.
+        observation: Measurements, of the shape of `prediction`; values without
+            a measurement are ignored and may be anything finite.
+        scale: Scale of every observable `(n_observables,)`.
+        mask: Which measurements exist, of the shape of `prediction`.
+        weights: Weight of every observable `(n_observables,)`, 1 where `None`.
+    """
+    floor = LOG_FLOOR * scale
+    residual = jnp.log(jnp.maximum(prediction, 0.0) + floor) - jnp.log(jnp.maximum(observation, 0.0) + floor)
+    return _weighted_mean(jnp.where(mask, residual, 0.0) ** 2, mask, weights)
 
 
 class Network(Protocol):
@@ -70,14 +119,20 @@ def objective(
     y: jax.Array,
     mask: jax.Array,
     kind: str = "nll",
+    weights: jax.Array | None = None,
 ) -> jax.Array:
     """The loss of the measurements `y` of the patients `x`.
 
-    `nll` is the negative log-likelihood under the error model, which is
-    trained with the network; `mse` the mean squared error in units of the
-    scale of each observable, which leaves the error model as it is.
+    `nll` is the negative log-likelihood under the error model (which is trained
+    with the network unless it is fixed); `mse` the mean squared error in units of
+    the scale of each observable and `mse_log` the mean squared error of the
+    logarithms, both of which leave the error model as it is. `weights` are the
+    weights of the observables, 1 where `None`.
     """
     prediction = model.network.predict(times, x)
+    scale = model.network.scale_out.scale
     if kind == "mse":
-        return mean_squared_error(prediction, y, model.network.scale_out.scale, mask)
-    return gaussian_nll(prediction, y, model.error.sigma(prediction), mask)
+        return mean_squared_error(prediction, y, scale, mask, weights)
+    if kind == "mse_log":
+        return mean_squared_log_error(prediction, y, scale, mask, weights)
+    return gaussian_nll(prediction, y, model.error.sigma(prediction), mask, weights)

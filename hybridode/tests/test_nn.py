@@ -9,6 +9,8 @@ import pytest
 from hybridode.data.config import ConfigError
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
+from hybridode.setup.nn.latent_ode import DECODER_SCALE, LatentODE
+from hybridode.setup.nn.neural_ode import NeuralODE
 from hybridode.setup.nn.simple_nn import SimpleNN
 from hybridode.tuning.fit import is_trainable
 
@@ -112,3 +114,23 @@ def test_spline_network_rejects_times_outside(small_panel: Panel, jit: bool) -> 
     predict = jax.jit(lambda t, x: network.predict(t, x)) if jit else network.predict
     with pytest.raises(Exception, match="only times from 0 to 240"):
         jax.block_until_ready(predict(jnp.asarray([0.0, 241.0]), jnp.asarray(small_panel.x[:2])))
+
+
+def test_output_scale(small_panel: Panel) -> None:
+    """The scale of the last layer is a knob; without it every network keeps its own start."""
+    key = jax.random.PRNGKey(0)
+    plain = NetworkConfig(width=8, depth=2, activation="tanh")
+    small = NetworkConfig(width=8, depth=2, activation="tanh", output_scale=0.1)
+
+    def last(network: eqx.Module) -> np.ndarray:
+        return np.asarray(network.layers[-1].weight)
+
+    for create, pick in (
+        (SimpleNN.create, lambda n: n.network),
+        (NeuralODE.create, lambda n: n.network),
+        (LatentODE.create, lambda n: n.decoder),
+    ):
+        scaled, unscaled = pick(create(small_panel, small, key)), pick(create(small_panel, plain, key))
+        # the decoder of the LatentODE starts at DECODER_SCALE, the scale replaces it
+        start = DECODER_SCALE if create == LatentODE.create else 1.0
+        np.testing.assert_allclose(last(unscaled) * 0.1 / start, last(scaled), rtol=1e-6)

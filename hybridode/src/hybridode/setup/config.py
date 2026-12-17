@@ -8,13 +8,20 @@ in `hybridode.data.config`.
 
 import itertools
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from hybridode.data.config import ConfigError
 
 ACTIVATIONS = ("tanh", "relu", "gelu", "softplus")
-LOSSES = ("nll", "mse")
+#: the objective: the negative log-likelihood under a trained error model, the mean squared
+#: error of the standardized values, or the same on the logarithm of the values
+LOSSES = ("nll", "mse", "mse_log")
+#: what chooses the checkpoint on the validation patients: the loss which is trained, or the
+#: mean squared error of the standardized values, whatever is trained
+SELECTS = ("objective", "mse")
+#: the error model: trained with the network, or fixed to the noise of the data
+NOISES = ("free", "fixed")
 #: output forms of the SimpleNN-Surrogate: one time point per call, the whole curve on the
 #: time grid, or the whole curve as a spline over smooth basis functions
 OUTPUT_FORMS = ("pointwise", "grid", "grid_interpol")
@@ -46,6 +53,10 @@ class NetworkConfig:
             state can carry, not the size of the networks: the three networks
             have the hidden layers of `width` and `depth` like every other
             variant.
+        output_scale: Factor on the weights and biases of the last layer at
+            initialization, which makes the first outputs small; `None` keeps
+            what each variant does (the LatentODE-Surrogate starts its decoder
+            at `DECODER_SCALE`, the others use the usual initialization).
     """
 
     width: int
@@ -57,6 +68,7 @@ class NetworkConfig:
     atol: float = 1e-6
     max_steps: int = 4096
     latent_size: int = 8
+    output_scale: float | None = None
 
 
 @dataclass(frozen=True)
@@ -69,8 +81,11 @@ class TrainingConfig:
         learning_rate: Initial learning rate of Adam.
         lbfgs_steps: Number of L-BFGS steps.
         eval_every: Adam steps between two evaluations.
-        loss: `nll`, the negative log-likelihood under a trained error model,
-            or `mse`, the mean squared error of the standardized values.
+        loss: `nll`, the negative log-likelihood under an error model,
+            `mse`, the mean squared error of the standardized values, or
+            `mse_log`, the same on the logarithm of `max(value, 0) + eps` with
+            `eps` a hundredth of the scale of the observable, which weighs
+            the relative error of small values as much as of large ones.
         weight_decay: Decay of the weight matrices in the Adam phase (AdamW);
             0 is plain Adam.
         horizons: The fractions of the sampling times on which the training runs
@@ -79,6 +94,17 @@ class TrainingConfig:
             which solve an ODE use it, the others train on the whole curve.
         seed: Seed of the initial weights and the batches; `None` takes the
             seed of the data.
+        warmup: Fraction of the Adam steps (of each horizon) in which the learning
+            rate rises linearly from zero to `learning_rate`, before the cosine
+            decay; 0 starts at `learning_rate`.
+        select: What chooses the checkpoint on the validation patients: `objective`
+            is the loss which is trained, `mse` the mean squared error of the
+            standardized values, so that runs with different objectives choose
+            by the same quantity.
+        noise: `free` trains the error model with the network (as far as the loss
+            uses it), `fixed` sets it to the noise of the data and does not train it.
+        weights: Weight of an observable in the loss by its name, 1 where not
+            named; the loss is the weighted mean over the measurements.
     """
 
     batch_size: int
@@ -90,6 +116,10 @@ class TrainingConfig:
     weight_decay: float = 0.0
     horizons: tuple[float, ...] = (1.0,)
     seed: int | None = None
+    warmup: float = 0.0
+    select: str = "objective"
+    noise: str = "free"
+    weights: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -150,6 +180,17 @@ def read_learning_config(path: Path) -> LearningConfig:
             raise ConfigError(f"[training] loss must be one of {LOSSES}")
         if float(training.get("weight_decay", 0.0)) < 0:
             raise ConfigError("[training] weight_decay must not be negative")
+        if not 0 <= float(training.get("warmup", 0.0)) < 1:
+            raise ConfigError("[training] warmup must be a fraction from 0 to below 1")
+        if training.get("select", "objective") not in SELECTS:
+            raise ConfigError(f"[training] select must be one of {SELECTS}")
+        if training.get("noise", "free") not in NOISES:
+            raise ConfigError(f"[training] noise must be one of {NOISES}")
+        weights = {str(name): float(value) for name, value in training.get("weights", {}).items()}
+        if any(value <= 0 for value in weights.values()):
+            raise ConfigError("[training.weights] weights must be positive")
+        if network.get("output_scale") is not None and float(network["output_scale"]) <= 0:
+            raise ConfigError("[network] output_scale must be positive")
         if float(network.get("rtol", 1e-4)) <= 0 or float(network.get("atol", 1e-6)) <= 0:
             raise ConfigError("[network] rtol and atol must be positive")
         if int(network.get("max_steps", 4096)) < 1:
@@ -173,6 +214,7 @@ def read_learning_config(path: Path) -> LearningConfig:
                 atol=float(network.get("atol", 1e-6)),
                 max_steps=int(network.get("max_steps", 4096)),
                 latent_size=int(network.get("latent_size", 8)),
+                output_scale=float(network["output_scale"]) if "output_scale" in network else None,
             ),
             training=TrainingConfig(
                 batch_size=int(training["batch_size"]),
@@ -184,6 +226,10 @@ def read_learning_config(path: Path) -> LearningConfig:
                 weight_decay=float(training.get("weight_decay", 0.0)),
                 horizons=horizons,
                 seed=int(training["seed"]) if "seed" in training else None,
+                warmup=float(training.get("warmup", 0.0)),
+                select=str(training.get("select", "objective")),
+                noise=str(training.get("noise", "free")),
+                weights=weights,
             ),
             text=text,
         )

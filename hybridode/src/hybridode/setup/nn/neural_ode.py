@@ -61,7 +61,15 @@ class NeuralODE(eqx.Module):
             solver=(config.rtol, config.atol, config.max_steps),
             initial=_initial_value(train, scale_out),
             scale_in=Scaler.fit(train.x, panel.log_x),
-            network=mlp(n_in, n_observables, config.width, config.depth, config.activation, key),
+            network=mlp(
+                n_in,
+                n_observables,
+                config.width,
+                config.depth,
+                config.activation,
+                key,
+                last_scale=config.output_scale,
+            ),
             scale_out=scale_out,
         )
 

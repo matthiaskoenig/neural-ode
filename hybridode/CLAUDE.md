@@ -53,8 +53,13 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `{ start, stop, step }`; the dataset hash
   depends on it only) and `configs/networks/` (`LearningConfig`,
   `read_learning_config`: `[network]` and `[training]`, with the options
-  `loss` (`nll` default, `mse`), `weight_decay` (AdamW on the weight matrices,
-  0 default), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
+  `loss` (`nll` default, `mse`, `mse_log`), `weight_decay` (AdamW on the weight matrices,
+  0 default), the knobs of the tuning `warmup` (fraction of the Adam steps with a rising
+  learning rate, 0 default), `select` (`objective` default or `mse`: what chooses the checkpoint
+  on the validation patients), `noise` (`free` default or `fixed`: the error model is the noise
+  of the data and not trained), `[training.weights]` (weight of an observable in the loss by
+  name) and `output_scale` in `[network]` (factor on the last layer at initialization; without it
+  each variant keeps its own start), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
   and for the variants which solve an ODE `time_input`, `rtol`, `atol`, `max_steps`
   and `latent_size` of B2 (8 default) in `[network]` and `horizons` in `[training]`).
   A network file never names a variant: it describes the network and its training

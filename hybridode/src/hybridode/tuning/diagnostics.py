@@ -49,12 +49,29 @@ def plot_learning(path: Path, log: list[dict], title: str) -> None:
     save_figure(figure, path)
 
 
+def _gap(metrics: dict, log: list[dict], step: int | None) -> dict:
+    """The validation minus the training error, per observable and in the loss at the chosen step.
+
+    The gap is how much worse the model is on patients it was not fitted to; a large one with
+    a low training error points to overfitting, a small one with a high training error to a
+    model which cannot fit. It is of the patients the choice looks at, so it is slightly too small.
+    """
+    train, valid = metrics[TRAIN]["observables"], metrics[VALID]["observables"]
+    gap: dict = {
+        "nrmse_truth": {name: valid[name]["nrmse_truth"] - train[name]["nrmse_truth"] for name in train}
+    }
+    rows = [entry for entry in log if entry["step"] == step]
+    if rows:
+        gap["loss"] = rows[-1]["valid"] - rows[-1]["train"]
+    return gap
+
+
 def diagnose(directory: Path) -> dict:
     """Writes `metrics.json` and `learning.png` of a run from its saved weights.
 
     Returns:
         The metrics: errors per observable on the training and on the validation patients,
-        and the trained error model next to the one of the data.
+        the gap between the two, and the trained error model next to the one of the data.
     """
     data, learning, panel, model = load(directory)
     predict = jax.jit(lambda times, x: model.network.predict(times, x))
@@ -71,8 +88,8 @@ def diagnose(directory: Path) -> dict:
             "additive": float(model.error.additive[k]),
             "additive_data": observable.additive,
         }
-    (directory / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     log_path = directory / "log.csv"
+    log = []
     if log_path.is_file():
         with log_path.open(newline="") as file:
             log = [
@@ -84,5 +101,9 @@ def diagnose(directory: Path) -> dict:
                 }
                 for row in csv.DictReader(file)
             ]
+    chosen = json.loads((directory / "run.json").read_text()).get("checkpoint", {}).get("step")
+    metrics["gap"] = _gap(metrics, log, chosen)
+    (directory / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
+    if log:
         plot_learning(directory / "learning.png", log, f"{data.name}, {learning.name}: training")
     return metrics

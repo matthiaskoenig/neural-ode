@@ -12,8 +12,8 @@ from hybridode.setup.checkpoint import load_weights, save_weights
 from hybridode.setup.error_model import ErrorModel
 from hybridode.setup.mlp import mlp
 from hybridode.setup.scaling import Scaler
-from hybridode.tuning.fit import FitSettings, fit
-from hybridode.tuning.objective import gaussian_nll, mean_squared_error
+from hybridode.tuning.fit import FitSettings, fit, is_trainable
+from hybridode.tuning.objective import gaussian_nll, mean_squared_error, mean_squared_log_error
 
 SETTINGS = FitSettings(batch_size=16, adam_steps=300, learning_rate=1e-2, lbfgs_steps=30, eval_every=50)
 
@@ -139,3 +139,70 @@ def test_weights(tmp_path: Path) -> None:
     np.testing.assert_array_equal(loaded.scaler.scale, model.scaler.scale)
     np.testing.assert_array_equal(loaded.error.scale, model.error.scale)
     np.testing.assert_allclose(loss(loaded, *valid), loss(model, *valid), rtol=1e-12)
+
+
+def test_weights_of_the_observables() -> None:
+    prediction, observation = jnp.asarray([[1.0, 10.0], [2.0, 0.0]]), jnp.asarray([[2.0, 30.0], [2.0, 99.0]])
+    scale, mask = jnp.asarray([1.0, 10.0]), jnp.asarray([[True, True], [True, False]])
+    # squared residuals in units of the scale: 1 and 4 for patient one, 0 for patient two
+    plain = mean_squared_error(prediction, observation, scale, mask)
+    np.testing.assert_allclose(mean_squared_error(prediction, observation, scale, mask, jnp.ones(2)), plain)
+    # the weighted mean: (3 * 1 + 1 * 4 + 3 * 0) / (3 + 1 + 3)
+    weighted = mean_squared_error(prediction, observation, scale, mask, jnp.asarray([3.0, 1.0]))
+    np.testing.assert_allclose(weighted, 7.0 / 7.0, rtol=1e-12)
+    sigma = jnp.ones_like(prediction)
+    np.testing.assert_allclose(
+        gaussian_nll(prediction, observation, sigma, mask, jnp.ones(2)),
+        gaussian_nll(prediction, observation, sigma, mask),
+        rtol=1e-12,
+    )
+
+
+def test_mean_squared_log_error() -> None:
+    scale, mask = jnp.asarray([1.0]), jnp.ones((1, 3, 1), bool)
+    observation = jnp.asarray([[[0.0], [1.0], [100.0]]])
+    # a prediction of the same relative error everywhere costs the same, at 1 and at 100
+    off = observation * 1.5
+    value = mean_squared_log_error(off[:, 1:], observation[:, 1:], scale, mask[:, 1:])
+    np.testing.assert_allclose(value, np.log(1.5) ** 2, rtol=0.05)
+    # zero and negative values are finite, also in the gradient
+    prediction = jnp.asarray([[[-1.0], [0.0], [1.0]]])
+    assert jnp.isfinite(mean_squared_log_error(prediction, observation, scale, mask))
+    assert jnp.all(jnp.isfinite(jax.grad(mean_squared_log_error)(prediction, observation, scale, mask)))
+
+
+def test_fixed_error_model_is_not_trained() -> None:
+    scale = np.asarray([2.0, 10.0])
+    fixed = ErrorModel.create(scale, np.asarray([0.5, 0.1]), np.asarray([0.2, 0.01]), trained=False)
+    np.testing.assert_allclose(fixed.additive, [1.0, 1.0], rtol=1e-12)
+    np.testing.assert_allclose(fixed.proportional, [0.2, 0.01], rtol=1e-12)
+    # numpy leaves, so `fit` leaves them alone
+    trained, _ = jax.tree.flatten(eqx.filter(fixed, is_trainable))
+    assert trained == []
+
+
+def test_log_columns_and_selection() -> None:
+    """The log has the selection loss and the gradient norm; the returned model is the lowest selected."""
+    model, train, valid, loss = _regression()
+
+    def select(m: Regression, x: jax.Array, y: jax.Array, _: jax.Array) -> jax.Array:
+        prediction = jax.vmap(lambda row: m.network(m.scaler(row)))(x) + 3.0
+        return jnp.mean((prediction - y) ** 2)
+
+    fitted, log = fit(model, loss, train, valid, SETTINGS, np.random.default_rng(0), select)
+    assert all(np.isfinite(entry["grad_norm"]) and entry["grad_norm"] >= 0 for entry in log)
+    best = min(entry["select"] for entry in log)
+    np.testing.assert_allclose(select(fitted, *valid), best, rtol=1e-9)
+    # without a selection loss it is the validation loss
+    _, plain = fit(model, loss, train, valid, SETTINGS, np.random.default_rng(0))
+    assert all(entry["select"] == entry["valid"] for entry in plain)
+
+
+def test_warmup() -> None:
+    """With a warmup the first steps are smaller, so the loss after a few steps is higher; it still learns."""
+    model, train, valid, loss = _regression()
+    kwargs = dict(batch_size=16, adam_steps=100, learning_rate=1e-2, lbfgs_steps=0, eval_every=10)
+    _, plain = fit(model, loss, train, valid, FitSettings(**kwargs), np.random.default_rng(0))
+    _, warm = fit(model, loss, train, valid, FitSettings(**kwargs, warmup=0.5), np.random.default_rng(0))
+    assert warm[1]["train"] > plain[1]["train"]
+    assert warm[-1]["train"] < warm[0]["train"] - 0.5

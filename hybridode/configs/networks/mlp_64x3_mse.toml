@@ -19,6 +19,7 @@ time_input = true  # the time is an input of the right-hand side
 rtol = 1e-4  # relative tolerance of the solver
 atol = 1e-6  # absolute tolerance of the solver
 max_steps = 4096  # solver steps of one curve
+# output_scale = 0.01  # factor on the last layer at initialization; without it each variant keeps its own start
 latent_size = 8  # components of the latent state, only for --variant latent_ode
 
 [training]
@@ -31,3 +32,8 @@ loss = "mse"  # mean squared error of the measurements in units of the scale of 
 weight_decay = 0.0  # decay of the weight matrices in the Adam phase (AdamW); 0 is plain Adam
 horizons = [0.25, 0.5, 1.0]  # parts of the time courses trained one after the other; only for the variants which solve an ODE
 # seed = 1  # of the initial weights and the batches; without it the seed of the data
+# warmup = 0.1  # fraction of the Adam steps in which the learning rate rises from zero; 0 starts at the full rate
+# select = "mse"  # what chooses the checkpoint on the validation patients: objective (the loss) or mse (standardized)
+# noise = "fixed"  # fixed: the error model is the noise of the data and not trained; free: trained with the network
+# [training.weights]  # weight of an observable in the loss by name, 1 where not named
+# C = 2.0

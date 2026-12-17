@@ -38,6 +38,9 @@ class FitSettings:
             dimensions) in the Adam phase, AdamW; 0 is plain Adam. Biases and
             vectors such as the parameters of an error model are not decayed.
             L-BFGS optimizes the loss without it.
+        warmup: Fraction of the Adam steps in which the learning rate rises linearly
+            from zero to `learning_rate`, before the cosine decay; 0 starts at
+            `learning_rate`.
     """
 
     batch_size: int
@@ -47,6 +50,7 @@ class FitSettings:
     eval_every: int
     clip: float = 1.0
     weight_decay: float = 0.0
+    warmup: float = 0.0
 
 
 def is_trainable(leaf: Any) -> bool:
@@ -61,6 +65,7 @@ def fit(
     valid: tuple[np.ndarray, ...],
     settings: FitSettings,
     rng: np.random.Generator,
+    select: Loss | None = None,
 ) -> tuple[Model, list[dict[str, float | int | str]]]:
     """Trains a model and returns it at its lowest validation loss.
 
@@ -71,11 +76,15 @@ def fit(
         valid: Arrays of the validation patients, only used to choose the returned model.
         settings: Settings of the optimization.
         rng: Random numbers of the batches.
+        select: The loss on the validation patients which chooses the returned model;
+            `None` takes `loss`, so the model of the lowest validation loss is returned.
 
     Returns:
-        The model with the lowest validation loss of all evaluations, and the
-        log: one entry per evaluation with `step`, `phase` (`adam` or `lbfgs`),
-        `train` and `valid` loss.
+        The model with the lowest `select` value on the validation patients of all
+        evaluations, and the log: one entry per evaluation with `step`, `phase`
+        (`adam` or `lbfgs`), the `train` and `valid` loss, the `select` value
+        (equal to `valid` without a `select` loss) and the `grad_norm`, the global
+        norm of the gradient of the training loss on all training patients.
     """
     params, static = eqx.partition(model, is_trainable)
     train_arrays = tuple(jnp.asarray(array) for array in train)
@@ -85,6 +94,10 @@ def fit(
         return loss(eqx.combine(p, static), *arrays)
 
     evaluate = jax.jit(objective)
+    choose = (
+        evaluate if select is None else jax.jit(lambda p, *arrays: select(eqx.combine(p, static), *arrays))
+    )
+    grad_norm = jax.jit(lambda p, *arrays: optax.tree.norm(jax.grad(objective)(p, *arrays)))
     log: list[dict[str, float | int | str]] = []
     best = (np.inf, params)
 
@@ -95,16 +108,28 @@ def fit(
             "phase": phase,
             "train": float(evaluate(p, *train_arrays)),
             "valid": float(evaluate(p, *valid_arrays)),
+            "select": float(choose(p, *valid_arrays)),
+            "grad_norm": float(grad_norm(p, *train_arrays)),
         }
         if not np.isfinite(entry["train"]):
             raise FloatingPointError(f"the training loss is not finite at step {step} ({phase})")
         log.append(entry)
         logger.info("%-5s step %5d  train %.4f  valid %.4f", phase, step, entry["train"], entry["valid"])
-        if entry["valid"] < best[0]:
-            best = (entry["valid"], p)
+        if entry["select"] < best[0]:
+            best = (entry["select"], p)
 
     # Adam on batches of patients
-    schedule = optax.cosine_decay_schedule(settings.learning_rate, max(settings.adam_steps, 1), alpha=0.01)
+    decay_steps = max(settings.adam_steps, 1)
+    if settings.warmup > 0:
+        schedule = optax.warmup_cosine_decay_schedule(
+            0.0,
+            settings.learning_rate,
+            round(settings.warmup * decay_steps),
+            decay_steps,
+            0.01 * settings.learning_rate,
+        )
+    else:
+        schedule = optax.cosine_decay_schedule(settings.learning_rate, decay_steps, alpha=0.01)
     if settings.weight_decay > 0:
 
         def matrices(p: Model) -> Model:

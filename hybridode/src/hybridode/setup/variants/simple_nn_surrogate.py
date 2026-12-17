@@ -9,7 +9,7 @@ import jax
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import LearningConfig
-from hybridode.setup.error_model import ErrorModel
+from hybridode.setup.error_model import ErrorModel, error_model
 from hybridode.setup.nn.simple_nn import SimpleNN
 from hybridode.tuning.seeds import training_seed
 
@@ -27,4 +27,4 @@ def build(
     """The untrained model of a run, with the initial weights of the training seed."""
     key = jax.random.PRNGKey(training_seed(data, learning))
     network = SimpleNN.create(panel, learning.network, key, output)
-    return SimpleNNSurrogate(network=network, error=ErrorModel.create(network.scale_out.scale))
+    return SimpleNNSurrogate(network=network, error=error_model(data, learning, network.scale_out.scale))

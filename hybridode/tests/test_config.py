@@ -125,3 +125,55 @@ def test_basis_functions(tmp_path: Path) -> None:
     path.write_text(default.text.replace("basis_functions = 12", "basis_functions = 3"))
     with pytest.raises(ConfigError, match="basis_functions"):
         read_learning_config(path)
+
+
+def test_tuning_options(tmp_path: Path) -> None:
+    """The knobs of the tuning have defaults which leave the training as it was."""
+    config = read_learning_config(write_network(tmp_path))
+    training = config.training
+    assert (training.warmup, training.select, training.noise, training.weights) == (
+        0.0,
+        "objective",
+        "free",
+        {},
+    )
+    assert config.network.output_scale is None
+    path = tmp_path / "other.toml"
+    path.write_text(
+        write_network(tmp_path, loss='"mse_log"')
+        .read_text()
+        .replace("[network]", "[network]\noutput_scale = 0.01")
+        + '\nwarmup = 0.1\nselect = "mse"\nnoise = "fixed"\n[training.weights]\nC = 2.0\n'
+    )
+    config = read_learning_config(path)
+    training = config.training
+    assert (training.loss, training.warmup, training.select, training.noise) == (
+        "mse_log",
+        0.1,
+        "mse",
+        "fixed",
+    )
+    assert training.weights == {"C": 2.0} and config.network.output_scale == 0.01
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("warmup = 1.0", "warmup"),
+        ('select = "loss"', "select"),
+        ('noise = "learned"', "noise"),
+        ("[training.weights]\nC = 0.0", "weights"),
+    ],
+)
+def test_tuning_option_errors(tmp_path: Path, text: str, message: str) -> None:
+    path = write_network(tmp_path)
+    path.write_text(path.read_text() + "\n" + text + "\n")
+    with pytest.raises(ConfigError, match=message):
+        read_learning_config(path)
+
+
+def test_output_scale_error(tmp_path: Path) -> None:
+    path = write_network(tmp_path)
+    path.write_text(path.read_text().replace("[network]", "[network]\noutput_scale = 0.0"))
+    with pytest.raises(ConfigError, match="output_scale"):
+        read_learning_config(path)

@@ -10,7 +10,7 @@ import jax
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import LearningConfig
-from hybridode.setup.error_model import ErrorModel
+from hybridode.setup.error_model import ErrorModel, error_model
 from hybridode.setup.nn.neural_ode import NeuralODE
 from hybridode.tuning.seeds import training_seed
 
@@ -25,4 +25,4 @@ class NeuralODESurrogate(eqx.Module):
 def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> NeuralODESurrogate:
     """The untrained model of a run, with the initial weights of the training seed."""
     network = NeuralODE.create(panel, learning.network, jax.random.PRNGKey(training_seed(data, learning)))
-    return NeuralODESurrogate(network=network, error=ErrorModel.create(network.scale_out.scale))
+    return NeuralODESurrogate(network=network, error=error_model(data, learning, network.scale_out.scale))

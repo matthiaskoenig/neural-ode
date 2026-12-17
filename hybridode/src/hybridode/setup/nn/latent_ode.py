@@ -73,7 +73,13 @@ class LatentODE(eqx.Module):
             scale_in=Scaler.fit(train.x, panel.log_x),
             encoder=mlp(n_inputs, n_latent, *shape, keys[0]),
             network=mlp(n_latent + n_inputs + int(config.time_input), n_latent, *shape, keys[1]),
-            decoder=_small_last_layer(mlp(n_latent, len(panel.y_names), *shape, keys[2])),
+            decoder=mlp(
+                n_latent,
+                len(panel.y_names),
+                *shape,
+                keys[2],
+                last_scale=DECODER_SCALE if config.output_scale is None else config.output_scale,
+            ),
             scale_out=output_scaler(train),
         )
 
@@ -115,13 +121,3 @@ class LatentODE(eqx.Module):
         message = f"the network predicts only times from {start:g}"
         outside = jnp.any(raw < -1e-6)
         return eqx.error_if(self.scale_out.inverse(curves), outside, message)
-
-
-def _small_last_layer(network: eqx.nn.MLP) -> eqx.nn.MLP:
-    """The network with the weights and biases of its last layer scaled by `DECODER_SCALE`."""
-    last = network.layers[-1]
-    return eqx.tree_at(
-        lambda n: (n.layers[-1].weight, n.layers[-1].bias),
-        network,
-        (DECODER_SCALE * last.weight, DECODER_SCALE * last.bias),
-    )

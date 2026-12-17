@@ -7,6 +7,7 @@ from pathlib import Path
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import TEST, TRAIN, VALID
@@ -48,6 +49,7 @@ def train(
     check_output(output)
     if check_variant(variant) != "simple_nn" and output != "pointwise":
         raise ConfigError(f"the output form is for the variant simple_nn, not {variant}")
+    weights = _weights(data, learning)
     panel = dataset(data, regenerate)
     directory = new_run(data, learning, variant, output)
     logger.info("run %s", directory)
@@ -74,32 +76,57 @@ def train(
             lbfgs_steps=learning.training.lbfgs_steps if last else 0,
             eval_every=learning.training.eval_every,
             weight_decay=learning.training.weight_decay,
+            warmup=learning.training.warmup,
         )
+        times = jnp.asarray(panel.times[:n_times])
         model, stage_log = fit(
             model,
-            _loss_on(jnp.asarray(panel.times[:n_times]), learning.training.loss),
+            _loss_on(times, learning.training.loss, weights),
             *((part.x, part.y[:, :n_times], part.mask[:, :n_times]) for part in parts),
             settings,
             rng,
+            select=_loss_on(times, "mse") if learning.training.select == "mse" else None,
         )
         log += [{**entry, "step": int(entry["step"]) + offset} for entry in stage_log]
         offset += adam_steps
     save_weights(directory / "weights.eqx", model)
     with (directory / "log.csv").open("w", newline="") as file:
-        writer = csv.DictWriter(file, fieldnames=["step", "phase", "train", "valid"])
+        writer = csv.DictWriter(file, fieldnames=["step", "phase", "train", "valid", "select", "grad_norm"])
         writer.writeheader()
         writer.writerows(log)
-    # the checkpoint is a decision of the tuning: the lowest loss on the validation patients of the last stage
-    chosen = min(log[-len(stage_log) :], key=lambda entry: entry["valid"])
+    # the checkpoint is a decision of the tuning: the lowest selection loss on the validation
+    # patients of the last stage
+    chosen = min(log[-len(stage_log) :], key=lambda entry: entry["select"])
     update_record(
         directory,
         subjects={part: int((panel.split == part).sum()) for part in (TRAIN, VALID, TEST)},
-        checkpoint={"chosen_on": VALID, "step": chosen["step"], "valid_loss": chosen["valid"]},
+        checkpoint={
+            "chosen_on": VALID,
+            "criterion": learning.training.select,
+            "step": chosen["step"],
+            "valid_loss": chosen["valid"],
+            "select_loss": chosen["select"],
+        },
     )
     diagnose(directory)
     return directory
 
 
-def _loss_on(times: jax.Array, kind: str) -> Callable[..., jax.Array]:
+def _loss_on(times: jax.Array, kind: str, weights: jax.Array | None = None) -> Callable[..., jax.Array]:
     """The loss of the measurements at the first `times` of the patients."""
-    return lambda model, x, y, mask: objective(model, times, x, y, mask, kind)
+    return lambda model, x, y, mask: objective(model, times, x, y, mask, kind, weights)
+
+
+def _weights(data: DataConfig, learning: LearningConfig) -> jax.Array | None:
+    """The weight of every observable in the loss, `None` where none is configured.
+
+    Raises:
+        ConfigError: A weight is given for a name which is no observable of the data.
+    """
+    named = learning.training.weights
+    unknown = sorted(set(named) - set(data.observables))
+    if unknown:
+        raise ConfigError(f"[training.weights] names no observable of the data: {unknown}")
+    if not named:
+        return None
+    return jnp.asarray(np.array([named.get(name, 1.0) for name in data.observables]))

@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from hybridode.cli import main
-from hybridode.data.config import DataConfig
+from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.io import dataset, dataset_path, runs_dir, save_panel
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.setup.config import LearningConfig, read_learning_config
@@ -110,7 +110,7 @@ def test_evaluate_on_the_test_patients(run: Path) -> None:
     assert all(test["observables"][name]["r2_truth"] > 0.9 for name in ("C", "E"))
     metrics = json.loads((run / "metrics.json").read_text())
     assert metrics["test"] == test
-    assert {part: metrics[part] for part in ("train", "valid", "error_model")} == first
+    assert {part: metrics[part] for part in ("train", "valid", "error_model", "gap")} == first
     assert {"test_fits.png", "test_parity.png"} <= {path.name for path in run.iterdir()}
 
 
@@ -200,3 +200,53 @@ def test_command_line_output_form(
     with pytest.raises(SystemExit):
         main(["train", str(small_data), str(small_network), "--output", "curve"])
     assert "invalid choice: 'curve'" in capsys.readouterr().err
+
+
+def test_knobs_of_the_tuning(small_config: DataConfig, small_learning: LearningConfig) -> None:
+    """Fixed noise, selection by the standardized error, weights, warmup and the log loss in one run."""
+    training = replace(
+        small_learning.training,
+        select="mse",
+        noise="fixed",
+        warmup=0.1,
+        weights={"C": 2.0},
+    )
+    run = train(small_config, replace(small_learning, training=training))
+    metrics = json.loads((run / "metrics.json").read_text())
+    # the error model is the noise of the data, and was not trained
+    for name, observable in small_config.observables.items():
+        assert metrics["error_model"][name]["proportional"] == pytest.approx(
+            observable.proportional, rel=1e-6
+        )
+        assert metrics["error_model"][name]["additive"] == pytest.approx(observable.additive, rel=1e-6)
+    checkpoint = json.loads((run / "run.json").read_text())["checkpoint"]
+    assert checkpoint["criterion"] == "mse"
+    # the log has the selection loss and the gradient norm; the checkpoint has the lowest of the last
+    header, *rows = (run / "log.csv").read_text().splitlines()
+    assert header == "step,phase,train,valid,select,grad_norm"
+    selected = {int(row.split(",")[0]): float(row.split(",")[4]) for row in rows}
+    assert checkpoint["select_loss"] == pytest.approx(min(selected.values()))
+    # the gap between the validation and the training patients
+    assert set(metrics["gap"]["nrmse_truth"]) == {"C", "E"} and np.isfinite(metrics["gap"]["loss"])
+    for name in ("C", "E"):
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.8, name
+
+
+def test_logarithmic_loss(small_config: DataConfig, small_learning: LearningConfig) -> None:
+    """The loss on the logarithms trains the network too, with the late concentrations counting more."""
+    run = train(
+        small_config, replace(small_learning, training=replace(small_learning.training, loss="mse_log"))
+    )
+    rows = (run / "log.csv").read_text().splitlines()[1:]
+    valid = [float(row.split(",")[3]) for row in rows]
+    assert np.isfinite(valid).all() and min(valid) < 0.5 * valid[0]
+    metrics = json.loads((run / "metrics.json").read_text())
+    assert metrics["valid"]["observables"]["C"]["r2_truth"] > 0.5
+
+
+def test_weights_name_observables_of_the_data(
+    small_config: DataConfig, small_learning: LearningConfig
+) -> None:
+    training = replace(small_learning.training, weights={"nothing": 2.0})
+    with pytest.raises(ConfigError, match="nothing"):
+        train(small_config, replace(small_learning, training=training))

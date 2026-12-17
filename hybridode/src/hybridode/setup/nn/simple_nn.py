@@ -87,7 +87,15 @@ class SimpleNN(eqx.Module):
             time_range=time_range,
             time_step=time_step,
             scale_in=Scaler.fit(features, log),
-            network=mlp(features.shape[1], n_out, config.width, config.depth, config.activation, key),
+            network=mlp(
+                features.shape[1],
+                n_out,
+                config.width,
+                config.depth,
+                config.activation,
+                key,
+                last_scale=config.output_scale,
+            ),
             scale_out=output_scaler(train),
         )
 
