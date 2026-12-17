@@ -12,8 +12,8 @@ variants (A SimpleNN-Surrogate, B1 NeuralODE-Surrogate, B2 LatentODE-Surrogate,
 C pharmacodynamics, D parts of the ODE system, E coupled networks) are described
 in `docs/content/models/` at the repository root, one page per model, with
 `docs/content/models/index.md` as the overview and `docs/content/roadmap.md` as
-the plan. The long working version with the open decisions is
-`local/thesis-docs/03-hybridode-models.md`, which is not part of the repository.
+the plan. The long working version with the open decisions is kept outside the
+repository.
 Python >= 3.11 (3.11 for Colab; `.python-version` is 3.13, CI tests 3.13 and 3.14), packaged
 with hatchling (version in `src/hybridode/__init__.py`), environment pinned by
 `uv.lock`. Runtime dependencies: `sbml2jax`, `jax`, `numpy`, `equinox` (networks
