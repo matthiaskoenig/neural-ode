@@ -25,6 +25,8 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | [D, Parts of the ODE system](ode-terms.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
 | [E, Coupled networks](coupled-networks.md) | several terms at once | as in C and D | as in C and D | several networks in one model | planned |
 
+The same variants run on a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model, B1 and B2 are tuned and evaluated side by side in minutes: see the [walk-through](walkthrough-lotka-volterra.md).
+
 The progression is deliberate: no mechanism at all (A), learned dynamics without mechanism (B), the mechanism kept and only the observation replaced (C), a network inside the ODE system (D), several of them at once (E). A and B are surrogates, which say how much a purely learned model can do and how fast it is; C, D and E are the hybrid models proper.
 
 ## The surrogates on the apixaban panel

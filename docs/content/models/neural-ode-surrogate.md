@@ -83,7 +83,7 @@ It has no mass balance and no guarantee that a concentration starts at zero or s
 
 ## Walk-through
 
-[Walk-through of the NeuralODE-Surrogate](walkthrough-neural-ode-surrogate.md) follows one run step by step: the right-hand side, the initial value, the solver, the loss, the training in stages and the evaluation, each with its code and its result. It is the notebook `hybridode/notebooks/walkthrough_neural_ode_surrogate.ipynb`.
+[Walk-through of the NeuralODE-Surrogate](walkthrough-neural-ode-surrogate.md) follows one run in the four parts of a model: setup (the configuration and the network), data, tuning (the right-hand side, the initial value, the solver, the loss, the training in stages and a study which chooses the setting on the validation patients) and evaluation (the chosen setting on the test patients), each with its code and its result. It is the notebook `hybridode/notebooks/walkthrough_neural_ode_surrogate.ipynb`.
 
 ## References
 

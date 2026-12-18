@@ -1,8 +1,8 @@
 """The notebooks of `notebooks/` run and are committed without outputs.
 
-The data, the network and the output form or variant replace the cell tagged `parameters`. The
-generated files go to the temporary `HYBRIDODE_RUNS` of the test; the apixaban model is
-downloaded once, as in `test_apixaban.py`.
+The data, the network, the output form or variant and a tiny budget of the tuning replace the cell
+tagged `parameters`. The generated files go to the temporary `HYBRIDODE_RUNS` of the test; the
+apixaban model is downloaded once, as in `test_apixaban.py`.
 """
 
 import json
@@ -22,9 +22,13 @@ NEURAL_ODE = NOTEBOOKS / "walkthrough_neural_ode_surrogate.ipynb"
 LATENT_ODE = NOTEBOOKS / "walkthrough_latent_ode_surrogate.ipynb"
 DATALOADING = NOTEBOOKS / "walkthrough_dataloading.ipynb"
 MECHANISTIC = NOTEBOOKS / "walkthrough_mechanistic_ode.ipynb"
+LOTKA_VOLTERRA = NOTEBOOKS / "walkthrough_lotka_volterra.ipynb"
 #: the study data of two of the notebooks; a local copy, not part of the repository
 STUDIES = CONFIGS / "studies" / "apixaban.toml"
 
+
+#: the tuning of the notebooks on a tiny budget: trials, seconds per trial, seeds, (Adam, L-BFGS) steps
+TUNING = "TRIALS = 2\nTIME_LIMIT = 900\nSEEDS = 2\nSTEPS = (60, 5)"
 
 #: seconds a cell may take. Generous, because the notebooks run in parallel with each other and
 #: with the rest of the suite, and a cell which takes seconds alone can take minutes under that load.
@@ -42,19 +46,19 @@ def _run(notebook: Path, parameters: str) -> None:
 
 @pytest.mark.parametrize(("data", "network", "output"), WALKTHROUGHS)
 def test_walkthrough_runs(data: str, network: str, output: str) -> None:
-    _run(NOTEBOOK, f"DATA = {data!r}\nNETWORK = {network!r}\nOUTPUT = {output!r}")
+    _run(NOTEBOOK, f"DATA = {data!r}\nNETWORK = {network!r}\nOUTPUT = {output!r}\n{TUNING}")
 
 
 def test_neural_ode_walkthrough_runs() -> None:
     """The NeuralODE-Surrogate on the small model; every training step solves an ODE per patient."""
     data, network = PAIRS[0]
-    _run(NEURAL_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'neural_ode'")
+    _run(NEURAL_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'neural_ode'\n{TUNING}")
 
 
 def test_latent_ode_walkthrough_runs() -> None:
     """The LatentODE-Surrogate on the small model: encoder, an ODE on the hidden state, decoder."""
     data, network = PAIRS[0]
-    _run(LATENT_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'latent_ode'")
+    _run(LATENT_ODE, f"DATA = {data!r}\nNETWORK = {network!r}\nVARIANT = 'latent_ode'\n{TUNING}")
 
 
 def test_dataloading_walkthrough_runs() -> None:
@@ -71,8 +75,15 @@ def test_mechanistic_walkthrough_runs(data: str) -> None:
     _run(MECHANISTIC, f"DATA = {data!r}\nOBSERVABLE = ''\nSTUDY_LIMIT = 2\nSCAN_POINTS = 5")
 
 
+def test_lotka_volterra_walkthrough_runs() -> None:
+    """The mechanistic model, B1 and B2 with their tuning and evaluation, on a tiny budget."""
+    _run(LOTKA_VOLTERRA, f"DATA = 'lotka_volterra'\nNETWORK = 'mlp_32x2_nll'\n{TUNING}")
+
+
 @pytest.mark.parametrize(
-    "notebook", [NOTEBOOK, NEURAL_ODE, LATENT_ODE, DATALOADING, MECHANISTIC], ids=lambda path: path.stem
+    "notebook",
+    [NOTEBOOK, NEURAL_ODE, LATENT_ODE, DATALOADING, MECHANISTIC, LOTKA_VOLTERRA],
+    ids=lambda path: path.stem,
 )
 def test_notebook_has_no_outputs(notebook: Path) -> None:
     for cell in json.loads(notebook.read_text(encoding="utf-8"))["cells"]:

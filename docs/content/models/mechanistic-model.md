@@ -38,7 +38,7 @@ A treatment group which gets **repeated doses** cannot be simulated yet: a segme
 
 ## Walk-through
 
-[Walk-through of the mechanistic model](walkthrough-mechanistic-ode.md) runs all of this on one case: one patient, the states behind the observables, the treatment groups of the studies against their measurements and against the predictions published by the authors, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient. It is the notebook `hybridode/notebooks/walkthrough_mechanistic_ode.ipynb`.
+[Walk-through of the mechanistic model](walkthrough-mechanistic-ode.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup), the panel of the data file (the data), and the measures on the training, validation and test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation). Nothing is trained, so it has no tuning. It is the notebook `hybridode/notebooks/walkthrough_mechanistic_ode.ipynb`.
 
 ## References
 

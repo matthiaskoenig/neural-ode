@@ -28,4 +28,5 @@ page hybridode walkthrough_mechanistic_ode models/walkthrough-mechanistic-ode
 page hybridode walkthrough_simple_nn_surrogate models/walkthrough-simple-nn-surrogate
 page hybridode walkthrough_neural_ode_surrogate models/walkthrough-neural-ode-surrogate
 page hybridode walkthrough_latent_ode_surrogate models/walkthrough-latent-ode-surrogate
+page hybridode walkthrough_lotka_volterra models/walkthrough-lotka-volterra
 # notebooks/walkthrough_dataloading.ipynb is not a page: it needs a local copy of the study data

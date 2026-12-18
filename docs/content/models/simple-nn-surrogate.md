@@ -56,7 +56,7 @@ uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.
 
 ## Walk-through
 
-[Walk-through of the SimpleNN-Surrogate](walkthrough-simple-nn-surrogate.md) follows the small run of `absorption` with `mlp_32x2_nll` through every step below, with the code of each step and its result. It is the notebook `hybridode/notebooks/walkthrough_simple_nn_surrogate.ipynb`, executed when the documentation is built; to run it yourself, open it with the environment of `hybridode/` (`uv sync --extra dev`) and choose the data, the network and the output form, for example `apixaban`, `mlp_64x3_nll` and `grid_interpol`, in its first code cell.
+[Walk-through of the SimpleNN-Surrogate](walkthrough-simple-nn-surrogate.md) follows the small run of `absorption` with `mlp_32x2_nll` through the four parts of a model, setup, data, tuning and evaluation, with the code of each step and its result. It is the notebook `hybridode/notebooks/walkthrough_simple_nn_surrogate.ipynb`, executed when the documentation is built; to run it yourself, open it with the environment of `hybridode/` (`uv sync --extra dev`) and choose the data, the network and the output form, for example `apixaban`, `mlp_64x3_nll` and `grid_interpol`, in its first code cell.
 
 ## Generated files are not in the repository
 

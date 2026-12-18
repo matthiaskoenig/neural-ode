@@ -186,6 +186,14 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `<data>/<network>/<output form or variant>/<time>-<commit>` with `data.toml`,
   `network.toml` and `run.json` (`HYBRIDODE_RUNS` and the dataset files by hash are in
   `data/io.py`). `cli.py`: the command `hybridode`.
+- The walk-throughs of the variants have the four parts of a model, as `## Model setup`, `## Model data`,
+  `## Model tuning` and `## Model evaluation`: the configuration and the network; the data; the building
+  blocks of a training run with its diagnosis on the validation patients, then a study (a visible TOML
+  cell, `run_study`, `repeat`, `write_record`) which chooses the setting; and the chosen setting trained
+  with fresh seeds, `evaluate` on the test patients and `summarize`. `TRIALS`, `TIME_LIMIT`, `SEEDS` and
+  `STEPS` in the cell tagged `parameters` set the budget of the tuning (the defaults are a quick
+  demonstration, `STEPS = None` trains as long as the network file says). A new variant brings its
+  walk-through in this layout.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
   `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`
   with `mlp_32x2_nll`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result
@@ -204,12 +212,21 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `mlp_32x2_nll`), with the three networks, the learned initial value of the latent
   state, the small start of the decoder, the latent trajectory next to the decoded
   observables, and the training with growing horizons.
+- `notebooks/walkthrough_lotka_volterra.ipynb`: the Lotka-Volterra bench (`DATA`, `NETWORK`, `TRIALS`,
+  `TIME_LIMIT`, `SEEDS`, `STEPS`) in the four parts of a model: setup, data, tuning (a study of each of A in its
+  three output forms, B1 and B2 from a visible TOML cell, the best trial repeated over seeds) and evaluation (the chosen setting
+  trained with fresh seeds, `evaluate` and `summarize`, the mechanistic model through the same
+  `split_metrics`). The input of a trajectory is its initial values (`configs/data/lotka_volterra.toml`,
+  the model `docs/content/examples/lotka_volterra.xml`). The mechanistic model is the comparison. The defaults are a quick demonstration;
+  `STEPS = None` and more trials and seeds are the real run.
 - `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline
-  (`DATA`, `OBSERVABLE`, `STUDY_LIMIT`, `SCAN_POINTS`): one patient, the states behind the
-  observables, the treatment groups of the studies against their measurements, dose dependence,
-  covariate scans, sensitivities with `jax.grad`, and the time per simulated patient as the
-  reference of the speed comparison. Its section on the studies skips itself where the local
-  copy of the data is missing, the rest runs anyway.
+  (`DATA`, `OBSERVABLE`, `STUDY_LIMIT`, `SCAN_POINTS`), with setup, data and evaluation and no tuning, as
+  nothing is trained: one patient, the states behind the observables, dose dependence, covariate scans,
+  sensitivities with `jax.grad`, the time per simulated patient as the reference of the speed comparison,
+  the panel of the data file, and the measures on the training, validation and test patients in the format
+  of every other model (`split_metrics`, AIC and BIC, parity and residuals) and the treatment groups of the
+  studies against their measurements. The comparison with the studies skips itself where the local copy of
+  the data is missing, the rest runs anyway.
 - `notebooks/walkthrough_dataloading.ipynb`: the study data of `configs/studies/` before any
   model is fitted (`CASE`, `OBSERVABLE`): coverage per study and observable, the
   conditions of the treatment groups next to the ranges of the simulated panel, the

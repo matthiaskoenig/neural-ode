@@ -1,0 +1,49 @@
+# The predator-prey model of Lotka and Volterra (docs/content/examples/lotka_volterra.xml),
+# the small complete test bench of the thesis: two states, known truth, a few seconds per run.
+# The same code as `apixaban.toml`, no download.
+#
+# The input of a model is the vector of the initial values (y1(0), y2(0)), what the dose and the
+# covariates are for a patient. A trajectory is a patient, the split runs by trajectory. The
+# configuration has two tables for inputs, so y1(0) stands in `[dose]` (the state which is set at
+# the first time) and y2(0) in `[covariates]`; neither is a dose or a covariate.
+#
+# The parameters are alpha = 1.3 as in the paper which introduces the case (npj Systems Biology
+# and Applications 10:139) and common values for beta, gamma and delta, which the paper gives in
+# its supplement; the time is in years.
+
+name = "lotka_volterra"
+seed = 0
+
+[model]
+path = "../../../docs/content/examples/lotka_volterra.xml"  # relative to this file
+
+[simulation]
+times = { start = 0, stop = 5, step = 0.25 }  # 21 sampling times as in the paper
+batch_size = 64
+
+[dose]
+target = "y1"  # prey, initial value
+distribution = "uniform"
+low = 0.8
+high = 3.0
+
+[covariates.y2]  # predator, initial value
+distribution = "uniform"
+low = 0.8
+high = 2.5
+
+# the noise of the paper is normal with a standard deviation of 5 % of the range of a time series,
+# which is about 0.1 here
+[observables.y1]
+proportional = 0.0
+additive = 0.1
+
+[observables.y2]
+proportional = 0.0
+additive = 0.1
+
+[population]
+n_subjects = 256
+validation_fraction = 0.2
+test_fraction = 0.2
+missing_fraction = 0.0
