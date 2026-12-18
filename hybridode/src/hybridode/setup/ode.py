@@ -5,7 +5,9 @@
 comes out, and `jax.grad` runs through the solver.
 """
 
-from collections.abc import Callable
+import contextlib
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 import diffrax
@@ -13,6 +15,60 @@ import jax
 
 #: right-hand side `field(t, y, args) -> dy/dt`, with `y` and the result of the same shape
 Field = Callable[[jax.Array, jax.Array, Any], jax.Array]
+
+#: the solvers which a model can be evaluated with, by name; the first is the one models are trained with
+SOLVERS: dict[str, Callable[[], diffrax.AbstractSolver]] = {"tsit5": diffrax.Tsit5, "dopri5": diffrax.Dopri5}
+
+_solver_name = "tsit5"
+_counter: "Counter | None" = None
+
+
+@dataclass
+class Counter:
+    """The number of evaluations of the right-hand side, counted while it runs."""
+
+    calls: int = 0
+
+    def tick(self) -> None:
+        """Counts one evaluation; called from the compiled solver."""
+        self.calls += 1
+
+
+@contextlib.contextmanager
+def use_solver(name: str) -> Iterator[None]:
+    """Solves with the solver `name` of `SOLVERS` inside the block, for the evaluation of a trained model.
+
+    The solver is chosen when a function is traced, so it has to be traced inside the block: a function
+    which was compiled before keeps the solver it was compiled with.
+
+    Raises:
+        ValueError: `name` is not a solver of `SOLVERS`.
+    """
+    global _solver_name
+    if name not in SOLVERS:
+        raise ValueError(f"the solver must be one of {sorted(SOLVERS)}, not {name!r}")
+    previous, _solver_name = _solver_name, name
+    try:
+        yield
+    finally:
+        _solver_name = previous
+
+
+@contextlib.contextmanager
+def count_evaluations() -> Iterator[Counter]:
+    """Counts the evaluations of the right-hand side of the solves which are traced inside the block.
+
+    The count is made while the compiled function runs, by a callback in the right-hand side, so it is
+    exact and includes the evaluations the solver repeats for a rejected step and the ones which
+    the backward pass recomputes. A function has to be traced inside the block, and run one patient at a
+    time: under `jax.vmap` every patient takes the steps of the slowest one.
+    """
+    global _counter
+    previous, _counter = _counter, Counter()
+    try:
+        yield _counter
+    finally:
+        _counter = previous
 
 
 def integrate(
@@ -74,9 +130,11 @@ def _solve(
     max_steps: int,
     throw: bool,
 ) -> diffrax.Solution:
+    if _counter is not None:
+        field = _counted(field, _counter)
     return diffrax.diffeqsolve(
         diffrax.ODETerm(field),
-        diffrax.Tsit5(),
+        SOLVERS[_solver_name](),
         t0=ts[0],
         t1=ts[-1],
         dt0=None,
@@ -87,3 +145,13 @@ def _solve(
         max_steps=max_steps,
         throw=throw,
     )
+
+
+def _counted(field: Field, counter: Counter) -> Field:
+    """The right-hand side which counts its own evaluations."""
+
+    def counting(t: jax.Array, y: jax.Array, args: Any) -> jax.Array:
+        jax.debug.callback(counter.tick)
+        return field(t, y, args)
+
+    return counting

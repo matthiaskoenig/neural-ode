@@ -111,7 +111,8 @@ def test_evaluate_on_the_test_patients(run: Path) -> None:
     assert (test["split"], test["n_subjects"]) == ("test", 10)
     assert all(test["observables"][name]["r2_truth"] > 0.9 for name in ("C", "E"))
     metrics = json.loads((run / "metrics.json").read_text())
-    assert metrics["test"] == test
+    # compared as text, because a measure which does not apply is nan, which is not equal to itself
+    assert json.dumps(metrics["test"], sort_keys=True) == json.dumps(test, sort_keys=True)
     assert {part: metrics[part] for part in ("train", "valid", "error_model", "gap")} == first
     assert {"test_fits.png", "test_parity.png", "test_residuals.png", "report.md"} <= {
         path.name for path in run.iterdir()
@@ -158,10 +159,22 @@ def test_evaluation_report(run: Path) -> None:
         "## Information criteria",
         "## Definitions",
         "does not hold",
-        "| train | valid | test |",
+        "## Structure of the prediction",
+        "hidden state",
+        "Left out on purpose",
+        "| train (optimistic) | valid (optimistic) | test |",
     ):
         assert part in text
     assert "optimistic" in text
+    parts = (metrics["evaluation"]["train"], metrics["evaluation"]["valid"], test)
+    assert [split["optimistic"] for split in parts] == [True, True, False]
+    # the checks of the structure apply where they can: the concentration is zero at the dose, and no
+    # observable of the small data is cumulative, so the row of the decrease is left out of the report
+    for name in ("C", "E"):
+        assert {"before_dose_share", "decrease_share"} <= set(test["observables"][name])
+    assert 0 <= test["observables"]["C"]["before_dose_share"] <= 1
+    assert "share of patients with a prediction above the floor at the dose" in text
+    assert "share of patients whose cumulative amount decreases" not in text
 
 
 def test_training_does_not_touch_the_test_patients(

@@ -11,7 +11,7 @@ from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.evaluation.information import fit_error_model, information_criteria, mean_nll, sigma_of
-from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics
+from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics, structure_checks
 from hybridode.evaluation.plots import plot_fits, plot_parity, plot_residuals, spread_subjects
 from hybridode.evaluation.summary import summarize
 from hybridode.setup.config import LearningConfig
@@ -62,6 +62,43 @@ def test_pkpd_metrics(small_panel: Panel) -> None:
     assert pkpd_metrics(flat, valid)["C"]["tmax_error"] > 0
     assert np.all([0 <= v <= 1 for v in negative_share(valid.y_clean, valid).values()])
     assert negative_share(-np.ones_like(valid.y_clean), valid) == {"C": 1.0, "E": 1.0}
+
+
+def test_structure_checks() -> None:
+    """Counts of what nothing forbids a surrogate: a substance at the dose, a falling cumulative amount."""
+    times = np.array([0.0, 1.0, 2.0, 3.0])
+    # drug: zero at the dose; amount: accumulates; baseline: not zero at the dose
+    truth = np.stack(
+        [np.array([0.0, 1.0, 2.0, 1.0]), np.array([0.0, 1.0, 2.0, 3.0]), np.full(4, 5.0)], axis=-1
+    )
+    panel = Panel(
+        times=times,
+        x=np.zeros((2, 1)),
+        y=np.repeat(truth[None], 2, axis=0),
+        y_clean=np.repeat(truth[None], 2, axis=0),
+        mask=np.ones((2, 4, 3), dtype=bool),
+        split=np.array(["test", "test"]),
+        x_names=("dose",),
+        y_names=("drug", "amount", "baseline"),
+        log_x=(False,),
+    )
+    floors = np.array([0.1, 0.1, 0.1])
+    perfect = structure_checks(panel.y_clean, panel, floors, ("amount",))
+    assert perfect["drug"]["before_dose_share"] == 0.0 and np.isnan(perfect["drug"]["decrease_share"])
+    assert perfect["amount"]["decrease_share"] == 0.0
+    # the baseline is not zero at the dose, so the check does not apply to it
+    assert np.isnan(perfect["baseline"]["before_dose_share"])
+    prediction = panel.y_clean.copy()
+    prediction[0, 0, 0] = 0.5  # the drug is there at the time of the dose, in one of two patients
+    prediction[1, 2, 1] = 0.5  # the amount falls by 0.5 after 1.0, in the other patient
+    prediction[1, 3, 0] = 0.0  # a decrease of the drug is not checked: it is not cumulative
+    checks = structure_checks(prediction, panel, floors, ("amount",))
+    assert checks["drug"]["before_dose_share"] == 0.5 and np.isnan(checks["drug"]["decrease_share"])
+    assert checks["amount"]["decrease_share"] == 0.5
+    # a fall below the floor is noise
+    prediction = panel.y_clean.copy()
+    prediction[:, 2, 1] -= 0.05
+    assert structure_checks(prediction, panel, floors, ("amount",))["amount"]["decrease_share"] == 0.0
 
 
 def test_error_model_and_information_criteria(small_panel: Panel) -> None:

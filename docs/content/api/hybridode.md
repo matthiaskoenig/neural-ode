@@ -76,6 +76,8 @@ The studies of the tuning, on top of the runs.
 
 ::: hybridode.tuning.numerics
 
+::: hybridode.tuning.learning_curve
+
 ::: hybridode.tuning.repeat
 
 ::: hybridode.tuning.study_plots
@@ -89,6 +91,8 @@ The final assessment on the test patients.
 ::: hybridode.evaluation.evaluate
 
 ::: hybridode.evaluation.pkpd_metrics
+
+::: hybridode.evaluation.solver_checks
 
 ::: hybridode.evaluation.information
 

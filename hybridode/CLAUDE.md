@@ -50,8 +50,9 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
 - `configs/`: a run is two TOML files, read by `src/hybridode/data/config.py` and `src/hybridode/setup/config.py`:
   `configs/data/` (`DataConfig`, `read_data_config`: SBML model, times, dose,
   covariates, observables with noise, population, seed; `times` is a list or
-  `{ start, stop, step }`; the dataset hash
-  depends on it only) and `configs/networks/` (`LearningConfig`,
+  `{ start, stop, step }`; an observable with `cumulative = true` is an amount which cannot
+  decrease, which only the structure check reads and the dataset hash ignores; the dataset hash
+  depends on the rest only) and `configs/networks/` (`LearningConfig`,
   `read_learning_config`: `[network]` and `[training]`, with the options
   `loss` (`nll` default, `mse`, `mse_log`), `weight_decay` (AdamW on the weight matrices,
   0 default), the knobs of the tuning `warmup` (fraction of the Adam steps with a rising
@@ -94,7 +95,10 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     (`save_weights`, `load_weights`), `ode.py` (`integrate`: solves
     `dy/dt = field(t, y, args)` with diffrax `Tsit5` and an adaptive step size,
     differentiable and traceable, so a network can be the right-hand side; the only
-    place of the module which knows diffrax), `load.py` (the model of a run, from the
+    place of the module which knows diffrax; `use_solver` swaps `Tsit5` for `Dopri5` and
+    `count_evaluations` counts the evaluations of the right-hand side, both context managers),
+    `numerics.py` (`strict_network`, `scaled_difference`: a network at a tenth of the tolerances
+    and the difference of two predictions in units of the scale), `load.py` (the model of a run, from the
     files of its directory), `runs.py` (the run directories), and the subpackages `nn/`
     and `variants/` below. Its tests are `tests/test_setup_networks.py` and
     `test_setup_ode.py`, small problems which need neither a model nor a network connection.
@@ -119,7 +123,9 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     training, a step is never interrupted; a trial starts from the text of the network file, which
     `setup.config.override_learning_config` changes), `numerics.py` (solver steps and the
     self-consistency at a tenth of the tolerances of a trained B1 or B2, recorded in every
-    trial), `repeat.py` (the best trial over seeds, `repeat-NNN.json`), `study_plots.py` (one
+    trial), `learning_curve.py` (`learning_curve`: the validation and training loss over a
+    share of the training patients, nested shares, validation patients fixed, test patients
+    unused; `plot_learning_curve`), `repeat.py` (the best trial over seeds, `repeat-NNN.json`), `study_plots.py` (one
     figure per sampled quantity and the learning curve of every trial) and `record.py` (the
     launch record `record.md`, of which only the verdict is given by the user). The templates
     of the rounds of the protocol are the files of `configs/tuning/`. Its tests are
@@ -129,14 +135,19 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     `test_fits.png`, `test_parity.png` and `test_residuals.png`; `split_metrics` is the one set of
     measures for every part of the split: RMSE, MAE, fold errors, coverage, AUC, Cmax, tmax, the
     noise floor of the generating model with the skill against it), `pkpd_metrics.py` (AUC,
-    Cmax, tmax, share of negative predictions: the measures of the curve which PK and PD read),
+    Cmax, tmax, share of negative predictions: the measures of the curve which PK and PD read;
+    `structure_checks`: share of patients with a drug before the dose and, for observables with
+    `cumulative = true` in the data file, with a decreasing cumulative amount), `solver_checks.py`
+    (evaluations of the right-hand side counted per patient, the change of the prediction at a
+    tenth of the tolerances, the swap of the solver to `Dopri5`, and `runtime`: time per
+    prediction and per gradient, memory only where the device reports it),
     `information.py` (the error model fitted afterwards to the training residuals, the same kind
     of likelihood for every model; AIC and BIC, reported and never used to choose), `report.py`
     (the markdown report, with the definitions beside the numbers and what it does not hold),
     `summary.py` (`summarize`: mean and spread over the runs of fresh seeds, which the walk-through
     trains, because `evaluation/` does not import `tuning/`) and `plots.py`. The general formulas
     (`mae`, `fold_errors`, `coverage`, `skill_score`) are in `shared/metrics.py`. Its tests are
-    `tests/test_metrics.py` and `tests/test_evaluation.py`.
+    `tests/test_metrics.py`, `tests/test_evaluation.py` and `tests/test_solver_checks.py`.
 - `src/hybridode/data/`: `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`; `reference_scale`: the spread of the population per observable from a reference sample of 5000 simulated patients, kept next to the dataset, the denominator of the normalized error and R2 in `diagnose` and `evaluate`;
   `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
@@ -192,7 +203,10 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   cell, `run_study`, `repeat`, `write_record`) which chooses the setting; and the chosen setting trained
   with fresh seeds, `evaluate` on the test patients and `summarize`. `TRIALS`, `TIME_LIMIT`, `SEEDS` and
   `STEPS` in the cell tagged `parameters` set the budget of the tuning (the defaults are a quick
-  demonstration, `STEPS = None` trains as long as the network file says). A new variant brings its
+  demonstration, `STEPS = None` trains as long as the network file says). The tuning part ends with
+  the learning curve over the share of training patients, the evaluation part with the structure
+  checks and the solver and cost of the chosen setting; the numbers on the training and validation
+  patients are marked optimistic everywhere, because the setting is chosen on them. A new variant brings its
   walk-through in this layout.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
   `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`

@@ -1,4 +1,4 @@
-"""Measures of a time course which PK and PD work reads: AUC, Cmax, tmax, and a check of its structure.
+"""Measures of a time course which PK and PD work reads: AUC, Cmax, tmax, and checks of its structure.
 
 They answer a question which an error over many time points does not: whether the curve is wrong in
 a way that matters clinically. All are computed on the sampling times of the data, for the prediction
@@ -47,6 +47,36 @@ def pkpd_metrics(prediction: np.ndarray, panel: Panel) -> dict[str, dict[str, fl
             np.mean(np.abs(panel.times[predicted.argmax(axis=-1)] - panel.times[truth.argmax(axis=-1)]))
         )
         result[name] = errors
+    return result
+
+
+def structure_checks(
+    prediction: np.ndarray, panel: Panel, floors: np.ndarray, cumulative: tuple[str, ...] = ()
+) -> dict[str, dict[str, float]]:
+    """Counts of what nothing in a surrogate forbids, per observable; `nan` where a check does not apply.
+
+    - `before_dose_share`: the share of patients whose prediction at the first sampling time, the time
+      of the dose, is above the floor of the observable. It applies to an observable which is below
+      the floor in the simulated values of every patient at that time, such as a concentration of a
+      substance which has not been given yet.
+    - `decrease_share`: the share of patients whose prediction falls by more than the floor between two
+      neighbouring sampling times. It applies to the observables named in `cumulative`, amounts which
+      only accumulate, such as an excreted amount.
+
+    A count of zero is a result worth reporting. The mass balance and the upper bound of an excreted
+    amount by the dose are not checked: they need the amounts of all compartments and the dose in the
+    unit of the observable, which the observables do not give.
+    """
+    result = {}
+    for k, name in enumerate(panel.y_names):
+        floor = float(floors[k])
+        checks = {"before_dose_share": float("nan"), "decrease_share": float("nan")}
+        if np.all(panel.y_clean[:, 0, k] <= floor):
+            checks["before_dose_share"] = float(np.mean(prediction[:, 0, k] > floor))
+        if name in cumulative:
+            falls = np.diff(prediction[..., k], axis=-1) < -floor
+            checks["decrease_share"] = float(np.mean(falls.any(axis=-1)))
+        result[name] = checks
     return result
 
 

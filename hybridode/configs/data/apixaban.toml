@@ -60,33 +60,42 @@ additive = 3e-7
 proportional = 0.10
 additive = 6e-7
 
+# cumulative = true marks an amount which cannot decrease: the evaluation reports the share of
+# patients with a decreasing prediction (it does not change the data)
 [observables.Aurine_api]  # apixaban in urine [mmol]
 proportional = 0.10
 additive = 1e-5
+cumulative = true
 
 [observables.Aurine_m1]  # M1 in urine [mmol]
 proportional = 0.10
 additive = 5e-7
+cumulative = true
 
 [observables.Aurine_m7]  # M7 in urine [mmol]
 proportional = 0.10
 additive = 4e-7
+cumulative = true
 
 [observables.Afeces_api]  # apixaban in feces [mmol]
 proportional = 0.10
 additive = 7e-5
+cumulative = true
 
 [observables.Afeces_m1]  # M1 in feces [mmol]
 proportional = 0.10
 additive = 1e-7
+cumulative = true
 
 [observables.Afeces_m2]  # M2 in feces [mmol]
 proportional = 0.10
 additive = 4e-6
+cumulative = true
 
 [observables.Afeces_m7]  # M7 in feces [mmol]
 proportional = 0.10
 additive = 3e-7
+cumulative = true
 
 [observables.antiXa_activity]  # anti-Xa activity [IU/ml]
 proportional = 0.10

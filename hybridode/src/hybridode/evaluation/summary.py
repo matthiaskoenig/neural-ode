@@ -24,6 +24,18 @@ def _flatten(prefix: str, value: object, out: dict[str, float]) -> None:
         out[prefix] = float(value)
 
 
+def _spread(values: np.ndarray) -> dict[str, float]:
+    """Mean, standard deviation of the sample, minimum and maximum; `nan` where no run has a value."""
+    if np.isnan(values).all():
+        return dict.fromkeys(("mean", "std", "min", "max"), float("nan"))
+    return {
+        "mean": float(np.nanmean(values)),
+        "std": float(np.nanstd(values, ddof=1)),
+        "min": float(np.nanmin(values)),
+        "max": float(np.nanmax(values)),
+    }
+
+
 def summarize(directories: list[Path]) -> dict:
     """The measures on the test patients of several runs as mean and spread over their seeds.
 
@@ -66,13 +78,6 @@ def summarize(directories: list[Path]) -> dict:
             _flatten("", run["observables"][name], numbers)
             flat.append(numbers)
         result["observables"][name] = {
-            measure: {
-                "mean": float(np.nanmean(values)),
-                "std": float(np.nanstd(values, ddof=1)),
-                "min": float(np.nanmin(values)),
-                "max": float(np.nanmax(values)),
-            }
-            for measure in flat[0]
-            for values in [np.array([numbers[measure] for numbers in flat])]
+            measure: _spread(np.array([numbers[measure] for numbers in flat])) for measure in flat[0]
         }
     return result

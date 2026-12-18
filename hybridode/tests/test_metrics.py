@@ -45,6 +45,13 @@ def test_panel_metrics_name_the_part_of_the_split(small_panel: Panel) -> None:
         panel_metrics(small_panel.y_clean, small_panel)
 
 
+def test_panel_metrics_mark_the_optimistic_parts(small_panel: Panel) -> None:
+    """The training and validation patients took part in the choice of the model: they are optimistic."""
+    for part, optimistic in (("train", True), ("valid", True), ("test", False)):
+        subset = small_panel.subset(part)
+        assert panel_metrics(subset.y_clean, subset)["optimistic"] is optimistic
+
+
 def test_mae_and_skill() -> None:
     reference = np.array([1.0, 2.0, 3.0, 4.0])
     np.testing.assert_allclose(mae(reference + np.array([1.0, -1.0, 3.0, 0.0]), reference), 1.25)

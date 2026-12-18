@@ -41,6 +41,19 @@ def test_apixaban_data_is_pinned() -> None:
     assert len(model.ref) == 40 and len(model.sha256) == 64
 
 
+def test_cumulative_observables(tmp_path: Path) -> None:
+    """An observable which only accumulates is marked in the data file; the data do not depend on it."""
+    config = read_data_config(DATA / "apixaban.toml")
+    cumulative = {name for name, observable in config.observables.items() if observable.cumulative}
+    assert cumulative == {name for name in config.observables if name.startswith(("Aurine", "Afeces"))}
+    assert not any(read_data_config(DATA / "absorption.toml").observables[n].cumulative for n in ("C", "E"))
+    base = write_data(tmp_path)
+    marked = tmp_path / "marked.toml"
+    marked.write_text(base.read_text().replace("[observables.E]", "[observables.E]\ncumulative = true"))
+    assert read_data_config(marked).observables["E"].cumulative
+    assert read_data_config(marked).data_hash() == read_data_config(base).data_hash()
+
+
 def test_data_hash(tmp_path: Path) -> None:
     base = read_data_config(write_data(tmp_path)).data_hash()
     # the seed and the population change the data, a comment does not

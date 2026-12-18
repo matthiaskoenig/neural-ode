@@ -16,9 +16,10 @@ from hybridode.evaluation.information import (
     mean_nll,
     sigma_of,
 )
-from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics
+from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics, structure_checks
 from hybridode.evaluation.plots import MANY_TIMES, plot_fits, plot_parity, plot_residuals, spread_subjects
 from hybridode.evaluation.report import render_report
+from hybridode.evaluation.solver_checks import runtime, solver_checks
 from hybridode.setup.load import load
 from hybridode.shared.metrics import panel_metrics, skill_score
 
@@ -32,20 +33,23 @@ def split_metrics(
     floors: np.ndarray,
     error_model: tuple[np.ndarray, np.ndarray],
     scale: np.ndarray | None = None,
+    cumulative: tuple[str, ...] = (),
 ) -> dict:
     """The full set of measures of the predictions of one part of the split, per observable.
 
     On top of `panel_metrics` (with fold errors and coverage): the errors in AUC, Cmax and tmax,
-    the share of negative predictions, the negative log-likelihood per measurement, and the error
+    the share of negative predictions, the checks of the structure (`structure_checks`; `cumulative`
+    names the observables which only accumulate), the negative log-likelihood per measurement, and the error
     against the data of the model which generated the data (the noise floor) with the skill against it.
     `scale` is the spread of the population which the normalized error and R2 relate to.
     """
     metrics = panel_metrics(prediction, part, floors, sigma_of(prediction, *error_model), scale)
     oracle = panel_metrics(part.y_clean, part)
     nll, negative = mean_nll(prediction, part, *error_model), negative_share(prediction, part)
+    structure = structure_checks(prediction, part, floors, cumulative)
     for name, errors in pkpd_metrics(prediction, part).items():
         entry = metrics["observables"][name]
-        entry |= errors | {"negative_share": negative[name], "nll": nll[name]}
+        entry |= errors | structure[name] | {"negative_share": negative[name], "nll": nll[name]}
         entry["rmse_data_oracle"] = oracle["observables"][name]["rmse_data"]
         entry["skill_data"] = skill_score(entry["rmse_data"], entry["rmse_data_oracle"])
     metrics["nll"] = nll["all"]
@@ -72,8 +76,11 @@ def evaluate(directory: Path) -> dict:
     floors = np.asarray([FLOOR_FACTOR * observable.additive for observable in data.observables.values()])
     additive, proportional = fit_error_model(predictions[TRAIN], parts[TRAIN])
     scale = reference_scale(data)
+    cumulative = tuple(name for name, observable in data.observables.items() if observable.cumulative)
     splits = {
-        name: split_metrics(predictions[name], parts[name], floors, (additive, proportional), scale)
+        name: split_metrics(
+            predictions[name], parts[name], floors, (additive, proportional), scale, cumulative
+        )
         for name in SPLITS
     }
     n_weights = sum(leaf.size for leaf in jax.tree.leaves(eqx.filter(model.network, eqx.is_inexact_array)))
@@ -88,10 +95,13 @@ def evaluate(directory: Path) -> dict:
     }
 
     test, metrics = parts[TEST], splits[TEST]
+    # what the solver costs and a prediction costs: on the test patients, and a batch of training patients
+    solver = solver_checks(model.network, test, scale) if hasattr(model.network, "steps") else None
+    cost = runtime(model.network, test, parts[TRAIN], learning.training.batch_size)
     path = directory / "metrics.json"
     record = json.loads(path.read_text()) if path.is_file() else {}
     record[TEST] = metrics
-    record["evaluation"] = {"information": information} | {
+    record["evaluation"] = {"information": information, "solver": solver, "runtime": cost} | {
         name: splits[name] for name in SPLITS if name != TEST
     }
     path.write_text(json.dumps(record, indent=2) + "\n")
@@ -107,7 +117,9 @@ def evaluate(directory: Path) -> dict:
         "- figures of the test patients: `test_fits.png`, `test_parity.png`, `test_residuals.png`",
     ]
     (directory / "report.md").write_text(
-        render_report(f"Evaluation of {data.name}, {learning.name}", header, splits, information)
+        render_report(
+            f"Evaluation of {data.name}, {learning.name}", header, splits, information, solver, cost
+        )
     )
 
     rows = spread_subjects(test, 4)

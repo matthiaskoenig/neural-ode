@@ -7,7 +7,7 @@ patients it reports the quality of the chosen one.
 
 import numpy as np
 
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import TEST, Panel
 
 #: shares of predictions within these factors of the measurement are reported
 FACTORS = (1.25, 1.5, 2.0)
@@ -134,7 +134,9 @@ def panel_metrics(
             deviation of the simulated values of the patients of `panel`.
 
     Returns:
-        `split` and `n_subjects` of the patients, and for every observable in `observables`:
+        `split` and `n_subjects` of the patients, `optimistic` (true for every part but the test patients:
+        the weights were fitted to the training patients and the setting was chosen on the validation
+        patients, so the numbers are better than on new patients), and for every observable in `observables`:
         `rmse_data` and `mae_data` against the measurements which exist, `rmse_truth`, `mae_truth`,
         `truth_std` (the standard deviation which is divided by), `nrmse_truth` (`rmse_truth` relative to
         it) and `r2_truth` against the simulated values without noise; with `floors` also
@@ -164,4 +166,9 @@ def panel_metrics(
             )
         if sigma is not None:
             observables[name] |= coverage(prediction[..., k], panel.y[..., k], sigma[..., k], mask)
-    return {"split": str(parts[0]), "n_subjects": len(panel.x), "observables": observables}
+    return {
+        "split": str(parts[0]),
+        "n_subjects": len(panel.x),
+        "optimistic": str(parts[0]) != TEST,
+        "observables": observables,
+    }

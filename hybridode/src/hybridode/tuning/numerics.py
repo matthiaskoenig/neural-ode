@@ -5,7 +5,6 @@ and a too strict one costs time. The check predicts the validation patients twic
 tolerances of the model and with a tenth of them, and compares the curves.
 """
 
-import dataclasses
 from pathlib import Path
 
 import jax.numpy as jnp
@@ -13,6 +12,7 @@ import numpy as np
 
 from hybridode.data.dataset import VALID
 from hybridode.setup.load import load
+from hybridode.setup.numerics import scaled_difference, strict_network
 
 
 def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
@@ -32,11 +32,10 @@ def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
     network = model.network
     if not hasattr(network, "steps"):
         return None
-    rtol, atol, max_steps = network.solver
-    strict = dataclasses.replace(network, solver=(rtol / factor, atol / factor, round(max_steps * factor)))
+    rtol, atol, _ = network.solver
+    strict = strict_network(network, factor)
     times, x = jnp.asarray(panel.times), jnp.asarray(panel.subset(VALID).x)
-    scale = np.asarray(network.scale_out.scale)
-    difference = np.abs(np.asarray(network.predict(times, x)) - np.asarray(strict.predict(times, x))) / scale
+    difference = scaled_difference(network, strict, times, x)
     steps, strict_steps = np.asarray(network.steps(times, x)), np.asarray(strict.steps(times, x))
     return {
         "rtol": rtol,

@@ -32,7 +32,21 @@ ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
     ("relative error of Cmax", ("cmax_rel_error",), ".4g"),
     ("error of tmax, in the units of the time", ("tmax_error",), ".4g"),
     ("share of negative predictions", ("negative_share",), ".4g"),
+    ("share of patients with a prediction above the floor at the dose", ("before_dose_share",), ".4g"),
+    ("share of patients whose cumulative amount decreases", ("decrease_share",), ".4g"),
     ("negative log-likelihood per measurement", ("nll",), ".4f"),
+)
+
+SOLVER_DEFINITIONS = (
+    "The evaluations of the right-hand side are counted while the solve runs, patient by patient, so the "
+    "count is the patient's own and not that of the slowest patient of a batch. The backward evaluations are "
+    "those of the gradient of the mean squared error on top of its own forward pass. The numerical error "
+    "compares the prediction with the one at a tenth of the tolerances. The solver swap predicts with "
+    "another solver of the same order, and the difference is the error with the trained solver minus the "
+    "error with the other: a model which has learned to compensate the errors of its solver loses accuracy "
+    "with another.",
+    "The times are the shortest of three runs after the compilation, on the device named. The memory is "
+    "reported where the device reports it; the CPU does not.",
 )
 
 DEFINITIONS = (
@@ -64,10 +78,35 @@ DEFINITIONS = (
     "reported and never used to choose.",
 )
 
+STRUCTURE = (
+    "The checks of the structure are counts of what nothing in a surrogate forbids, and a count of zero is a "
+    "result. A negative prediction is counted for an observable whose simulated values never are negative. "
+    "The share before the dose applies to an observable which is below its floor at the first sampling time "
+    "(the time of the dose) in every patient, such as a concentration of a substance which has not been "
+    "given yet: it counts the patients with a prediction above the floor there. The decrease applies to "
+    "the observables which the data file marks `cumulative = true`, amounts which only accumulate, such "
+    "as an excreted amount: it counts the patients whose prediction falls by more than the floor between two "
+    "sampling times. An empty cell means that the check does not apply to that observable.",
+    "The training patients fit the weights and the validation patients chose the setting and the "
+    "checkpoint, so the numbers of both columns are optimistic and are marked as such; "
+    "only the test patients took part in no decision.",
+    "A variant with a hidden state (the LatentODE-Surrogate) has no quantity to read off its state: "
+    "the state is not unique, another encoder, right-hand side and decoder describe the same observables "
+    "with a rotated or rescaled state, and it has no meaning. Only the observables are reported.",
+    "Left out on purpose, with the reason: accuracy, F1 and AUROC (the outputs are continuous, not classes), "
+    "bits per dimension and the KL divergence as a density fit (the model is a curve, not a density), the "
+    "expected calibration error (there is no predictive distribution to calibrate), MASE (the sampling "
+    "is not a series to forecast) and a bias-variance decomposition as a standard row (it needs many trained "
+    "models per row; the learning curve over the amount of data shows the same question). A measure returns "
+    "when its precondition returns.",
+)
+
 NOT_PRODUCED = (
-    "Not produced: drug before the dose and mass balance, the speed against the mechanistic simulation, "
-    "the solver additions, uncertainty and calibration, "
-    "visual predictive check and NPDE (they need a population model with random effects).",
+    "Not produced: the mass balance and the upper bound of an excreted amount by the dose (they need the "
+    "amounts of all compartments and the dose in the unit of the observable, which the observables do not "
+    "give), the speed against the mechanistic simulation, the Jacobian norm and the kinetic energy of the "
+    "solver (left until the evaluations grow or the system turns stiff), uncertainty and "
+    "calibration, visual predictive check and NPDE (they need a population model with random effects).",
 )
 
 
@@ -79,11 +118,59 @@ def _get(metrics: dict, path: tuple[str, ...]) -> float | None:
     return metrics
 
 
+def _empty(value: float | None) -> bool:
+    """Whether a measure does not apply: it is missing or `nan`."""
+    return value is None or value != value
+
+
 def _cell(value: float | None, spec: str) -> str:
-    return "" if value is None else format(value, spec)
+    return "" if _empty(value) else format(value, spec)
 
 
-def render_report(title: str, header: list[str], splits: dict[str, dict], information: dict) -> str:
+def _solver_lines(solver: dict) -> list[str]:
+    """The table of the solver of a model which solves an ODE."""
+    evaluations, error, swap = solver["evaluations"], solver["numerical_error"], solver["solver_swap"]
+    lines = [
+        "| evaluations of the right-hand side per patient, forward "
+        f"(mean, largest of {evaluations['patients']}) | "
+        f"{evaluations['forward']['mean']:.0f}, {evaluations['forward']['max']} |",
+        "| evaluations on top of them for the gradient, backward (mean, largest) | "
+        f"{evaluations['backward']['mean']:.0f}, {evaluations['backward']['max']} |",
+        f"| largest change of the prediction at {error['factor']:g} times stricter tolerances, "
+        "in units of the scale | "
+        f"{error['max_difference']:.3g} |",
+    ]
+    for name, entry in swap["nrmse_truth"].items():
+        lines.append(
+            f"| normalized RMSE of {name} with the trained solver, with {swap['solver']}, the difference | "
+            f"{entry['trained']:.4g}, {entry['swapped']:.4g}, {entry['delta']:+.2g} |"
+        )
+    return lines
+
+
+def _runtime_lines(cost: dict) -> list[str]:
+    """The table of what a prediction and a gradient cost."""
+    memory = cost["peak_memory_bytes"]
+    return [
+        f"| device | {cost['device']} |",
+        f"| time of a prediction per patient, after the compilation ({cost['patients']} patients at once) | "
+        f"{1000 * cost['predict_seconds_per_patient']:.3g} ms |",
+        f"| time of the gradient of one batch of {cost['batch']} patients, after the compilation | "
+        f"{1000 * cost['gradient_seconds_per_batch']:.3g} ms |",
+        "| peak memory | "
+        + ("not reported by this device" if memory is None else f"{memory / 2**20:.0f} MiB")
+        + " |",
+    ]
+
+
+def render_report(
+    title: str,
+    header: list[str],
+    splits: dict[str, dict],
+    information: dict,
+    solver: dict | None = None,
+    cost: dict | None = None,
+) -> str:
     """The markdown report.
 
     Args:
@@ -91,6 +178,8 @@ def render_report(title: str, header: list[str], splits: dict[str, dict], inform
         header: Lines about the run (data, network, variant, seeds), in front of the tables.
         splits: The metrics of `panel_metrics` extended by the evaluation, by part of the split.
         information: The criteria of `information.information_criteria` with the fitted error model.
+        solver: The checks of `solver_checks.solver_checks` of a model which solves an ODE, else `None`.
+        cost: The cost of a prediction of `solver_checks.runtime`, or `None`.
     """
     lines = [f"# {title}", "", *header, ""]
     lines += [
@@ -99,16 +188,17 @@ def render_report(title: str, header: list[str], splits: dict[str, dict], inform
         "",
     ]
     parts = [part for part in SPLITS if part in splits]
+    heads = [f"{part} (optimistic)" if splits[part].get("optimistic") else part for part in parts]
     for name in splits[parts[0]]["observables"]:
         lines += [
             f"## {name}",
             "",
-            "| measure | " + " | ".join(parts) + " |",
+            "| measure | " + " | ".join(heads) + " |",
             "| --- |" + " --- |" * len(parts),
         ]
         for label, path, spec in ROWS:
             values = [_get(splits[part]["observables"][name], path) for part in parts]
-            if all(value is None for value in values):
+            if all(_empty(value) for value in values):
                 continue
             lines.append(f"| {label} | " + " | ".join(_cell(value, spec) for value in values) + " |")
         lines.append("")
@@ -120,9 +210,38 @@ def render_report(title: str, header: list[str], splits: dict[str, dict], inform
         f"| {information['k']} | {information['n_fit']} | {information['n_subjects']} | "
         f"{information['log_likelihood']:.1f} | {information['aic']:.1f} | {information['bic']:.1f} |",
         "",
+        *(
+            [
+                "## Solver, on the test patients",
+                "",
+                "| measure | value |",
+                "| --- | --- |",
+                *_solver_lines(solver),
+                "",
+            ]
+            if solver
+            else []
+        ),
+        *(
+            [
+                "## Cost, on the test patients",
+                "",
+                "| measure | value |",
+                "| --- | --- |",
+                *_runtime_lines(cost),
+                "",
+            ]
+            if cost
+            else []
+        ),
         "## Definitions",
         "",
         *[f"- {text}" for text in DEFINITIONS],
+        *([f"- {text}" for text in SOLVER_DEFINITIONS] if solver or cost else []),
+        "",
+        "## Structure of the prediction, and what is left out",
+        "",
+        *[f"- {text}" for text in STRUCTURE],
         "",
         "## What this report does not hold",
         "",

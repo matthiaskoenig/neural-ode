@@ -82,10 +82,16 @@ class Distribution:
 
 @dataclass(frozen=True)
 class Observable:
-    """A measured output of the model with the noise `sigma = additive + proportional * value`."""
+    """A measured output of the model with the noise `sigma = additive + proportional * value`.
+
+    `cumulative` says that the observable is an amount which only accumulates, such as an excreted
+    amount, so it never decreases over time. Only the check of the structure of a prediction reads it,
+    which is why it is not part of the hash of the dataset.
+    """
 
     proportional: float
     additive: float
+    cumulative: bool = False
 
 
 @dataclass(frozen=True)
@@ -146,7 +152,13 @@ class DataConfig:
         """Identifies the dataset: a hash of everything the generated data depends on."""
         raw = tomllib.loads(self.text)
         keys = ("seed", "model", "simulation", "dose", "covariates", "observables", "population")
-        content = json.dumps({key: raw.get(key) for key in keys}, sort_keys=True)
+        content = {key: raw.get(key) for key in keys}
+        # the check of the structure of a prediction reads `cumulative`; the data do not depend on it
+        content["observables"] = {
+            name: {key: value for key, value in table.items() if key != "cumulative"}
+            for name, table in (raw.get("observables") or {}).items()
+        }
+        content = json.dumps(content, sort_keys=True)
         return hashlib.sha256(content.encode()).hexdigest()[:10]
 
 
@@ -217,7 +229,11 @@ def read_data_config(path: Path) -> DataConfig:
         if len(times) < 2 or any(b <= a for a, b in itertools.pairwise(times)):
             raise ConfigError("[simulation] times must be at least two increasing values")
         observables = {
-            name: Observable(proportional=float(table["proportional"]), additive=float(table["additive"]))
+            name: Observable(
+                proportional=float(table["proportional"]),
+                additive=float(table["additive"]),
+                cumulative=bool(table.get("cumulative", False)),
+            )
             for name, table in raw["observables"].items()
         }
         if not observables:

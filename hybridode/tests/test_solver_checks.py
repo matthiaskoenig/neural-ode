@@ -1,0 +1,99 @@
+"""What the solver of a trained model costs, how far it can be trusted, and what a prediction costs."""
+
+import json
+
+import jax.numpy as jnp
+import numpy as np
+import pytest
+
+from hybridode.data.config import DataConfig
+from hybridode.data.dataset import Panel
+from hybridode.evaluation.evaluate import evaluate
+from hybridode.evaluation.solver_checks import SWAP_SOLVER, function_evaluations, runtime, solver_checks
+from hybridode.setup.config import LearningConfig, override_learning_config
+from hybridode.setup.load import load
+from hybridode.setup.ode import use_solver
+from hybridode.tuning.train import train
+
+
+@pytest.fixture
+def short(small_learning: LearningConfig) -> LearningConfig:
+    """A training which takes seconds."""
+    values = {"training.adam_steps": 60, "training.lbfgs_steps": 3, "training.eval_every": 30}
+    return override_learning_config(small_learning, {**values, "training.batch_size": 16})
+
+
+@pytest.mark.parametrize("variant", ["neural_ode", "latent_ode"])
+def test_solver_checks_of_a_trained_model(
+    small_config: DataConfig, short: LearningConfig, small_panel: Panel, variant: str
+) -> None:
+    network = load(train(small_config, short, variant=variant))[3].network
+    test = small_panel.subset("test")
+
+    counted = function_evaluations(network, test)
+    assert counted["patients"] == 8 and len(test.x) > 8
+    # the count of a patient is his own: it is about six evaluations per solver step
+    steps = np.asarray(network.steps(jnp.asarray(test.times), jnp.asarray(test.x[:8])))
+    assert 5 * steps.mean() <= counted["forward"]["mean"] <= 7 * steps.mean() + 3
+    assert counted["forward"]["max"] >= counted["forward"]["mean"]
+    # the gradient recomputes and differentiates the steps of the forward pass
+    assert counted["backward"]["mean"] > counted["forward"]["mean"]
+
+    checks = solver_checks(network, test)
+    assert checks["evaluations"] == counted
+    names = list(test.y_names)
+    assert (
+        set(checks["numerical_error"]["difference"])
+        == set(names)
+        == set(checks["solver_swap"]["nrmse_truth"])
+    )
+    # a tenth of the tolerances changes the prediction by far less than the scale of the observable
+    assert 0 <= checks["numerical_error"]["max_difference"] < 0.05
+    swap = checks["solver_swap"]
+    assert swap["solver"] == SWAP_SOLVER
+    for entry in swap["nrmse_truth"].values():
+        assert entry["delta"] == pytest.approx(entry["trained"] - entry["swapped"])
+        # another solver of the same order does not change an error which is not at the tolerance
+        assert abs(entry["delta"]) < 0.01
+
+    # the swap was only inside the check: the model is solved with the trained solver again
+    x = jnp.asarray(test.x[:3])
+    before = np.asarray(network.predict(jnp.asarray(test.times), x))
+    with use_solver(SWAP_SOLVER):
+        pass
+    np.testing.assert_array_equal(np.asarray(network.predict(jnp.asarray(test.times), x)), before)
+
+
+def test_runtime(small_config: DataConfig, short: LearningConfig, small_panel: Panel) -> None:
+    network = load(train(small_config, short))[3].network
+    cost = runtime(network, small_panel.subset("test"), small_panel.subset("train"), 16)
+    assert cost["patients"] == len(small_panel.subset("test").x) and cost["batch"] == 16
+    assert cost["predict_seconds_per_patient"] > 0 and cost["gradient_seconds_per_batch"] > 0
+    assert cost["peak_memory_bytes"] is None or cost["peak_memory_bytes"] > 0
+    assert cost["device"] in {"cpu", "gpu", "tpu", "cuda", "rocm"}
+
+
+def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
+    small_config: DataConfig, short: LearningConfig
+) -> None:
+    run = train(small_config, short, variant="neural_ode")
+    evaluate(run)
+    evaluation = json.loads((run / "metrics.json").read_text())["evaluation"]
+    assert set(evaluation["solver"]) == {"evaluations", "numerical_error", "solver_swap"}
+    assert evaluation["runtime"]["predict_seconds_per_patient"] > 0
+    text = (run / "report.md").read_text()
+    for part in (
+        "## Solver, on the test patients",
+        "## Cost, on the test patients",
+        "evaluations of the right-hand side",
+    ):
+        assert part in text
+    assert "evaluations of the right-hand side are counted" in text  # the definition is beside the numbers
+
+    # a network without a solver has a cost and no solver section
+    plain = train(small_config, short)
+    evaluate(plain)
+    evaluation = json.loads((plain / "metrics.json").read_text())["evaluation"]
+    assert evaluation["solver"] is None and evaluation["runtime"]["gradient_seconds_per_batch"] > 0
+    text = (plain / "report.md").read_text()
+    assert "## Cost, on the test patients" in text and "## Solver, on the test patients" not in text
