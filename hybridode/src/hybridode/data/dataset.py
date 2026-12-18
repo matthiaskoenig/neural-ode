@@ -14,7 +14,10 @@ TRAIN, VALID, TEST = "train", "valid", "test"
 SPLITS = (TRAIN, VALID, TEST)
 
 #: streams of the random numbers of a case, so that one does not shift another
-STREAM_POPULATION, STREAM_NOISE, STREAM_SPLIT, STREAM_TRAINING = range(4)
+STREAM_POPULATION, STREAM_NOISE, STREAM_SPLIT, STREAM_TRAINING, STREAM_REFERENCE = range(5)
+
+#: patients of the reference sample which gives the spread of the population
+N_REFERENCE = 5000
 
 
 def rng(config: DataConfig, stream: int) -> np.random.Generator:
@@ -98,3 +101,17 @@ def generate_panel(config: DataConfig) -> Panel:
         y_names=tuple(config.observables),
         log_x=tuple(distribution.log for distribution in config.subject_distributions),
     )
+
+
+def population_scale(config: DataConfig) -> np.ndarray:
+    """The standard deviation of the simulated values without noise in the population, per observable.
+
+    It is the spread of the curves over the patients of the population and the sampling times, the
+    denominator of the normalized error and of R2, so that a number does not depend on which patients
+    happen to be in a part of the split. It comes from a reference sample of `N_REFERENCE` patients drawn
+    from the same population with a random stream of its own, which is no patient of the panel, so it is
+    the population value up to a small sampling error; the true population is only known for simulated data.
+    """
+    x = sample_population(replace(config, n_subjects=N_REFERENCE), rng(config, STREAM_REFERENCE))
+    y = simulate_panel(panel_model(config), config, x)
+    return y.reshape(-1, y.shape[-1]).std(axis=0)

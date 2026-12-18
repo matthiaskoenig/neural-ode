@@ -2,6 +2,7 @@
 
 import csv
 import logging
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -10,14 +11,14 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import ConfigError, DataConfig
-from hybridode.data.dataset import TEST, TRAIN, VALID
-from hybridode.data.io import dataset
+from hybridode.data.dataset import TEST, TRAIN, VALID, Panel
+from hybridode.data.io import dataset, reference_scale
 from hybridode.setup.checkpoint import save_weights
 from hybridode.setup.config import LearningConfig, check_output, check_variant
 from hybridode.setup.runs import new_run, update_record
 from hybridode.setup.variants import build
 from hybridode.tuning.diagnostics import diagnose
-from hybridode.tuning.fit import FitSettings, fit
+from hybridode.tuning.fit import FitSettings, TrialTimeout, fit
 from hybridode.tuning.objective import objective
 from hybridode.tuning.seeds import training_rng
 
@@ -49,10 +50,50 @@ def train(
     check_output(output)
     if check_variant(variant) != "simple_nn" and output != "pointwise":
         raise ConfigError(f"the output form is for the variant simple_nn, not {variant}")
-    weights = _weights(data, learning)
+    _weights(data, learning)
     panel = dataset(data, regenerate)
     directory = new_run(data, learning, variant, output)
+    return train_run(directory, data, learning, panel, variant, output)
+
+
+def train_run(
+    directory: Path,
+    data: DataConfig,
+    learning: LearningConfig,
+    panel: Panel,
+    variant: str = "simple_nn",
+    output: str = "pointwise",
+    time_limit: float | None = None,
+) -> Path:
+    """Trains in the directory of a run which `new_run` made, and diagnoses it.
+
+    This is what `train` does after the directory exists; a study makes the directories of its
+    trials itself, to find them again when a training fails.
+
+    Args:
+        directory: The run.
+        data: What is learned.
+        learning: The network and its training.
+        panel: The panel of the data.
+        variant: How the network is used, one of `config.VARIANTS`.
+        output: The output form of the SimpleNN-Surrogate.
+        time_limit: Seconds after which the training stops at its next evaluation, `None` for no limit.
+
+    Raises:
+        FloatingPointError: The training loss is not finite.
+        TrialTimeout: The time limit has passed at an evaluation.
+    """
+    weights = _weights(data, learning)
+    # the diagnosis and the evaluation read the run's own copy of the data file, in which a relative
+    # path to the model no longer leads to it; the spread of the population is simulated here, once
+    reference_scale(data)
     logger.info("run %s", directory)
+    deadline = None if time_limit is None else time.monotonic() + time_limit
+
+    def watch() -> None:
+        if deadline is not None and time.monotonic() > deadline:
+            raise TrialTimeout(f"the time limit of {time_limit:g} s has passed")
+
     parts = [panel.subset(TRAIN), panel.subset(VALID)]
     model = build(data, learning, panel, variant, output)
     rng = training_rng(data, learning)
@@ -86,6 +127,7 @@ def train(
             settings,
             rng,
             select=_loss_on(times, "mse") if learning.training.select == "mse" else None,
+            watch=watch,
         )
         log += [{**entry, "step": int(entry["step"]) + offset} for entry in stage_log]
         offset += adam_steps

@@ -59,7 +59,11 @@ def update_record(directory: Path, **fields: object) -> None:
 
 
 def new_run(
-    data: DataConfig, learning: LearningConfig, variant: str = "simple_nn", output: str = "pointwise"
+    data: DataConfig,
+    learning: LearningConfig,
+    variant: str = "simple_nn",
+    output: str = "pointwise",
+    directory: Path | None = None,
 ) -> Path:
     """Creates the directory of a new run with `data.toml`, `network.toml` and `run.json`.
 
@@ -68,14 +72,16 @@ def new_run(
     the other variants, which have no output form. `run.json` holds what produced
     the run: the names of the data and the network, the variant, the output form
     (SimpleNN-Surrogate only), commit, the seeds of the data and the training,
-    dataset, versions of the packages and the device.
+    dataset, versions of the packages and the device. A study gives the `directory`
+    of its trials itself, which must not exist.
     """
     import jax
 
     head, dirty = commit()
     started = datetime.now().astimezone()
     kind = output if variant == "simple_nn" else variant
-    directory = runs_dir() / data.name / learning.name / kind / f"{started:%Y%m%d-%H%M%S}-{head[:7]}"
+    if directory is None:
+        directory = runs_dir() / data.name / learning.name / kind / f"{started:%Y%m%d-%H%M%S}-{head[:7]}"
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "data.toml").write_text(data.text)
     (directory / "network.toml").write_text(learning.text)

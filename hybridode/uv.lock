@@ -593,6 +593,8 @@ dependencies = [
     { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "optax" },
     { name = "sbml2jax" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
 ]
 
 [package.optional-dependencies]
@@ -622,6 +624,7 @@ requires-dist = [
     { name = "pytest-xdist", marker = "extra == 'dev'", specifier = ">=3.6" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.8" },
     { name = "sbml2jax", editable = "../sbml2jax" },
+    { name = "scipy", specifier = ">=1.11" },
     { name = "tox", marker = "extra == 'dev'", specifier = ">=4.23" },
     { name = "tox-uv", marker = "extra == 'dev'", specifier = ">=1.16" },
 ]

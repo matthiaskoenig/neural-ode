@@ -44,7 +44,37 @@ def integrate(
     Returns:
         The solution `(len(ts), *y0.shape)`.
     """
-    solution = diffrax.diffeqsolve(
+    return _solve(field, y0, ts, args, rtol, atol, max_steps, throw=True).ys
+
+
+def solver_steps(
+    field: Field,
+    y0: jax.Array,
+    ts: jax.Array,
+    args: Any = None,
+    rtol: float = 1e-4,
+    atol: float = 1e-6,
+    max_steps: int = 4096,
+) -> jax.Array:
+    """The number of steps (accepted and rejected) which `integrate` takes for the same problem.
+
+    Where `integrate` raises at `max_steps`, this returns `max_steps`, so the count is the
+    cost of the problem and a value at the limit says the limit was hit. It is not differentiated.
+    """
+    return _solve(field, y0, ts, args, rtol, atol, max_steps, throw=False).stats["num_steps"]
+
+
+def _solve(
+    field: Field,
+    y0: jax.Array,
+    ts: jax.Array,
+    args: Any,
+    rtol: float,
+    atol: float,
+    max_steps: int,
+    throw: bool,
+) -> diffrax.Solution:
+    return diffrax.diffeqsolve(
         diffrax.ODETerm(field),
         diffrax.Tsit5(),
         t0=ts[0],
@@ -55,5 +85,5 @@ def integrate(
         saveat=diffrax.SaveAt(ts=ts),
         stepsize_controller=diffrax.PIDController(rtol=rtol, atol=atol),
         max_steps=max_steps,
+        throw=throw,
     )
-    return solution.ys

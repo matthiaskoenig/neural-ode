@@ -17,7 +17,7 @@ from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
 from hybridode.setup.mlp import mlp
 from hybridode.setup.nn.simple_nn import output_scaler
-from hybridode.setup.ode import integrate
+from hybridode.setup.ode import integrate, solver_steps
 from hybridode.setup.scaling import Scaler
 
 
@@ -91,6 +91,17 @@ class NeuralODE(eqx.Module):
             self._field, jnp.asarray(self.initial), ts, self.scale_in(x), rtol, atol, max_steps
         )
         return states[1:]
+
+    def steps(self, times: jax.Array, x: jax.Array) -> jax.Array:
+        """The solver steps `(n_subjects,)` of each patient for the increasing `times`."""
+        rtol, atol, max_steps = self.solver
+        start, end = self.time_range
+        ts = jnp.concatenate([jnp.zeros(1), jnp.maximum((times - start) / (end - start), 0.0)])
+        return jax.vmap(
+            lambda row: solver_steps(
+                self._field, jnp.asarray(self.initial), ts, self.scale_in(row), rtol, atol, max_steps
+            )
+        )(x)
 
     def predict(self, times: jax.Array, x: jax.Array) -> jax.Array:
         """The time courses `(n_subjects, n_times, n_observables)` of patients `(n_subjects, n_inputs)`.

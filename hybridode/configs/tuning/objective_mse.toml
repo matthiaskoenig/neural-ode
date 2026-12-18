@@ -1,0 +1,36 @@
+# A study of the tuning (hybridode.tuning.study.run_study): one goal, one search space, one budget.
+# The quantities are named like the keys of a network file, with their table ("training.learning_rate").
+# Every trial trains the network file it is given with these values in place of its own.
+#   role "scientific": its effect is what the study measures;
+#   role "nuisance": tuned so that the comparison is fair;
+#   [fixed]: held at one value, which is a caveat of every conclusion.
+# kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
+# "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
+# trials, and a study with more trials extends one with fewer.
+# Round: objective. One study per arm with the same sampler seed, so the arms see the same learning rates;
+# the weights of the observables ([space."training.weights.<observable>"]) belong to the mse arm.
+
+name = "objective_mse"
+goal = "objective: mean squared error of the standardized values"
+
+[budget]
+trials = 16
+time_limit = 1800  # seconds of one trial, checked at the evaluations of the training
+sampler_seed = 0
+
+[space."training.learning_rate"]
+role = "nuisance"
+kind = "log"
+low = 1e-4
+high = 3e-2
+
+[space."training.weight_decay"]
+role = "nuisance"
+kind = "log"
+low = 1e-6
+high = 1e-2
+
+[fixed]
+"training.select" = "mse"  # the same quantity chooses the checkpoint in every arm
+"training.loss" = "mse"
+"training.noise" = "free"

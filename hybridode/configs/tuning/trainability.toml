@@ -1,0 +1,39 @@
+# A study of the tuning (hybridode.tuning.study.run_study): one goal, one search space, one budget.
+# The quantities are named like the keys of a network file, with their table ("training.learning_rate").
+# Every trial trains the network file it is given with these values in place of its own.
+#   role "scientific": its effect is what the study measures;
+#   role "nuisance": tuned so that the comparison is fair;
+#   [fixed]: held at one value, which is a caveat of every conclusion.
+# kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
+# "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
+# trials, and a study with more trials extends one with fewer.
+# Round: trainability. For B1 and B2 add `training.horizons` as a choice, e.g. values = [[1.0], [0.5, 1.0]].
+
+name = "trainability"
+goal = "range of the learning rate, the warmup and the scale of the last layer in which the training works"
+
+[budget]
+trials = 16
+time_limit = 1800  # seconds of one trial, checked at the evaluations of the training
+sampler_seed = 0
+
+[space."training.learning_rate"]
+role = "scientific"
+kind = "log"
+low = 1e-4
+high = 3e-2
+
+[space."training.warmup"]
+role = "scientific"
+kind = "float"
+low = 0.0
+high = 0.2
+
+[space."network.output_scale"]
+role = "scientific"
+kind = "log"
+low = 1e-3
+high = 1.0
+
+[fixed]
+"training.select" = "mse"  # every trial is judged by the same quantity, whatever it trains

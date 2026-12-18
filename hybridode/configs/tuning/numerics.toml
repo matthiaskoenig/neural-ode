@@ -1,0 +1,34 @@
+# A study of the tuning (hybridode.tuning.study.run_study): one goal, one search space, one budget.
+# The quantities are named like the keys of a network file, with their table ("training.learning_rate").
+# Every trial trains the network file it is given with these values in place of its own.
+#   role "scientific": its effect is what the study measures;
+#   role "nuisance": tuned so that the comparison is fair;
+#   [fixed]: held at one value, which is a caveat of every conclusion.
+# kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
+# "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
+# trials, and a study with more trials extends one with fewer.
+# Round: numerics, for B1 and B2. Read the self-consistency and the solver steps of the record.
+
+name = "numerics"
+goal = "tolerances of the solver which keep the curves consistent at a tolerable cost"
+
+[budget]
+trials = 16
+time_limit = 1800  # seconds of one trial, checked at the evaluations of the training
+sampler_seed = 0
+
+[space."network.rtol"]
+role = "scientific"
+kind = "log"
+low = 1e-5
+high = 1e-2
+
+[space."network.atol"]
+role = "scientific"
+kind = "log"
+low = 1e-8
+high = 1e-4
+
+[fixed]
+"training.select" = "mse"
+"network.max_steps" = 16384  # large enough that the limit is not what is measured

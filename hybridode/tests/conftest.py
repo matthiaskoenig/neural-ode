@@ -53,9 +53,15 @@ def write_network(directory: Path, source: str = "mlp_32x2_nll.toml", **values: 
 
 @pytest.fixture(autouse=True)
 def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Every test writes its generated files into its own directory."""
+    """Every test writes its generated files into its own directory.
+
+    The reference sample which gives the spread of the population is small here: every test has its own
+    directory and would simulate the 5000 patients of the real one again.
+    """
     directory = tmp_path / "runs"
     monkeypatch.setenv(RUNS_ENV, str(directory))
+    monkeypatch.setattr("hybridode.data.dataset.N_REFERENCE", 100)
+    monkeypatch.setattr("hybridode.data.io.N_REFERENCE", 100)
     return directory
 
 

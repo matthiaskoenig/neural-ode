@@ -1,11 +1,21 @@
-"""The figures of the evaluation."""
+"""The figures, the PK/PD measures, the information criteria and the summary over seeds of the evaluation."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
+import pytest
 
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.evaluation.plots import plot_fits, plot_parity, spread_subjects
+from hybridode.evaluation.evaluate import evaluate
+from hybridode.evaluation.information import fit_error_model, information_criteria, mean_nll, sigma_of
+from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics
+from hybridode.evaluation.plots import plot_fits, plot_parity, plot_residuals, spread_subjects
+from hybridode.evaluation.summary import summarize
+from hybridode.setup.config import LearningConfig
+from hybridode.tuning.train import train
 
 
 def test_spread_subjects(small_panel: Panel) -> None:
@@ -25,5 +35,103 @@ def test_figures(tmp_path: Path, small_panel: Panel) -> None:
     dense = np.linspace(small_panel.times[0], small_panel.times[-1], 20)
     plot_fits(tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, 2)), "fits")
     plot_parity(tmp_path / "parity.png", small_panel, small_panel.y, "parity")
-    for name in ("fits.png", "parity.png"):
+    plot_residuals(tmp_path / "residuals.png", small_panel, small_panel.y_clean, "residuals")
+    for name in ("fits.png", "parity.png", "residuals.png"):
         assert (tmp_path / name).stat().st_size > 5000
+
+
+def test_auc_cmax_tmax() -> None:
+    times = np.array([0.0, 1.0, 3.0, 4.0])
+    np.testing.assert_allclose(auc(times, np.array([0.0, 2.0, 2.0, 0.0])), 1.0 + 4.0 + 1.0)
+    np.testing.assert_allclose(auc(times, np.ones((2, 4))), [4.0, 4.0])
+
+
+def test_pkpd_metrics(small_panel: Panel) -> None:
+    valid = small_panel.subset("valid")
+    perfect = pkpd_metrics(valid.y_clean, valid)
+    for errors in perfect.values():
+        assert errors == {"auc_rel_error": 0.0, "cmax_rel_error": 0.0, "tmax_error": 0.0}
+    # a prediction which is 10 percent too high everywhere
+    high = pkpd_metrics(1.1 * valid.y_clean, valid)
+    for errors in high.values():
+        np.testing.assert_allclose([errors["auc_rel_error"], errors["cmax_rel_error"]], 0.1, rtol=1e-9)
+        assert errors["tmax_error"] == 0.0
+    # a curve which peaks at another time: tmax is a difference in time, not a ratio
+    flat = np.zeros_like(valid.y_clean)
+    flat[..., 0] = 1.0
+    assert pkpd_metrics(flat, valid)["C"]["tmax_error"] > 0
+    assert np.all([0 <= v <= 1 for v in negative_share(valid.y_clean, valid).values()])
+    assert negative_share(-np.ones_like(valid.y_clean), valid) == {"C": 1.0, "E": 1.0}
+
+
+def test_error_model_and_information_criteria(small_panel: Panel) -> None:
+    """The error model is recovered from the residuals, and the criteria follow their formulas."""
+    rng = np.random.default_rng(0)
+    truth = small_panel.y_clean
+    sigma = 0.02 + 0.1 * np.abs(truth)
+    noisy = replace(
+        small_panel, y=truth + sigma * rng.standard_normal(truth.shape), mask=np.ones_like(small_panel.mask)
+    )
+    additive, proportional = fit_error_model(truth, noisy)
+    np.testing.assert_allclose(additive, 0.02, rtol=0.25)
+    np.testing.assert_allclose(proportional, 0.1, rtol=0.15)
+    nll = mean_nll(truth, noisy, additive, proportional)
+    assert set(nll) == {"all", "C", "E"} and np.isfinite(nll["all"])
+    info = information_criteria(truth, noisy, additive, proportional, n_weights=100)
+    assert (info["k"], info["n_fit"], info["n_subjects"]) == (104, truth.size, len(truth))
+    np.testing.assert_allclose(info["log_likelihood"], -nll["all"] * truth.size, rtol=1e-9)
+    np.testing.assert_allclose(info["aic"], 2 * 104 - 2 * info["log_likelihood"])
+    np.testing.assert_allclose(info["bic"], 104 * np.log(truth.size) - 2 * info["log_likelihood"])
+    np.testing.assert_allclose(sigma_of(np.array([-2.0]), np.array([0.1]), np.array([0.5])), 1.1)
+    # a worse prediction has a lower likelihood under the same error model
+    worse = information_criteria(truth * 1.5, noisy, additive, proportional, 100)
+    assert worse["aic"] > info["aic"]
+
+
+def _seed_runs(
+    small_config: DataConfig, small_learning: LearningConfig, seeds: tuple[int, ...]
+) -> list[Path]:
+    runs = []
+    for seed in seeds:
+        learning = replace(small_learning, training=replace(small_learning.training, seed=seed))
+        runs.append(train(small_config, learning))
+        evaluate(runs[-1])
+    return runs
+
+
+def test_summary_over_seeds(small_config: DataConfig, small_learning: LearningConfig) -> None:
+    """The final numbers are the mean and the spread over runs with fresh seeds, on the test patients."""
+    runs = _seed_runs(small_config, small_learning, (100, 101, 102))
+    result = summarize(runs)
+    assert result["seeds"] == [100, 101, 102] and result["runs"] == 3 and result["n_subjects"] == 10
+    rmse = result["observables"]["C"]["rmse_truth"]
+    values = [
+        json.loads((run / "metrics.json").read_text())["test"]["observables"]["C"]["rmse_truth"]
+        for run in runs
+    ]
+    np.testing.assert_allclose(
+        [rmse["mean"], rmse["std"], rmse["min"], rmse["max"]],
+        [np.mean(values), np.std(values, ddof=1), min(values), max(values)],
+    )
+    assert rmse["std"] > 0 and "fold.gmfe" in result["observables"]["E"]
+    with pytest.raises(ValueError, match="at least two"):
+        summarize(runs[:1])
+    with pytest.raises(ValueError, match="twice"):
+        summarize([runs[0], runs[0]])
+
+
+def test_summary_needs_evaluated_runs_of_one_configuration(
+    small_config: DataConfig, small_learning: LearningConfig
+) -> None:
+    first, _ = _seed_runs(small_config, small_learning, (1, 2))
+    other = train(
+        small_config, replace(small_learning, name="other", training=replace(small_learning.training, seed=3))
+    )
+    evaluate(other)
+    with pytest.raises(ValueError, match="network"):
+        summarize([first, other])
+    unevaluated = train(
+        small_config, replace(small_learning, training=replace(small_learning.training, seed=4))
+    )
+    with pytest.raises(ValueError, match="not been evaluated"):
+        summarize([first, unevaluated])

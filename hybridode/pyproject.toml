@@ -37,6 +37,8 @@ dependencies = [
 	# differential equations with networks as right-hand sides
 	"diffrax>=0.7.2",
 	"matplotlib>=3.9",
+	# quasi-random (Sobol) sampling of the search space of a study
+	"scipy>=1.11",
 ]
 
 [project.optional-dependencies]

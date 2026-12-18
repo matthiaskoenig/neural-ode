@@ -14,6 +14,7 @@ import numpy as np
 from matplotlib.figure import Figure
 
 from hybridode.data.dataset import TRAIN, VALID
+from hybridode.data.io import reference_scale
 from hybridode.setup.load import load
 from hybridode.shared.metrics import panel_metrics
 from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
@@ -76,10 +77,11 @@ def diagnose(directory: Path) -> dict:
     data, learning, panel, model = load(directory)
     predict = jax.jit(lambda times, x: model.network.predict(times, x))
     times = jnp.asarray(panel.times)
+    scale = reference_scale(data)
     metrics: dict = {}
     for name in (TRAIN, VALID):
         part = panel.subset(name)
-        metrics[name] = panel_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part)
+        metrics[name] = panel_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part, scale=scale)
     metrics["error_model"] = {}
     for k, (name, observable) in enumerate(data.observables.items()):
         metrics["error_model"][name] = {

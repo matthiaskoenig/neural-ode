@@ -39,15 +39,17 @@ the repository: they are written below `HYBRIDODE_RUNS` (default
 code and the result of each.
 
 ```
-configs/         data/: what is simulated and measured; networks/: the network and its training
+configs/         data/: what is simulated and measured; networks/: the network and its training;
+                 tuning/: the search spaces of the rounds of the tuning
 notebooks/       walkthrough_simple_nn_surrogate.ipynb: the SimpleNN-Surrogate step by step
 examples/        scripts which regenerate the figures of the documentation
 src/hybridode/
   data/          the data: its configuration, population, simulation of the panel, noise, split, files
   setup/         the model: configuration of the learning, networks and scaling, solver, the variants,
                  the saved model of a run, where runs go
-  tuning/        the objective, the optimization, seeds, a training run and its diagnosis
-  evaluation/    the trained run on the test patients: metrics and figures
+  tuning/        the objective, the optimization, seeds, a training run and its diagnosis;
+                 studies of the tuning: search space, trials, repetition, figures, launch record
+  evaluation/    the trained run on the test patients: measures, report, figures, summary over seeds
   shared/        what the tuning and the evaluation share: the error formulas and the style of the figures
   cli.py         the command `hybridode`
 ```

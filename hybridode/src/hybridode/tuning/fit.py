@@ -18,6 +18,11 @@ import optax
 
 logger = logging.getLogger(__name__)
 
+
+class TrialTimeout(Exception):
+    """A trial used more time than its limit; raised where a training is checked, never in a step."""
+
+
 Model = TypeVar("Model")
 #: loss of a model on the data of some patients: `loss(model, *arrays) -> scalar`
 Loss = Callable[..., jax.Array]
@@ -66,6 +71,7 @@ def fit(
     settings: FitSettings,
     rng: np.random.Generator,
     select: Loss | None = None,
+    watch: Callable[[], None] | None = None,
 ) -> tuple[Model, list[dict[str, float | int | str]]]:
     """Trains a model and returns it at its lowest validation loss.
 
@@ -78,6 +84,8 @@ def fit(
         rng: Random numbers of the batches.
         select: The loss on the validation patients which chooses the returned model;
             `None` takes `loss`, so the model of the lowest validation loss is returned.
+        watch: Called at every evaluation, to stop the training by raising an exception
+            (`TrialTimeout` of a study); a step which has begun is never interrupted.
 
     Returns:
         The model with the lowest `select` value on the validation patients of all
@@ -113,6 +121,8 @@ def fit(
         }
         if not np.isfinite(entry["train"]):
             raise FloatingPointError(f"the training loss is not finite at step {step} ({phase})")
+        if watch is not None:
+            watch()
         log.append(entry)
         logger.info("%-5s step %5d  train %.4f  valid %.4f", phase, step, entry["train"], entry["valid"])
         if entry["select"] < best[0]:

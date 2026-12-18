@@ -6,9 +6,16 @@ import numpy as np
 import pytest
 from sbml2jax.model import JaxModel, Segment, SolverSettings
 
+from hybridode.data import io
 from hybridode.data.config import ConfigError, DataConfig, Distribution, read_data_config
-from hybridode.data.dataset import SPLITS, Panel, generate_panel, split_subjects
-from hybridode.data.io import load_panel, save_panel
+from hybridode.data.dataset import (
+    SPLITS,
+    Panel,
+    generate_panel,
+    population_scale,
+    split_subjects,
+)
+from hybridode.data.io import load_panel, reference_scale, save_panel
 from hybridode.data.population import sample, sample_population
 from hybridode.data.simulate import add_noise, panel_model, simulate_panel
 
@@ -120,3 +127,23 @@ def test_save_and_load(tmp_path: Path, small_panel: Panel) -> None:
     assert loaded.log_x == small_panel.log_x and all(isinstance(value, bool) for value in loaded.log_x)
     for name in ("times", "x", "y", "y_clean", "mask", "split"):
         np.testing.assert_array_equal(getattr(loaded, name), getattr(small_panel, name))
+
+
+def test_population_scale(small_config: DataConfig, small_panel: Panel, runs: Path) -> None:
+    """The spread of the population comes from a reference sample, not from the patients of the panel."""
+    scale = population_scale(small_config)
+    assert scale.shape == (2,) and np.all(scale > 0)
+    np.testing.assert_array_equal(scale, population_scale(small_config))
+    # the same population, so the same spread up to the sampling error of 48 patients
+    panel_std = np.array([small_panel.y_clean[..., k].std() for k in range(2)])
+    np.testing.assert_allclose(scale, panel_std, rtol=0.35)
+    # a reference sample is simulated once and kept next to the dataset
+    assert not list(runs.glob("**/population_scale.json"))
+    np.testing.assert_array_equal(reference_scale(small_config), scale)
+    (path,) = runs.glob("**/population_scale.json")
+    assert f'"n_reference": {io.N_REFERENCE}' in path.read_text()
+    path.write_text(path.read_text().replace('"scale": [', '"scale": [100.0, '))
+    # a stored value of the same size is used as it is
+    assert len(reference_scale(small_config)) == 3
+    path.write_text(path.read_text().replace(f'"n_reference": {io.N_REFERENCE}', '"n_reference": 7'))
+    np.testing.assert_array_equal(reference_scale(small_config), scale)

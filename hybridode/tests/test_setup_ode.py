@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from hybridode.setup.ode import integrate
+from hybridode.setup.ode import integrate, solver_steps
 
 
 def decay(t: jax.Array, y: jax.Array, k: jax.Array) -> jax.Array:  # noqa: ARG001
@@ -58,3 +58,14 @@ def test_too_many_steps_is_an_error() -> None:
     """A problem which needs more steps than allowed fails instead of returning a wrong curve."""
     with pytest.raises(Exception, match="max_steps"):
         integrate(decay, jnp.asarray([1.0]), TS, args=jnp.asarray(1.0), max_steps=1)
+
+
+def test_solver_steps() -> None:
+    """A stricter tolerance takes more steps; at the limit the count is the limit, `integrate` raises."""
+    y0, k = jnp.ones(1), jnp.asarray(5.0)
+    loose = solver_steps(decay, y0, TS, k, rtol=1e-3, atol=1e-5)
+    strict = solver_steps(decay, y0, TS, k, rtol=1e-8, atol=1e-10)
+    assert 0 < int(loose) < int(strict)
+    assert int(solver_steps(decay, y0, TS, k, max_steps=3)) == 3
+    with pytest.raises(RuntimeError, match="maximum number of solver steps"):
+        integrate(decay, y0, TS, k, max_steps=3)

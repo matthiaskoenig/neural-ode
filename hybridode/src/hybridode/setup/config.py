@@ -7,6 +7,7 @@ in `hybridode.data.config`.
 """
 
 import itertools
+import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -168,7 +169,15 @@ def read_learning_config(path: Path) -> LearningConfig:
         ConfigError: A table or key is missing or has a value which cannot be used.
     """
     path = Path(path)
-    text = path.read_text()
+    return parse_learning_config(path.read_text(), path.name)
+
+
+def parse_learning_config(text: str, source: str = "network.toml") -> LearningConfig:
+    """The network and its training from the text of a network file, checked.
+
+    Raises:
+        ConfigError: A table or key is missing or has a value which cannot be used.
+    """
     raw = tomllib.loads(text)
     try:
         network, training = raw["network"], raw["training"]
@@ -234,4 +243,54 @@ def read_learning_config(path: Path) -> LearningConfig:
             text=text,
         )
     except KeyError as error:
-        raise ConfigError(f"{path.name}: missing {error}") from error
+        raise ConfigError(f"{source}: missing {error}") from error
+
+
+def override_learning_config(base: LearningConfig, values: dict[str, object]) -> LearningConfig:
+    """The configuration with other values of some keys, as the trials of a study have them.
+
+    The result is read from a new text, so it is checked like a file, and its `text` is the
+    configuration which was run (without the comments of the file it comes from).
+
+    Args:
+        base: The configuration to change.
+        values: New values by the key with its table, e.g. `"training.learning_rate"`,
+            `"network.width"` or `"training.weights.C"`; a key which the file has not is added.
+
+    Raises:
+        ConfigError: A value which cannot be used.
+    """
+    raw = tomllib.loads(base.text)
+    for key, value in values.items():
+        *tables, name = key.split(".")
+        if not tables:
+            raise ConfigError(f"{key!r} needs its table, e.g. 'training.{key}'")
+        table = raw
+        for part in tables:
+            table = table.setdefault(part, {})
+        table[name] = value
+    return parse_learning_config(_dumps(raw), base.name)
+
+
+def _toml_value(value: object) -> str:
+    """One value of a TOML file: numbers, strings, booleans and lists of them."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, list | tuple):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    raise ConfigError(f"a value of type {type(value).__name__} cannot be written to a network file")
+
+
+def _dumps(raw: dict, prefix: str = "") -> str:
+    """The text of a parsed network file: its plain keys first, then its tables."""
+    lines = [f"{key} = {_toml_value(value)}" for key, value in raw.items() if not isinstance(value, dict)]
+    for key, value in raw.items():
+        if isinstance(value, dict):
+            lines += ["", f"[{prefix}{key}]", _dumps(value, f"{prefix}{key}.").rstrip("\n")]
+    return "\n".join(lines).strip("\n") + "\n"

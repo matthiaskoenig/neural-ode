@@ -5,6 +5,7 @@ below one directory, `HYBRIDODE_RUNS` or `~/.cache/hybridode/runs`. In Colab the
 points to a folder of Google Drive.
 """
 
+import json
 import logging
 import os
 from dataclasses import asdict
@@ -13,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel, generate_panel
+from hybridode.data.dataset import N_REFERENCE, Panel, generate_panel, population_scale
 
 logger = logging.getLogger(__name__)
 
@@ -60,3 +61,25 @@ def dataset(config: DataConfig, regenerate: bool = False) -> Panel:
     save_panel(path, panel)
     logger.info("dataset written to %s", path)
     return panel
+
+
+def reference_scale(config: DataConfig) -> np.ndarray:
+    """The spread of the population per observable (`dataset.population_scale`), simulated once and kept.
+
+    The file lies next to the dataset of the data and is made again if the size of the sample changed.
+    """
+    path = dataset_path(config).with_name("population_scale.json")
+    if path.is_file():
+        stored = json.loads(path.read_text())
+        if stored["n_reference"] == N_REFERENCE:
+            return np.asarray(stored["scale"])
+    logger.info("simulating %d patients for the spread of the population", N_REFERENCE)
+    scale = population_scale(config)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {"n_reference": N_REFERENCE, "observables": list(config.observables), "scale": scale.tolist()}
+        )
+        + "\n"
+    )
+    return scale

@@ -1,0 +1,78 @@
+"""The final numbers: runs of one frozen configuration with fresh seeds, on the test patients.
+
+During the tuning one seed decides a trial, and the spread over seeds only says whether a difference is
+real. What is reported comes from new runs of the frozen configuration with fresh seeds, evaluated once on
+the test patients, as the mean and the spread over the seeds. Giving every model the same seeds makes the
+runs comparable in pairs. The spread holds the seed of the initial weights and of the batches only; the
+data and its split are the same in every run.
+"""
+
+import json
+from pathlib import Path
+
+import numpy as np
+
+from hybridode.data.dataset import TEST
+
+
+def _flatten(prefix: str, value: object, out: dict[str, float]) -> None:
+    """The numbers of a nested metrics dict by their path."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _flatten(f"{prefix}.{key}" if prefix else key, item, out)
+    elif isinstance(value, int | float) and not isinstance(value, bool):
+        out[prefix] = float(value)
+
+
+def summarize(directories: list[Path]) -> dict:
+    """The measures on the test patients of several runs as mean and spread over their seeds.
+
+    Args:
+        directories: Runs of one configuration which `evaluate` has evaluated, one per seed.
+
+    Returns:
+        `seeds`, `runs`, `n_subjects` of the test patients, and `observables`: for every observable and
+        every measure the `mean`, `std` (of the sample), `min` and `max` over the runs.
+
+    Raises:
+        ValueError: Fewer than two runs, runs which differ in data, network or variant, a seed which
+            occurs twice, or a run which `evaluate` has not evaluated.
+    """
+    if len(directories) < 2:
+        raise ValueError("a spread over seeds needs at least two runs")
+    records = [json.loads((directory / "run.json").read_text()) for directory in directories]
+    for key in ("data", "network", "variant", "output", "dataset"):
+        if len({record.get(key) for record in records}) != 1:
+            raise ValueError(f"the runs differ in {key}")
+    seeds = [record["training_seed"] for record in records]
+    if len(set(seeds)) != len(seeds):
+        raise ValueError(f"a seed occurs twice: {seeds}")
+    metrics = []
+    for directory in directories:
+        record = json.loads((directory / "metrics.json").read_text())
+        if TEST not in record:
+            raise ValueError(f"{directory.name} has not been evaluated on the test patients")
+        metrics.append(record[TEST])
+    result: dict = {
+        "seeds": seeds,
+        "runs": len(directories),
+        "n_subjects": metrics[0]["n_subjects"],
+        "observables": {},
+    }
+    for name in metrics[0]["observables"]:
+        flat = []
+        for run in metrics:
+            numbers: dict[str, float] = {}
+            _flatten("", run["observables"][name], numbers)
+            flat.append(numbers)
+        result["observables"][name] = {
+            measure: {
+                "mean": float(np.nanmean(values)),
+                "std": float(np.nanstd(values, ddof=1)),
+                "min": float(np.nanmin(values)),
+                "max": float(np.nanmax(values)),
+            }
+            for measure in flat[0]
+            for values in [np.array([numbers[measure] for numbers in flat])]
+        }
+    return result

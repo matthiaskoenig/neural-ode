@@ -22,7 +22,7 @@ from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
 from hybridode.setup.mlp import mlp
 from hybridode.setup.nn.simple_nn import output_scaler
-from hybridode.setup.ode import integrate
+from hybridode.setup.ode import integrate, solver_steps
 from hybridode.setup.scaling import Scaler
 
 #: the weights and biases of the last decoder layer are scaled by this at initialization
@@ -101,6 +101,18 @@ class LatentODE(eqx.Module):
         ts = jnp.concatenate([jnp.zeros(1), tau])
         states = integrate(self._field, self.encoder(scaled_x), ts, scaled_x, rtol, atol, max_steps)
         return jax.vmap(self.decoder)(states[1:])
+
+    def steps(self, times: jax.Array, x: jax.Array) -> jax.Array:
+        """The solver steps `(n_subjects,)` of each patient for the increasing `times`."""
+        rtol, atol, max_steps = self.solver
+        start, end = self.time_range
+        ts = jnp.concatenate([jnp.zeros(1), jnp.maximum((times - start) / (end - start), 0.0)])
+
+        def count(row: jax.Array) -> jax.Array:
+            scaled_x = self.scale_in(row)
+            return solver_steps(self._field, self.encoder(scaled_x), ts, scaled_x, rtol, atol, max_steps)
+
+        return jax.vmap(count)(x)
 
     def predict(self, times: jax.Array, x: jax.Array) -> jax.Array:
         """The time courses `(n_subjects, n_times, n_observables)` of patients `(n_subjects, n_inputs)`.

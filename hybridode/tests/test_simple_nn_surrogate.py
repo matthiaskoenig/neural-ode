@@ -1,6 +1,8 @@
 """The SimpleNN-Surrogate from the configuration to the evaluated run, and where its files go."""
 
 import json
+import os
+import re
 from dataclasses import replace
 from pathlib import Path
 
@@ -8,7 +10,7 @@ import numpy as np
 import pytest
 
 from hybridode.cli import main
-from hybridode.data.config import ConfigError, DataConfig
+from hybridode.data.config import ConfigError, DataConfig, read_data_config
 from hybridode.data.io import dataset, dataset_path, runs_dir, save_panel
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.setup.config import LearningConfig, read_learning_config
@@ -19,7 +21,7 @@ from hybridode.tuning.diagnostics import diagnose
 from hybridode.tuning.seeds import training_seed
 from hybridode.tuning.train import train
 
-from .conftest import write_network
+from .conftest import ABSORPTION_SBML, write_network
 
 
 @pytest.fixture
@@ -111,7 +113,55 @@ def test_evaluate_on_the_test_patients(run: Path) -> None:
     metrics = json.loads((run / "metrics.json").read_text())
     assert metrics["test"] == test
     assert {part: metrics[part] for part in ("train", "valid", "error_model", "gap")} == first
-    assert {"test_fits.png", "test_parity.png"} <= {path.name for path in run.iterdir()}
+    assert {"test_fits.png", "test_parity.png", "test_residuals.png", "report.md"} <= {
+        path.name for path in run.iterdir()
+    }
+
+
+def test_evaluation_report(run: Path) -> None:
+    """The evaluation measures every split in one format and writes a report with the definitions."""
+    test = evaluate(run)
+    metrics = json.loads((run / "metrics.json").read_text())
+    for part in ("train", "valid"):
+        assert metrics["evaluation"][part]["split"] == part
+    for split in (test, metrics["evaluation"]["train"], metrics["evaluation"]["valid"]):
+        for name in ("C", "E"):
+            values = split["observables"][name]
+            assert {
+                "mae_data",
+                "fold",
+                "coverage_1sd",
+                "auc_rel_error",
+                "cmax_rel_error",
+                "tmax_error",
+            } <= set(values)
+            assert {"negative_share", "nll", "rmse_data_oracle", "skill_data"} <= set(values)
+            # nothing beats the model which generated the data on the data, up to the noise of the sample
+            assert values["skill_data"] < 0.05
+    # the normalized error relates to the spread of the population, the same number in every part of the split
+    for name in ("C", "E"):
+        stds = {
+            split["observables"][name]["truth_std"]
+            for split in (test, *(metrics["evaluation"][p] for p in ("train", "valid")))
+        }
+        assert len(stds) == 1
+        values = metrics["valid"]["observables"][name]
+        assert values["nrmse_truth"] == pytest.approx(values["rmse_truth"] / stds.pop())
+    information = metrics["evaluation"]["information"]
+    assert information["n_subjects"] == 28 and information["k"] > 100
+    assert information["aic"] == pytest.approx(2 * information["k"] - 2 * information["log_likelihood"])
+    assert set(information["error_model"]) == {"C", "E"} and information["floors"]["C"] > 0
+    text = (run / "report.md").read_text()
+    for part in (
+        "## C",
+        "## E",
+        "## Information criteria",
+        "## Definitions",
+        "does not hold",
+        "| train | valid | test |",
+    ):
+        assert part in text
+    assert "optimistic" in text
 
 
 def test_training_does_not_touch_the_test_patients(
@@ -250,3 +300,18 @@ def test_weights_name_observables_of_the_data(
     training = replace(small_learning.training, weights={"nothing": 2.0})
     with pytest.raises(ConfigError, match="nothing"):
         train(small_config, replace(small_learning, training=training))
+
+
+def test_diagnosis_and_evaluation_do_not_need_the_model_file(
+    small_data: Path, small_learning: LearningConfig, tmp_path: Path
+) -> None:
+    """The copy of the data file in a run has a path to the model relative to another directory."""
+    directory = tmp_path / "configs" / "data"
+    directory.mkdir(parents=True)
+    relative = os.path.relpath(ABSORPTION_SBML, directory).replace("\\", "/")
+    text = re.sub(r"^path = .*$", f'path = "{relative}"', small_data.read_text(), flags=re.MULTILINE)
+    path = directory / "absorption.toml"
+    path.write_text(text)
+    run = train(read_data_config(path), small_learning)
+    assert diagnose(run)["valid"]["split"] == "valid"
+    assert evaluate(run)["split"] == "test"

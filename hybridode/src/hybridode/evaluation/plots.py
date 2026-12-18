@@ -113,3 +113,23 @@ def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) ->
         axis.set_ylabel("network", fontsize=8, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
     save_figure(figure, path)
+
+
+def plot_residuals(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
+    """The residuals `prediction - measurement` over the time, one panel per observable."""
+    n = len(panel.y_names)
+    figure = Figure(figsize=(3.4 * n + 0.4, 2.8), layout="constrained")
+    axes = figure.subplots(1, n, squeeze=False)[0]
+    for k, (axis, name) in enumerate(zip(axes, panel.y_names, strict=True)):
+        style_axis(axis)
+        mask = panel.mask[..., k]
+        time = np.broadcast_to(panel.times, mask.shape)[mask]
+        axis.axhline(0.0, color=MUTED, linewidth=1.0)
+        axis.scatter(
+            time, (prediction[..., k] - panel.y[..., k])[mask], s=4, color=NETWORK, alpha=0.5, linewidths=0
+        )
+        axis.set_title(name, fontsize=8, color=INK, loc="left")
+        axis.set_xlabel("time", fontsize=8, color=INK)
+    axes[0].set_ylabel("prediction - measurement", fontsize=8, color=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)

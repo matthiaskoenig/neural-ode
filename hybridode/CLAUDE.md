@@ -18,7 +18,7 @@ Python >= 3.11 (3.11 for Colab; `.python-version` is 3.13, CI tests 3.13 and 3.1
 with hatchling (version in `src/hybridode/__init__.py`), environment pinned by
 `uv.lock`. Runtime dependencies: `sbml2jax`, `jax`, `numpy`, `equinox` (networks
 and models as one pytree), `optax` (optimizers), `diffrax` (ODEs with a network
-as the right-hand side).
+as the right-hand side), `scipy` (the Sobol sampler of the search space of a study).
 
 ## Repository
 
@@ -102,18 +102,43 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     setting is chosen on the validation patients: `objective.py` (`gaussian_nll`,
     `mean_squared_error`, `objective`), `fit.py` (`FitSettings`, `fit`, `is_trainable`),
     `seeds.py`, `train.py` (a run, which ends with `diagnose`), `diagnostics.py` (`diagnose`:
-    `metrics.json` with the errors on the training and validation patients and the trained
-    error model, and `learning.png`; the numbers are optimistic, because the model is chosen
-    on them). A run never uses the test patients: the training and the choice of the
-    checkpoint see the `train` and `valid` parts, and `run.json` records the number of
-    patients of each part and the step of the chosen checkpoint. Its tests are
+    `metrics.json` with the errors on the training and validation patients, the gap between
+    them and the trained error model, and `learning.png`; the numbers are optimistic, because
+    the model is chosen on them). A run never uses the test patients: the training and the
+    choice of the checkpoint see the `train` and `valid` parts, and `run.json` records the
+    number of patients of each part and the step of the chosen checkpoint. Its tests are
     `tests/test_tuning_fit.py` and `tests/test_diagnostics.py`.
+    On top of a run is the study, the unit of the tuning protocol (`configs/tuning/`, one file
+    per study; `configs/studies/` is the clinical studies of `data/`): `space.py`
+    (`TuningConfig`, `read_tuning_config`: goal, budget, the sampled quantities with their role
+    and the fixed ones, named like the keys of a network file; `sample`: a scrambled Sobol
+    sequence, the same trials for the same seed and a budget which only extends them),
+    `study.py` (`run_study`: one run per trial in `<runs>/<data>/<network>/studies/<variant>/<study>-<time>/trial-NNN`
+    with `study.json`; a trial which fails is classified, `nan`, `step_limit` or `timeout`, and
+    counted, any other error is raised; the time limit is checked at the evaluations of the
+    training, a step is never interrupted; a trial starts from the text of the network file, which
+    `setup.config.override_learning_config` changes), `numerics.py` (solver steps and the
+    self-consistency at a tenth of the tolerances of a trained B1 or B2, recorded in every
+    trial), `repeat.py` (the best trial over seeds, `repeat-NNN.json`), `study_plots.py` (one
+    figure per sampled quantity and the learning curve of every trial) and `record.py` (the
+    launch record `record.md`, of which only the verdict is given by the user). The templates
+    of the rounds of the protocol are the files of `configs/tuning/`. Its tests are
+    `tests/test_tuning_study.py`.
   - `src/hybridode/evaluation/`: `evaluate.py` (`evaluate`, the only place which predicts the
-    test patients: adds `test` to `metrics.json` and writes `test_fits.png` and
-    `test_parity.png`) and `plots.py`. Its tests are `tests/test_metrics.py` and
-    `tests/test_evaluation.py`.
+    test patients: adds `test` and `evaluation` to `metrics.json`, writes `report.md`,
+    `test_fits.png`, `test_parity.png` and `test_residuals.png`; `split_metrics` is the one set of
+    measures for every part of the split: RMSE, MAE, fold errors, coverage, AUC, Cmax, tmax, the
+    noise floor of the generating model with the skill against it), `pkpd_metrics.py` (AUC,
+    Cmax, tmax, share of negative predictions: the measures of the curve which PK and PD read),
+    `information.py` (the error model fitted afterwards to the training residuals, the same kind
+    of likelihood for every model; AIC and BIC, reported and never used to choose), `report.py`
+    (the markdown report, with the definitions beside the numbers and what it does not hold),
+    `summary.py` (`summarize`: mean and spread over the runs of fresh seeds, which the walk-through
+    trains, because `evaluation/` does not import `tuning/`) and `plots.py`. The general formulas
+    (`mae`, `fold_errors`, `coverage`, `skill_score`) are in `shared/metrics.py`. Its tests are
+    `tests/test_metrics.py` and `tests/test_evaluation.py`.
 - `src/hybridode/data/`: `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
-  noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`;
+  noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`; `reference_scale`: the spread of the population per observable from a reference sample of 5000 simulated patients, kept next to the dataset, the denominator of the normalized error and R2 in `diagnose` and `evaluate`;
   `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
   studies with the conditions of their treatment groups, from a local copy of the
   model repository which `HYBRIDODE_STUDIES` points at; never in this repository).

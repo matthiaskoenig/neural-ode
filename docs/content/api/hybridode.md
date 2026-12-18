@@ -68,11 +68,33 @@ What the training minimizes and how it runs, with the diagnosis of a run on the 
 
 ::: hybridode.tuning.train
 
+The studies of the tuning, on top of the runs.
+
+::: hybridode.tuning.space
+
+::: hybridode.tuning.study
+
+::: hybridode.tuning.numerics
+
+::: hybridode.tuning.repeat
+
+::: hybridode.tuning.study_plots
+
+::: hybridode.tuning.record
+
 ## hybridode.evaluation
 
 The final assessment on the test patients.
 
 ::: hybridode.evaluation.evaluate
+
+::: hybridode.evaluation.pkpd_metrics
+
+::: hybridode.evaluation.information
+
+::: hybridode.evaluation.report
+
+::: hybridode.evaluation.summary
 
 ::: hybridode.evaluation.plots
 

@@ -9,6 +9,9 @@ import numpy as np
 
 from hybridode.data.dataset import Panel
 
+#: shares of predictions within these factors of the measurement are reported
+FACTORS = (1.25, 1.5, 2.0)
+
 
 def rmse(prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray | None = None) -> float:
     """Root mean square error, over the values where `mask` is true if there is one."""
@@ -18,33 +21,124 @@ def rmse(prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray | None 
     return float(np.sqrt(np.mean(error**2)))
 
 
-def nrmse(prediction: np.ndarray, reference: np.ndarray) -> float:
-    """Root mean square error relative to the standard deviation of the reference."""
-    variance = float(np.var(reference))
-    return rmse(prediction, reference) / np.sqrt(variance) if variance > 0 else float("nan")
+def nrmse(prediction: np.ndarray, reference: np.ndarray, scale: float | None = None) -> float:
+    """Root mean square error relative to a standard deviation.
+
+    Args:
+        prediction: Predicted values.
+        reference: The values to compare with.
+        scale: The standard deviation to divide by, e.g. that of the population; by default the
+            standard deviation of `reference`, which depends on which patients it holds.
+    """
+    scale = float(np.std(reference)) if scale is None else float(scale)
+    return rmse(prediction, reference) / scale if scale > 0 else float("nan")
 
 
-def r2(prediction: np.ndarray, reference: np.ndarray) -> float:
-    """Coefficient of determination against the reference."""
-    variance = float(np.var(reference))
-    if variance <= 0:
+def r2(prediction: np.ndarray, reference: np.ndarray, scale: float | None = None) -> float:
+    """Coefficient of determination against the reference, with the variance `scale ** 2`.
+
+    By default the variance of `reference`; with the standard deviation of the population as `scale`
+    it is one minus the squared normalized error, comparable between parts of the split.
+    """
+    scale = float(np.std(reference)) if scale is None else float(scale)
+    if scale <= 0:
         return float("nan")
-    return 1.0 - float(np.mean((prediction - reference) ** 2)) / variance
+    return 1.0 - float(np.mean((prediction - reference) ** 2)) / scale**2
 
 
-def panel_metrics(prediction: np.ndarray, panel: Panel) -> dict:
+def mae(prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray | None = None) -> float:
+    """Mean absolute error, over the values where `mask` is true if there is one."""
+    error = prediction - reference
+    if mask is not None:
+        error = error[mask]
+    return float(np.mean(np.abs(error)))
+
+
+def skill_score(error: float, error_base: float) -> float:
+    """The gain over the model to beat, `1 - error / error_base`: positive if closer than the baseline.
+
+    `nan` where the error of the baseline is zero, which it is against the truth for the model
+    which generated the data; then the errors against the data are compared.
+    """
+    return 1.0 - error / error_base if error_base > 0 else float("nan")
+
+
+def fold_errors(
+    prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray, floor: float
+) -> dict[str, float]:
+    """The multiplicative error of the predictions against the measurements of one observable.
+
+    The fold error of a point is `prediction / reference`. Only measurements of at least `floor`
+    count, because ratios explode near zero, and a prediction below `floor` is raised to it so that a
+    zero or negative prediction is a large but finite error.
+
+    Returns:
+        `n` points; `gmfe`, the geometric mean fold error (below 1 the model underpredicts on
+        the whole); `afe`, the average absolute fold error (1 is perfect, 2 means a factor of two on
+        average); `log_rmse`, the root mean square error of the logarithms; `nae`, the normalized
+        absolute error, the mean of `|prediction - reference| / reference` (a mean, not a sum); and
+        `within_1.25`, `within_1.5` and `within_2`, the shares of points within that factor in either
+        direction. All are `nan` where no measurement reaches the floor.
+    """
+    keep = mask & (reference >= floor) & (reference > 0)
+    if not keep.any():
+        return {
+            key: float("nan")
+            for key in ("gmfe", "afe", "log_rmse", "nae", *(f"within_{f:g}" for f in FACTORS))
+        } | {"n": 0}
+    reference, prediction = reference[keep], np.maximum(prediction[keep], max(floor, np.finfo(float).tiny))
+    log_fold = np.log(prediction / reference)
+    return {
+        "n": int(keep.sum()),
+        "gmfe": float(np.exp(log_fold.mean())),
+        "afe": float(np.exp(np.abs(log_fold).mean())),
+        "log_rmse": float(np.sqrt(np.mean(log_fold**2))),
+        "nae": float(np.mean(np.abs(prediction - reference) / reference)),
+        **{f"within_{f:g}": float(np.mean(np.abs(log_fold) <= np.log(f))) for f in FACTORS},
+    }
+
+
+def coverage(
+    prediction: np.ndarray, reference: np.ndarray, sigma: np.ndarray, mask: np.ndarray
+) -> dict[str, float]:
+    """The shares of the measurements within one and within two standard deviations of the prediction.
+
+    Under the error model which produced the data they are 0.68 and 0.95. Shares far from these say
+    that the error model is too narrow or too wide; they say nothing about the shape of a profile,
+    because the points of one patient are not independent.
+    """
+    z = np.abs(reference - prediction)[mask] / sigma[mask]
+    return {"coverage_1sd": float(np.mean(z <= 1.0)), "coverage_2sd": float(np.mean(z <= 2.0))}
+
+
+def panel_metrics(
+    prediction: np.ndarray,
+    panel: Panel,
+    floors: np.ndarray | None = None,
+    sigma: np.ndarray | None = None,
+    scale: np.ndarray | None = None,
+) -> dict:
     """Errors of the predictions of the patients of one part of the split, per observable.
 
     Args:
         prediction: Predictions of the shape of `panel.y`.
         panel: The patients which were predicted, all of one part of the split
             (`Panel.subset`), so that the result says on which part it was computed.
+        floors: Smallest measurement of every observable `(n_observables,)` which enters the fold
+            errors; without it they are not computed.
+        sigma: Standard deviation of every measurement under an error model, of the shape of
+            `prediction`; without it the coverage is not computed.
+        scale: Standard deviation of every observable `(n_observables,)` which `nrmse_truth` and
+            `r2_truth` relate to, normally that of the population (`data.dataset.population_scale`), so that
+            the numbers of different parts of the split are comparable; by default the standard
+            deviation of the simulated values of the patients of `panel`.
 
     Returns:
         `split` and `n_subjects` of the patients, and for every observable in `observables`:
-        `rmse_data` against the measurements which exist, `rmse_truth` against the simulated
-        values without noise, `nrmse_truth` (`rmse_truth` relative to the standard deviation of the
-        simulated values) and `r2_truth`.
+        `rmse_data` and `mae_data` against the measurements which exist, `rmse_truth`, `mae_truth`,
+        `truth_std` (the standard deviation which is divided by), `nrmse_truth` (`rmse_truth` relative to
+        it) and `r2_truth` against the simulated values without noise; with `floors` also
+        `fold` (see `fold_errors`), with `sigma` also the shares within one and two standard deviations.
 
     Raises:
         ValueError: The panel holds patients of more than one part of the split.
@@ -54,11 +148,20 @@ def panel_metrics(prediction: np.ndarray, panel: Panel) -> dict:
         raise ValueError(f"the patients of one part of the split are needed, not {parts.tolist()}")
     observables = {}
     for k, name in enumerate(panel.y_names):
-        truth = panel.y_clean[..., k]
+        truth, mask = panel.y_clean[..., k], panel.mask[..., k]
         observables[name] = {
-            "rmse_data": rmse(prediction[..., k], panel.y[..., k], panel.mask[..., k]),
+            "rmse_data": rmse(prediction[..., k], panel.y[..., k], mask),
+            "mae_data": mae(prediction[..., k], panel.y[..., k], mask),
             "rmse_truth": rmse(prediction[..., k], truth),
-            "nrmse_truth": nrmse(prediction[..., k], truth),
-            "r2_truth": r2(prediction[..., k], truth),
+            "mae_truth": mae(prediction[..., k], truth),
+            "truth_std": float(np.std(truth)) if scale is None else float(scale[k]),
+            "nrmse_truth": nrmse(prediction[..., k], truth, None if scale is None else scale[k]),
+            "r2_truth": r2(prediction[..., k], truth, None if scale is None else scale[k]),
         }
+        if floors is not None:
+            observables[name]["fold"] = fold_errors(
+                prediction[..., k], panel.y[..., k], mask, float(floors[k])
+            )
+        if sigma is not None:
+            observables[name] |= coverage(prediction[..., k], panel.y[..., k], sigma[..., k], mask)
     return {"split": str(parts[0]), "n_subjects": len(panel.x), "observables": observables}
