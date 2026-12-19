@@ -151,6 +151,10 @@ def test_summary_over_seeds(small_config: DataConfig, small_learning: LearningCo
         [np.mean(values), np.std(values, ddof=1), min(values), max(values)],
     )
     assert rmse["std"] > 0 and "fold.gmfe" in result["observables"]["E"]
+    # the numbers which `evaluate` added next to the test measures, by their path
+    for path in ("train.observables.C.rmse_data", "valid.observables.E.nrmse_truth", "information.aic"):
+        assert result["evaluation"][path]["std"] > 0, path
+    assert "runtime.gradient_seconds_per_batch" in result["evaluation"]
     with pytest.raises(ValueError, match="at least two"):
         summarize(runs[:1])
     with pytest.raises(ValueError, match="twice"):

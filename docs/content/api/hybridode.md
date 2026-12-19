@@ -102,6 +102,14 @@ The final assessment on the test patients.
 
 ::: hybridode.evaluation.plots
 
+## hybridode.reporting
+
+The report of a variant, written once the setting is chosen: the study and the final runs in one folder.
+
+::: hybridode.reporting.summary_report
+
+::: hybridode.reporting.summary_plots
+
 ## Shared by the tuning and the evaluation
 
 ::: hybridode.shared.metrics

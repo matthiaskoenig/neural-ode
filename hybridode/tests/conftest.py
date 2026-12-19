@@ -8,6 +8,7 @@ import pytest
 from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.dataset import Panel, generate_panel
 from hybridode.data.io import RUNS_ENV
+from hybridode.reporting.summary_report import REPORTS_ENV
 from hybridode.setup.config import LearningConfig, read_learning_config
 
 CONFIGS = Path(__file__).parents[1] / "configs"
@@ -60,6 +61,7 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """
     directory = tmp_path / "runs"
     monkeypatch.setenv(RUNS_ENV, str(directory))
+    monkeypatch.setenv(REPORTS_ENV, str(tmp_path / "reports"))
     monkeypatch.setattr("hybridode.data.dataset.N_REFERENCE", 100)
     monkeypatch.setattr("hybridode.data.io.N_REFERENCE", 100)
     return directory

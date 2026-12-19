@@ -84,7 +84,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   describes a dataset of clinical studies in a local copy of a model repository.
 - The source is the data and the three parts of a model, and the parts import in one
   direction only: `data/` knows nothing of the rest, `setup/` imports `data/`, and
-  `tuning/` and `evaluation/` import `setup/` and `data/` but not each other. What both
+  `tuning/` and `evaluation/` import `setup/` and `data/` but not each other, and `reporting/` imports all
+  of them and is imported by none. What both
   need lives in `src/hybridode/shared/`, which imports at most `data/`: `metrics.py` (`rmse`,
   `nrmse`, `r2` and `panel_metrics`, which names the part of the split it was computed on)
   and `plotting.py` (colors, style, saving). Only what both parts use goes there.
@@ -148,6 +149,17 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     trains, because `evaluation/` does not import `tuning/`) and `plots.py`. The general formulas
     (`mae`, `fold_errors`, `coverage`, `skill_score`) are in `shared/metrics.py`. Its tests are
     `tests/test_metrics.py`, `tests/test_evaluation.py` and `tests/test_solver_checks.py`.
+  - `src/hybridode/reporting/`: what is written down once the setting is chosen, `summary_report.py`
+    (`write_report`: a `.md` and a `.json` file of a variant from the study which chose the
+    setting and the final runs with fresh seeds: record, trials, the best trial over seeds, the
+    learning curve, and the measures on the test patients and, marked optimistic, on the training
+    and validation patients, the information criteria, solver and cost, as mean and spread over the
+    seeds; the figures of the study and of the first final run are copied next to it and linked, and the error on the parts of the split and the learning curve over the data are drawn; `combine_reports` puts the reports of several forms into one with a table on top). The reports are files `hybridode/.reports/<data>--<network>--<variant>--<time>.md` (and `.json`, and its figures as
+    `...--<figure>.png`), in a folder which git
+    ignores (`.gitignore`; `reports_dir`: `HYBRIDODE_REPORTS` overrides it, which the tests use; an
+    installed package writes below `HYBRIDODE_RUNS`),
+    and a report is never overwritten. `summarize` in `evaluation/` gives the numbers; the report
+    of a single run stays `report.md` of `evaluation/`. Its tests are `tests/test_reporting.py`.
 - `src/hybridode/data/`: `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`; `reference_scale`: the spread of the population per observable from a reference sample of 5000 simulated patients, kept next to the dataset, the denominator of the normalized error and R2 in `diagnose` and `evaluate`;
   `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
@@ -205,7 +217,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `STEPS` in the cell tagged `parameters` set the budget of the tuning (the defaults are a quick
   demonstration, `STEPS = None` trains as long as the network file says). The tuning part ends with
   the learning curve over the share of training patients, the evaluation part with the structure
-  checks and the solver and cost of the chosen setting; the numbers on the training and validation
+  checks and the solver and cost of the chosen setting, and a last section `## Report` writes the
+  summary report of the variant; the numbers on the training and validation
   patients are marked optimistic everywhere, because the setting is chosen on them. A new variant brings its
   walk-through in this layout.
 - `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and

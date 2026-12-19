@@ -36,6 +36,18 @@ def _spread(values: np.ndarray) -> dict[str, float]:
     }
 
 
+def _spread_by_path(items: list[dict]) -> dict[str, dict[str, float]]:
+    """The spread over the runs of every number in nested dicts, by its path; `nan` where a run has none."""
+    flat = []
+    for item in items:
+        numbers: dict[str, float] = {}
+        _flatten("", item, numbers)
+        flat.append(numbers)
+    return {
+        path: _spread(np.array([numbers.get(path, float("nan")) for numbers in flat])) for path in flat[0]
+    }
+
+
 def summarize(directories: list[Path]) -> dict:
     """The measures on the test patients of several runs as mean and spread over their seeds.
 
@@ -43,8 +55,11 @@ def summarize(directories: list[Path]) -> dict:
         directories: Runs of one configuration which `evaluate` has evaluated, one per seed.
 
     Returns:
-        `seeds`, `runs`, `n_subjects` of the test patients, and `observables`: for every observable and
-        every measure the `mean`, `std` (of the sample), `min` and `max` over the runs.
+        `seeds`, `runs`, `n_subjects` of the test patients, `observables`: for every observable and
+        every measure the `mean`, `std` (of the sample), `min` and `max` over the runs, and `evaluation`:
+        the same for every number which `evaluate` added next to them (the measures on the training and
+        validation patients, the information criteria, the solver and the cost), by its path such as
+        `train.observables.C.rmse_data` or `runtime.gradient_seconds_per_batch`.
 
     Raises:
         ValueError: Fewer than two runs, runs which differ in data, network or variant, a seed which
@@ -59,17 +74,19 @@ def summarize(directories: list[Path]) -> dict:
     seeds = [record["training_seed"] for record in records]
     if len(set(seeds)) != len(seeds):
         raise ValueError(f"a seed occurs twice: {seeds}")
-    metrics = []
+    metrics, evaluations = [], []
     for directory in directories:
         record = json.loads((directory / "metrics.json").read_text())
         if TEST not in record:
             raise ValueError(f"{directory.name} has not been evaluated on the test patients")
         metrics.append(record[TEST])
+        evaluations.append(record.get("evaluation", {}))
     result: dict = {
         "seeds": seeds,
         "runs": len(directories),
         "n_subjects": metrics[0]["n_subjects"],
         "observables": {},
+        "evaluation": _spread_by_path(evaluations),
     }
     for name in metrics[0]["observables"]:
         flat = []

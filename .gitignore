@@ -29,3 +29,6 @@ docs/content/models/walkthrough-lotka-volterra_files/
 # (local/thesis-docs/), local copies of model repositories (local/models/) and
 # local helpers such as serving the documentation (local/tools/)
 /local/
+
+# generated reports of the summary of a variant (hybridode.reporting)
+/hybridode/.reports/
