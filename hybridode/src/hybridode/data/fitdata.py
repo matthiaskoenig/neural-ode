@@ -142,6 +142,19 @@ class FitData:
             published=self.published[keep],
         )
 
+    def of_observables(self, *names: str) -> "FitData":
+        """The same data with only the points of these observables, e.g. those of one stage of a fit."""
+        keep = np.isin(self.point_observable, [self.observables.index(name) for name in names])
+        return replace(
+            self,
+            curve=self.curve[keep],
+            time=self.time[keep],
+            value=self.value[keep],
+            sd=self.sd[keep],
+            truth=self.truth[keep],
+            published=self.published[keep],
+        )
+
     def kind_points(self, *kinds: str) -> np.ndarray:
         """Mask of the points of curves of these kinds."""
         wanted = [self.kinds.index(kind) for kind in kinds if kind in self.kinds]

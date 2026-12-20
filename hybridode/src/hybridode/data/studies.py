@@ -62,6 +62,8 @@ class StudiesConfig:
         metadata: Further columns which are kept as they are.
         units: Unit of the model for the ids whose unit in the simulation files differs.
         groups: Group of a series where its name does not tell: study, then series.
+        stratify_by: Columns whose values are the conditions of a study, by which the split of the studies
+            into three parts is stratified (`data.study_split`); none is a random split by study.
     """
 
     name: str
@@ -72,6 +74,7 @@ class StudiesConfig:
     metadata: tuple[str, ...]
     units: dict[str, str]
     groups: dict[str, dict[str, str]]
+    stratify_by: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -198,6 +201,7 @@ def read_studies_config(path: Path) -> StudiesConfig:
         metadata=metadata,
         units=dict(raw.get("units", {})),
         groups={study: dict(series) for study, series in raw.get("groups", {}).items()},
+        stratify_by=tuple(raw.get("split", {}).get("stratify_by", ())),
     )
 
 

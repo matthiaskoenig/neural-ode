@@ -18,6 +18,8 @@ from typing import Any
 from sbml2jax.pinned import PinnedModel, fetch
 
 DISTRIBUTIONS = ("uniform", "loguniform", "choice")
+#: the strategies of the fit of the mechanistic model: the stages one after the other, or all at once
+FIT_STRATEGIES = ("sequential", "global")
 
 
 class ConfigError(ValueError):
@@ -108,11 +110,15 @@ class Observable:
     `cumulative` says that the observable is an amount which only accumulates, such as an excreted
     amount, so it never decreases over time. Only the check of the structure of a prediction reads it,
     which is why it is not part of the hash of the dataset.
+
+    `fit` names the stage of a sequential fit of the mechanistic model whose data hold this observable
+    (`PK` or `PD`, the name of a stage in `[fit.parameters]`); the data do not depend on it either.
     """
 
     proportional: float
     additive: float
     cumulative: bool = False
+    fit: str = ""
 
 
 @dataclass(frozen=True)
@@ -174,6 +180,8 @@ class DataConfig:
         missing_fraction: Fraction of the measurements dropped at random.
         text: The text of the file, copied into every run.
         fit_parameters: The inputs of the model which a fit of the model to these data adjusts, by id.
+        fit_strategy: `[fit] strategy`: `sequential` (default) fits the stages of the published fit one after
+            the other, `global` fits all parameters to all curves at once and ignores `stage`.
     """
 
     name: str
@@ -195,6 +203,7 @@ class DataConfig:
     text: str
     numerics: Numerics = field(default_factory=Numerics)
     fit_parameters: dict[str, FitParameter] = field(default_factory=dict)
+    fit_strategy: str = "sequential"
 
     @property
     def subject_inputs(self) -> tuple[str, ...]:
@@ -216,9 +225,10 @@ class DataConfig:
         raw = tomllib.loads(self.text)
         keys = ("seed", "model", "simulation", "dose", "covariates", "observables", "population", "split")
         content = {key: raw.get(key) for key in keys}
-        # the check of the structure of a prediction reads `cumulative`; the data do not depend on it
+        # the check of the structure of a prediction reads `cumulative` and the fit of the mechanistic model
+        # reads `fit`; the data do not depend on either
         content["observables"] = {
-            name: {key: value for key, value in table.items() if key != "cumulative"}
+            name: {key: value for key, value in table.items() if key not in ("cumulative", "fit")}
             for name, table in (raw.get("observables") or {}).items()
         }
         content = json.dumps(content, sort_keys=True)
@@ -344,6 +354,7 @@ def parse_data_config(text: str, directory: Path, source: str = "data.toml") -> 
                 proportional=float(table["proportional"]),
                 additive=float(table["additive"]),
                 cumulative=bool(table.get("cumulative", False)),
+                fit=str(table.get("fit", "")),
             )
             for name, table in raw["observables"].items()
         }
@@ -381,9 +392,12 @@ def parse_data_config(text: str, directory: Path, source: str = "data.toml") -> 
             text=text,
             numerics=numerics,
             fit_parameters=_fit_parameters(raw.get("fit", {}).get("parameters", {})),
+            fit_strategy=str(raw.get("fit", {}).get("strategy", "sequential")),
         )
     except KeyError as error:
         raise ConfigError(f"{source}: missing {error}") from error
+    if config.fit_strategy not in FIT_STRATEGIES:
+        raise ConfigError(f"[fit] strategy must be one of {FIT_STRATEGIES}, not {config.fit_strategy!r}")
     if config.n_subjects < 3 or config.simulation_batch_size < 1:
         raise ConfigError("[population] n_subjects must be at least 3 and [simulation] batch_size at least 1")
     if config.validation_fraction + config.test_fraction >= 1:

@@ -172,6 +172,19 @@ def test_profile_rises_on_both_sides_of_an_identified_parameter(objective, fitte
     assert verdict["ci_lower"] < best[1] < verdict["ci_upper"]
 
 
+def test_the_profile_of_the_only_parameter_of_a_stage_is_its_cost_curve(setup) -> None:
+    """A stage with one parameter has nothing to adjust at a fixed value: the profile is the cost itself."""
+    data, model, settings, config = setup
+    single = Objective(model, data, settings, {"Vplasma": config.fit_parameters["Vplasma"]})
+    best = np.asarray([single.current()[0]])
+    prof = profile(single, best, index=0, n_points=4)
+    assert prof.name == "Vplasma" and len(prof.values) >= 3 and np.all(np.diff(prof.values) > 0)
+    for value, cost in zip(prof.values, prof.costs, strict=True):
+        np.testing.assert_allclose(cost, float(single.cost(single.to_u(np.asarray([value])))), rtol=1e-9)
+    # the cost is smallest at the value of the data
+    assert prof.optimum[1] <= float(np.min(prof.costs)) + 1e-9
+
+
 def test_classification_of_profiles_by_hand() -> None:
     level = threshold()
     assert level == pytest.approx(1.92, abs=0.01)

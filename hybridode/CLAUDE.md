@@ -246,9 +246,21 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `stages_of_studies`: the fits of the published model, `PK` then `PD`, from `stage` of `[fit.parameters.<id>]`;
   `reproduction`: our simulation against the prediction the authors published; `read_published_fit`) and `plots.py` (traces,
   waterfall, profiles, cost bar, recovery). The fitted inputs are `[fit.parameters.<id>]` of the data file (`FitParameter`: bounds,
-  start, `log`, `stage`). Its tests are `tests/test_mechanistic.py` (absorption, a fit of three parameters) and
-  `tests/test_stages.py`.
-- `src/hybridode/data/`: `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
+  start, `log`, `stage`), `stages_of_panel` (the same stages for Simulated Data: an observable names its
+  stage in `fit` of `[observables.<id>]`) and `strategy.py` (`fit_stages`, `validate`, `choose`: model validation, see
+  below). `[fit] strategy` of the data file is `sequential` (default: the stages in order, as 0.7.0) or `global` (all
+  parameters against all curves, `stage` and `fit` ignored); it belongs to the definition of the fit and is not part
+  of the dataset hash. Its tests are `tests/test_mechanistic.py` (absorption, a fit of three parameters),
+  `tests/test_stages.py` and `tests/test_strategy.py`.
+- Model validation (`mechanistic/strategy.py`): the fitted model is simulated on the validation curves; the fit is
+  accepted if the weighted error there is at most `VALIDATION_RATIO` times that on the training curves, and of the
+  strategies which were fitted (`COMPARE_STRATEGIES`) the accepted one with the lowest validation error holds; the
+  decision is written to `validation.json`. The validation part never decides what the test part reports again.
+- `src/hybridode/data/`: `study_split.py` (`split_studies`: the study data into `train`, `valid` and `test` by
+  study, stratified by the rarest condition of a study, with the columns of `stratify_by` in `[split]` of the studies
+  file; `StudySplit.apply` sets the `kind` of the measurements and `counts` reports each part; not the split of
+  0.7.0, which stays in the `kind` column of the loader and is what the reproduction of the published fit uses; its tests are
+  `tests/test_study_split.py`), `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`; `reference_scale`: the spread of the population per observable from a reference sample of 5000 simulated patients, kept next to the dataset, the denominator of the normalized error and R2 in `diagnose` and `evaluate`;
   `dataset()` loads or generates it), `fitdata.py` (`FitData`: the data of a fit as points, curves, mappings and runs, with the role `kind` of a curve, from the
   panel with `from_panel` (truth known) or from the studies with `from_studies`; its tests are `tests/test_fitdata.py`),
@@ -343,12 +355,13 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   figures of 0.7.0 with the classical PK/PD measures (a figure per mapping in `curves/` of the stage folder, the
   page shows the count) and puts the prediction of the authors beside ours. Every figure of the setup covers
   all observables. `FIT_STARTS` and `FIT_ITERATIONS` are its budget, `SCAN_POINTS`, `SCAN_DOSE_FACTOR` and `PROFILE_POINTS` its
-  figures. Both sources run the same code; only the truth columns and the recovery exist for Simulated
+  figures, `VALIDATION_RATIO` and `COMPARE_STRATEGIES` its model validation, `STUDY_SPLIT` (`published` or
+  `by_study`) the division of Study Data and `OUT` the folder of the tables and figures (a temporary one if empty). Both sources run the same code; only the truth columns and the recovery exist for Simulated
   Data. Study Data needs the local copy of the measurements and a case with `[fit.parameters]`, so the
   test runs Simulated Data on absorption only, and the fit of the 24 parameters of apixaban is run by
-  the user. Fitting and evaluation run per stage: one stage with all parameters for Simulated Data,
-  `PK` and then `PD` for the studies as in the published fit, the second with the estimates of the
-  first.
+  the user. Fitting and evaluation run per stage as the strategy of the data file says: `PK` and then `PD`
+  (sequential, the second with the estimates of the first, for the studies as in the published fit and for
+  Simulated Data by the `fit` of each observable) or one stage with every parameter (global).
 - `notebooks/walkthrough_dataloading.ipynb`: step 3 of the process for Study Data, before any model
   is fitted: coverage per study and observable, the conditions of the treatment groups next to the
   ranges of the simulated panel, the time courses, data quality, the measurements against the

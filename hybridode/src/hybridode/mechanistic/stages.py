@@ -4,6 +4,9 @@ The published fit of the apixaban model adjusts its pharmacokinetic parameters t
 (`PK`) and then, with those fixed, its pharmacodynamic parameters to the effect data (`PD`). A stage is one
 such fit: the data of one fit of the studies and the parameters (`FitParameter.stage`) which it adjusts.
 The stages are fitted in order, and a later one simulates with the estimates of the earlier ones.
+
+That is the `sequential` strategy. The `global` strategy fits every parameter to every curve at once and
+ignores `stage`; which of the two holds is decided on the validation part (`mechanistic/strategy.py`).
 """
 
 import csv
@@ -13,7 +16,7 @@ from pathlib import Path
 import numpy as np
 from sbml2jax.model import JaxModel, SolverSettings
 
-from hybridode.data.config import FitParameter
+from hybridode.data.config import FIT_STRATEGIES, FitParameter
 from hybridode.data.fitdata import ALL, FitData, from_studies
 from hybridode.data.studies import StudyData
 from hybridode.mechanistic.predict import Predictor
@@ -43,29 +46,36 @@ def stages_of_studies(
     parameters: dict[str, FitParameter],
     states: tuple[str, ...] = (),
     name: str | None = None,
+    strategy: str = "sequential",
 ) -> tuple[list[Stage], list[str]]:
     """The stages of a fit to published studies.
 
-    Parameters without a `stage` are fitted together to all the measurements. Otherwise there is one stage
-    for each name in order of first appearance, with the measurements of the fit of that name; a stage
-    without a curve which enters the cost is left out.
+    With the `sequential` strategy, parameters without a `stage` are fitted together to all the
+    measurements. Otherwise there is one stage for each name in order of first appearance, with the
+    measurements of the fit of that name; a stage without a curve which enters the cost is left out. With
+    the `global` strategy there is one stage with every parameter and every measurement, whatever `stage`
+    says.
 
     Args:
         studies: The measurements and the conditions of the groups.
         parameters: The adjusted inputs of the model with their bounds and stages.
         states: Ids of the states of the model, which are set at the start (`from_studies`).
         name: Name of the data.
+        strategy: `sequential` or `global`.
 
     Returns:
         The stages which can be fitted, and the names of those left out for want of training curves.
 
     Raises:
-        ValueError: Some parameters have a stage and some have none.
+        ValueError: The strategy is unknown, or with `sequential` some parameters have a stage and some
+            have none.
     """
+    if strategy not in FIT_STRATEGIES:
+        raise ValueError(f"the strategy is one of {FIT_STRATEGIES}, not {strategy!r}")
     names = list(dict.fromkeys(p.stage for p in parameters.values()))
-    if len(names) > 1 and "" in names:
+    if strategy == "sequential" and len(names) > 1 and "" in names:
         raise ValueError("either every fitted parameter names its stage or none does")
-    if names == [""] or not names:
+    if strategy == "global" or names == [""] or not names:
         fits = {ALL_STAGE: (studies, parameters)}
     else:
         fits = {
@@ -82,6 +92,55 @@ def stages_of_studies(
             skipped.append(stage)
             continue
         stages.append(Stage(stage, data, chosen))
+    return stages, skipped
+
+
+def stages_of_panel(
+    data: FitData,
+    parameters: dict[str, FitParameter],
+    fits: dict[str, str],
+    strategy: str = "sequential",
+) -> tuple[list[Stage], list[str]]:
+    """The stages of a fit to the simulated patients of a panel.
+
+    The stages are those of `stage` in `parameters`, as for studies. A stage fits the curves of the
+    observables which name it in `fits` (`Observable.fit`): the effect to the second stage, the
+    concentration to the first, as the published fit does. If no observable names a fit, every stage
+    fits all curves. With the `global` strategy, or if no parameter names a stage, there is one stage
+    with every parameter and every curve.
+
+    Args:
+        data: The simulated measurements of the panel.
+        parameters: The adjusted inputs of the model with their bounds and stages.
+        fits: The fit which each observable belongs to, by observable id; an empty text is none.
+        strategy: `sequential` or `global`.
+
+    Returns:
+        The stages which can be fitted, and the names of those left out for want of training curves.
+
+    Raises:
+        ValueError: The strategy is unknown, some parameters have a stage and some have none, or an
+            observable names a fit which no parameter names.
+    """
+    if strategy not in FIT_STRATEGIES:
+        raise ValueError(f"the strategy is one of {FIT_STRATEGIES}, not {strategy!r}")
+    names = list(dict.fromkeys(p.stage for p in parameters.values()))
+    if strategy == "sequential" and len(names) > 1 and "" in names:
+        raise ValueError("either every fitted parameter names its stage or none does")
+    if strategy == "global" or names == [""] or not names:
+        return [Stage(ALL_STAGE, data, parameters)], []
+    named = {fit for fit in fits.values() if fit}
+    if named - set(names):
+        unknown = sorted(named - set(names))
+        raise ValueError(f"the observables name the fits {unknown} which no parameter names")
+    stages, skipped = [], []
+    for stage in names:
+        chosen = [o for o in data.observables if fits.get(o) == stage] if named else list(data.observables)
+        selected = data.of_observables(*chosen) if chosen else None
+        if selected is None or not len(selected.of_kinds(*COST_KINDS, ALL)):
+            skipped.append(stage)
+            continue
+        stages.append(Stage(stage, selected, {k: p for k, p in parameters.items() if p.stage == stage}))
     return stages, skipped
 
 

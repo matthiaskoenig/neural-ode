@@ -78,7 +78,8 @@ def test_mechanistic_walkthrough_runs() -> None:
     _run(
         MECHANISTIC,
         "DATA = 'absorption'\nSOURCE = 'simulated'\nSCAN_POINTS = 5\nSCAN_DOSE_FACTOR = 2.5\nPATIENTS = 8\n"
-        "FIT_STARTS = 2\nFIT_ITERATIONS = 30\nPROFILE_POINTS = 5\nN_PATIENTS = 2",
+        "FIT_STARTS = 2\nFIT_ITERATIONS = 30\nPROFILE_POINTS = 5\nN_PATIENTS = 2\n"
+        "VALIDATION_RATIO = 2.0\nCOMPARE_STRATEGIES = True\nSTUDY_SPLIT = 'published'\nOUT = ''",
     )
 
 

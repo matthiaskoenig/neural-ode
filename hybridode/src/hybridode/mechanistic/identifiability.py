@@ -88,6 +88,12 @@ def profile(
     def reoptimize(u0: np.ndarray, fixed: float) -> tuple[float, np.ndarray]:
         nonlocal converged
 
+        if not other.any():
+            # the only parameter is fixed: nothing is left to adjust, the cost is that of the point
+            u = u0.copy()
+            u[index] = fixed
+            return float(objective.cost(u)), u
+
         def fun(v: np.ndarray) -> tuple[float, np.ndarray]:
             u = u0.copy()
             u[other] = v
