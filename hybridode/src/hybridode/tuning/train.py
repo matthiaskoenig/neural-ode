@@ -126,7 +126,7 @@ def train_run(
             *((part.x, part.y[:, :n_times], part.mask[:, :n_times]) for part in parts),
             settings,
             rng,
-            select=_loss_on(times, "mse") if learning.training.select == "mse" else None,
+            select=_loss_on(times, "mse", start=False) if learning.training.select == "mse" else None,
             watch=watch,
         )
         log += [{**entry, "step": int(entry["step"]) + offset} for entry in stage_log]
@@ -154,9 +154,11 @@ def train_run(
     return directory
 
 
-def _loss_on(times: jax.Array, kind: str, weights: jax.Array | None = None) -> Callable[..., jax.Array]:
+def _loss_on(
+    times: jax.Array, kind: str, weights: jax.Array | None = None, start: bool = True
+) -> Callable[..., jax.Array]:
     """The loss of the measurements at the first `times` of the patients."""
-    return lambda model, x, y, mask: objective(model, times, x, y, mask, kind, weights)
+    return lambda model, x, y, mask: objective(model, times, x, y, mask, kind, weights, start)
 
 
 def _weights(data: DataConfig, learning: LearningConfig) -> jax.Array | None:

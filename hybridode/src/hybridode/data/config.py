@@ -136,6 +136,16 @@ class FitParameter:
     stage: str = ""
 
 
+def initial_columns(input_names: tuple[str, ...], observable_names: tuple[str, ...]) -> tuple[int, ...]:
+    """The column of the input vector which is the initial value of each observable, `-1` where there is none.
+
+    The inputs and the observables are ids of the same model, so an observable is part of the input vector
+    where the id of the dose target or of a covariate is its id: the case sets the initial value of that
+    quantity itself (the two populations of the Lotka-Volterra model). Nothing else is read from the name.
+    """
+    return tuple(input_names.index(name) if name in input_names else -1 for name in observable_names)
+
+
 @dataclass(frozen=True)
 class DataConfig:
     """The data of a run, read from a file of `configs/data/` with `read_data_config`.
@@ -190,6 +200,11 @@ class DataConfig:
     def subject_inputs(self) -> tuple[str, ...]:
         """Names of the quantities which differ between the patients: the dose target, then the covariates."""
         return (self.dose_target, *self.covariates)
+
+    @property
+    def initial_columns(self) -> tuple[int, ...]:
+        """For each observable the column of `subject_inputs` which is its initial value, `-1` where none."""
+        return initial_columns(self.subject_inputs, tuple(self.observables))
 
     @property
     def subject_distributions(self) -> tuple[Distribution, ...]:

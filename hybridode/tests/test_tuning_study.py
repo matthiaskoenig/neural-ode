@@ -258,7 +258,7 @@ def test_study_of_a_variant_with_a_solver(
         assert trial["self_consistency"] >= 0
     numerics = check_numerics(directory / "trial-000")
     assert numerics["strict_steps"]["mean"] >= numerics["steps"]["mean"]
-    assert set(numerics["difference"]) == {"C", "E"} and numerics["max_difference"] >= max(
+    assert set(numerics["difference"]) == {"C", "E", "Aelim"} and numerics["max_difference"] >= max(
         numerics["difference"].values()
     )
     assert "- Solver: up to" in write_record(directory).read_text()

@@ -26,9 +26,9 @@ Three decisions are in that formula.
 
 **The ODE runs on standardized observables**, one mean and standard deviation per observable, so a concentration in mmol/l and a clotting time in seconds are the same size to the network.
 
-## The time as an input
+## The time is not an input
 
-Strictly a neural ODE does not need the time: the state should determine the derivative. In practice it often does not, and the small absorption model shows why. Its plasma concentration rises and then falls, so the same concentration occurs twice with opposite derivatives; what tells them apart is the amount still in the gut, which is not observed. The time stands in for it.
+A neural ODE does not need the time: the state determines the derivative, so the field is autonomous and the time is never an input of the network. That is a condition on the data. A single output which rises and falls, as the plasma concentration of the absorption model, occurs twice with opposite derivatives, and what tells them apart is the amount still in the gut, which is not observed. The dataset therefore needs a monotone or a second independent state in the output vector (the cumulative amounts of apixaban, the amount eliminated `Aelim` of the absorption example), and the clock is not added to repair a dataset which lacks one.
 
 This is the **structural assumption** of the variant, and the reason it may fail: the observables must be a sufficient state. For apixaban the amount in the intestine drives the absorption and is not observed. The cumulative amounts in urine and feces carry part of that information, and how far it carries is a question for the experiment, not for the plan. Variant [B2](latent-ode-surrogate.md) answers it differently, with a hidden state of its own. The coagulation markers are functions of the plasma concentration, so as states they are redundant.
 
@@ -47,11 +47,13 @@ cd hybridode
 uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant neural_ode
 ```
 
-`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Two keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input` in `[network]` and `horizons` in `[training]`. The tolerances of the solver and its step limit are the `[numerics]` of the data file, which the mechanistic model reads as well. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
+`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. One key of a network file is read only by the variants which solve an ODE and has a default, so a file written for variant A works unchanged: `horizons` in `[training]` (the former key `time_input` is an error). The tolerances of the solver and its step limit are the `[numerics]` of the data file, which the mechanistic model reads as well. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
 
 ## Result for the small model
 
-On `absorption` (128 patients, 241 sampling times, the plasma concentration and the effect), validation R² against the simulated values without noise:
+> These numbers were measured before the time input and, for B2, the encoder were removed (phase 3 of the model check). The small model had two observables then, and its parameter counts are those of the old build. They are measured again by the next run of each case.
+
+On `absorption` (128 patients, 241 sampling times; the numbers below are those of the old build with the plasma concentration and the effect only), validation R² against the simulated values without noise:
 
 | network | loss | R², concentration | R², effect |
 | --- | --- | --- | --- |
@@ -63,6 +65,8 @@ On `absorption` (128 patients, 241 sampling times, the plasma concentration and 
 More capacity helps, and on these data the mean squared error is the better loss.
 
 ## Result for apixaban
+
+> These numbers were measured before the time input and, for B2, the encoder were removed (phase 3 of the model check). The small model had two observables then, and its parameter counts are those of the old build. They are measured again by the next run of each case.
 
 On `apixaban` (256 patients, 1441 sampling times, 15 observables, 192 training and 64 validation patients) with `mlp_64x3_nll.toml` and `mlp_64x3_mse.toml`, validation R² against the simulated values without noise:
 

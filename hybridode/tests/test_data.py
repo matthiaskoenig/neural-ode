@@ -82,7 +82,7 @@ def test_dose_target_is_checked(tmp_path: Path) -> None:
 
 def test_noise(small_config: DataConfig) -> None:
     """Standard deviation of the noise is additive + proportional * value; values are dropped."""
-    clean = np.full((4000, 1, 2), 2.0)
+    clean = np.full((4000, 1, len(small_config.observables)), 2.0)
     y, mask = add_noise(clean, small_config, np.random.default_rng(0))
     sigma = [o.additive + o.proportional * 2.0 for o in small_config.observables.values()]
     np.testing.assert_allclose((y - clean).std(axis=(0, 1)), sigma, rtol=0.05)
@@ -118,8 +118,8 @@ def test_the_split_has_its_own_seed(tmp_path: Path) -> None:
 
 def test_panel(small_config: DataConfig, small_panel: Panel) -> None:
     n, n_times = small_config.n_subjects, len(small_config.times)
-    assert small_panel.y.shape == small_panel.y_clean.shape == small_panel.mask.shape == (n, n_times, 2)
-    assert small_panel.x_names == ("Agut", "ka", "CL") and small_panel.y_names == ("C", "E")
+    assert small_panel.y.shape == small_panel.y_clean.shape == small_panel.mask.shape == (n, n_times, 3)
+    assert small_panel.x_names == ("Agut", "ka", "CL") and small_panel.y_names == ("C", "E", "Aelim")
     parts = {part: small_panel.subset(part) for part in SPLITS}
     assert sum(len(panel.x) for panel in parts.values()) == n
     assert [len(parts[part].x) for part in SPLITS] == [28, 10, 10]
@@ -150,10 +150,10 @@ def test_save_and_load(tmp_path: Path, small_panel: Panel) -> None:
 def test_population_scale(small_config: DataConfig, small_panel: Panel, runs: Path) -> None:
     """The spread of the population comes from a reference sample, not from the patients of the panel."""
     scale = population_scale(small_config)
-    assert scale.shape == (2,) and np.all(scale > 0)
+    assert scale.shape == (3,) and np.all(scale > 0)
     np.testing.assert_array_equal(scale, population_scale(small_config))
     # the same population, so the same spread up to the sampling error of 48 patients
-    panel_std = np.array([small_panel.y_clean[..., k].std() for k in range(2)])
+    panel_std = np.array([small_panel.y_clean[..., k].std() for k in range(3)])
     np.testing.assert_allclose(scale, panel_std, rtol=0.35)
     # a reference sample is simulated once and kept next to the dataset
     assert not list(runs.glob("**/population_scale.json"))
@@ -162,6 +162,6 @@ def test_population_scale(small_config: DataConfig, small_panel: Panel, runs: Pa
     assert f'"n_reference": {io.N_REFERENCE}' in path.read_text()
     path.write_text(path.read_text().replace('"scale": [', '"scale": [100.0, '))
     # a stored value of the same size is used as it is
-    assert len(reference_scale(small_config)) == 3
+    assert len(reference_scale(small_config)) == 4
     path.write_text(path.read_text().replace(f'"n_reference": {io.N_REFERENCE}', '"n_reference": 7'))
     np.testing.assert_array_equal(reference_scale(small_config), scale)

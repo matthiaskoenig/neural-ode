@@ -34,7 +34,7 @@ def main(argv: list[str] | None = None) -> None:
         default="simple_nn",
         help="how the network is used: simple_nn predicts the curve;"
         " neural_ode is the right-hand side of an ODE on the observables;"
-        " latent_ode one on a latent state, with an encoder and a decoder",
+        " latent_ode one on a latent state, read out by a decoder",
     )
     train_parser.add_argument(
         "--output",

@@ -9,8 +9,8 @@ A one-compartment model with first-order absorption from a gut depot, linear eli
 | SBML | content |
 | --- | --- |
 | compartment | `Vplasma` = 5 |
-| species | `Agut` (amount, initial 10), `C` (concentration, initial 0) |
-| reactions | `absorption_rate`: `Agut` → `C`, `ka * Agut`; `elimination`: `C` →, `CL * C` |
+| species | `Agut` (amount, initial 10), `C` (concentration, initial 0), `Aelim` (amount, initial 0) |
+| reactions | `absorption_rate`: `Agut` → `C`, `ka * Agut`; `elimination`: `C` → `Aelim`, `CL * C` (the amount eliminated, a monotone second state) |
 | assignment rule | `E = Emax * C / (C + EC50)` |
 
 `sbml2jax absorption.xml -o absorption.py` writes:

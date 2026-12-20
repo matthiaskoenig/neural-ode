@@ -16,6 +16,7 @@ INPUTS = (
     'EC50',
     'Agut',
     'C',
+    'Aelim',
 )
 
 INPUT_VALUES = (
@@ -26,11 +27,13 @@ INPUT_VALUES = (
     0.5,
     10.0,
     0.0,
+    0.0,
 )
 
 STATES = (
     'Agut',
     'C_amount',
+    'Aelim',
 )
 
 CONSTANTS = (
@@ -52,11 +55,13 @@ OUTPUTS = (
     'elimination',
     'Agut',
     'C',
+    'Aelim',
 )
 
 SPECIES = {
     'Agut': ('Vplasma', True),
     'C': ('Vplasma', False),
+    'Aelim': ('Vplasma', True),
 }
 
 EVENTS = ()
@@ -71,8 +76,9 @@ def initial(p, t=0.0):
     EC50 = p[4]
     Agut = p[5]
     C = p[6]
+    Aelim = p[7]
     C_amount = (C * Vplasma)
-    return jnp.array([Agut, C_amount]), jnp.array([Vplasma, ka, CL, Emax, EC50])
+    return jnp.array([Agut, C_amount, Aelim]), jnp.array([Vplasma, ka, CL, Emax, EC50])
 
 
 def rhs(t, y, c):
@@ -87,13 +93,15 @@ def rhs(t, y, c):
     C = (C_amount / Vplasma)
     elimination = (CL * C)
     d_C_amount = (absorption_rate - elimination)
-    return jnp.array([d_Agut, d_C_amount])
+    d_Aelim = (elimination)
+    return jnp.array([d_Agut, d_C_amount, d_Aelim])
 
 
 def outputs(t, y, c):
     """Return the values of `OUTPUTS` at time `t`."""
     Agut = y[0]
     C_amount = y[1]
+    Aelim = y[2]
     Vplasma = c[0]
     ka = c[1]
     CL = c[2]
@@ -103,4 +111,4 @@ def outputs(t, y, c):
     E = ((Emax * C) / (C + EC50))
     absorption_rate = (ka * Agut)
     elimination = (CL * C)
-    return jnp.array([Vplasma, ka, CL, Emax, EC50, E, absorption_rate, elimination, Agut, C])
+    return jnp.array([Vplasma, ka, CL, Emax, EC50, E, absorption_rate, elimination, Agut, C, Aelim])

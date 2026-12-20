@@ -29,7 +29,7 @@ def test_networks_of_the_repository(name: str) -> None:
 def test_absorption_data() -> None:
     config = read_data_config(DATA / "absorption.toml")
     assert config.subject_inputs == ("Agut", "ka", "CL")
-    assert tuple(config.observables) == ("C", "E")
+    assert tuple(config.observables) == ("C", "E", "Aelim")
     assert config.model.sbml_path().name == "absorption.xml"
     # doses and loguniform covariates are positive and seen as logarithm by the network
     assert [d.log for d in config.subject_distributions] == [True, True, True]

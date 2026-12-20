@@ -7,6 +7,7 @@
     <listOfSpecies>
       <species id="Agut" compartment="Vplasma" initialAmount="10" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
       <species id="C" compartment="Vplasma" initialConcentration="0" hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"/>
+      <species id="Aelim" compartment="Vplasma" initialAmount="0" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
     </listOfSpecies>
     <listOfParameters>
       <parameter id="ka" value="0.02" constant="true"/>
@@ -56,6 +57,9 @@
         <listOfReactants>
           <speciesReference species="C" stoichiometry="1" constant="true"/>
         </listOfReactants>
+        <listOfProducts>
+          <speciesReference species="Aelim" stoichiometry="1" constant="true"/>
+        </listOfProducts>
         <kineticLaw>
           <math xmlns="http://www.w3.org/1998/Math/MathML">
             <apply>

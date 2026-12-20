@@ -50,7 +50,7 @@ To update a model to a newer commit, change `ref` and `sha256` together. The che
 
 | model | states | inputs | outputs | dose | reference |
 | --- | --- | --- | --- | --- | --- |
-| absorption | 2 | 7 | 10 | 10 in the gut | [example model](generated-module.md) |
+| absorption | 3 | 8 | 11 | 10 in the gut | [example model](generated-module.md) |
 | apixaban | 51 | 123 | 257 | 10 mg oral | [Myshkina *et al.* 2026](../references.md#models) |
 | glimepiride | 51 | 109 | 220 | 4 mg oral | [Elias & König 2026](../references.md#models) |
 | dapagliflozin | 38 | 95 | 200 | 10 mg oral | [Nemitz *et al.* 2026](../references.md#models) |

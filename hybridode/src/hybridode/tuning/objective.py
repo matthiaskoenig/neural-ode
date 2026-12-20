@@ -10,6 +10,9 @@ from hybridode.setup.scaling import Scaler
 
 #: smallest value of the logarithmic loss, as a fraction of the scale of the observable
 LOG_FLOOR = 1e-2
+#: weight of the residual which holds the decoded start of a latent ODE at the initial value, in the
+#: loss of a standardized observable
+START_WEIGHT = 1.0
 
 
 def _weighted_mean(terms: jax.Array, mask: jax.Array, weights: jax.Array | None) -> jax.Array:
@@ -120,6 +123,7 @@ def objective(
     mask: jax.Array,
     kind: str = "nll",
     weights: jax.Array | None = None,
+    start: bool = True,
 ) -> jax.Array:
     """The loss of the measurements `y` of the patients `x`.
 
@@ -127,12 +131,17 @@ def objective(
     with the network unless it is fixed); `mse` the mean squared error in units of
     the scale of each observable and `mse_log` the mean squared error of the
     logarithms, both of which leave the error model as it is. `weights` are the
-    weights of the observables, 1 where `None`.
+    weights of the observables, 1 where `None`. A network which has a `start_error` (the latent ODE:
+    its decoded initial state is held at the initial value) adds it, with `START_WEIGHT`, unless
+    `start` is false, which the choice of a checkpoint by the error alone uses.
     """
     prediction = model.network.predict(times, x)
     scale = model.network.scale_out.scale
     if kind == "mse":
-        return mean_squared_error(prediction, y, scale, mask, weights)
-    if kind == "mse_log":
-        return mean_squared_log_error(prediction, y, scale, mask, weights)
-    return gaussian_nll(prediction, y, model.error.sigma(prediction), mask, weights)
+        value = mean_squared_error(prediction, y, scale, mask, weights)
+    elif kind == "mse_log":
+        value = mean_squared_log_error(prediction, y, scale, mask, weights)
+    else:
+        value = gaussian_nll(prediction, y, model.error.sigma(prediction), mask, weights)
+    start_error = getattr(model.network, "start_error", None)
+    return value + START_WEIGHT * start_error(x) if start and start_error is not None else value

@@ -118,6 +118,23 @@ def test_the_mechanistic_model_and_the_networks_see_the_same_patients_per_part(
         assert len(small_panel.subset(part).x) > 0
 
 
+def test_a_run_of_the_fit_data_carries_the_input_vector_of_its_patient(
+    small_panel: Panel, small_config: DataConfig
+) -> None:
+    """A gets the dose and the covariates as model inputs, D and E as `Panel.x`: the same numbers."""
+    names = small_panel.x_names
+    assert names[0] == small_config.dose_target and names[1:] == tuple(small_config.covariates)
+    data = from_panel(small_panel, small_config)
+    for run, row in zip(data.runs, small_panel.x, strict=True):
+        assert tuple(run.changes) == (names[0],) and tuple(run.inputs) == names[1:]
+        np.testing.assert_array_equal([*run.changes.values(), *run.inputs.values()], row)
+    # with the split, the runs of each part are the input vectors of the patients of that part
+    kinds = {"train": "training", "valid": "validation", "test": "test"}
+    parted = from_panel(small_panel, small_config, kinds)
+    runs = sorted((*r.changes.values(), *r.inputs.values()) for r in parted.runs)
+    assert runs == sorted(tuple(float(v) for v in row) for row in small_panel.x)
+
+
 def test_a_continuous_dose_is_divided_into_groups_of_equal_size() -> None:
     few = np.asarray([5.0, 10.0, 20.0, 10.0])
     labels, group = _dose_groups(few, "Agut")

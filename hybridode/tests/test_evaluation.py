@@ -35,7 +35,9 @@ def test_spread_subjects(small_panel: Panel) -> None:
 def test_figures(tmp_path: Path, small_panel: Panel, drawn: dict[str, Figure]) -> None:
     rows = spread_subjects(small_panel, 3)
     dense = np.linspace(small_panel.times[0], small_panel.times[-1], 20)
-    plot_fits(tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, 2)), "fits")
+    plot_fits(
+        tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, len(small_panel.y_names))), "fits"
+    )
     plot_parity(tmp_path / "parity.png", small_panel, small_panel.y, "parity")
     n_obs = len(small_panel.y_names)
     # a row for every observable, a column for every patient, with the three lines of a panel
@@ -75,7 +77,7 @@ def test_pkpd_metrics(small_panel: Panel) -> None:
     flat[..., 0] = 1.0
     assert pkpd_metrics(flat, valid)["C"]["tmax_error"] > 0
     assert np.all([0 <= v <= 1 for v in negative_share(valid.y_clean, valid).values()])
-    assert negative_share(-np.ones_like(valid.y_clean), valid) == {"C": 1.0, "E": 1.0}
+    assert negative_share(-np.ones_like(valid.y_clean), valid) == dict.fromkeys(valid.y_names, 1.0)
 
 
 def test_structure_checks() -> None:
@@ -127,12 +129,16 @@ def test_error_model_and_information_criteria(small_panel: Panel) -> None:
     np.testing.assert_allclose(additive, 0.02, rtol=0.25)
     np.testing.assert_allclose(proportional, 0.1, rtol=0.15)
     nll = mean_nll(truth, noisy, additive, proportional)
-    assert set(nll) == {"all", "C", "E"} and np.isfinite(nll["all"])
+    assert set(nll) == {"all", *small_panel.y_names} and np.isfinite(nll["all"])
     info = information_criteria(truth, noisy, additive, proportional, n_weights=100)
-    assert (info["k"], info["n_fit"], info["n_subjects"]) == (104, truth.size, len(truth))
+    assert (info["k"], info["n_fit"], info["n_subjects"]) == (
+        100 + 2 * truth.shape[-1],
+        truth.size,
+        len(truth),
+    )
     np.testing.assert_allclose(info["log_likelihood"], -nll["all"] * truth.size, rtol=1e-9)
-    np.testing.assert_allclose(info["aic"], 2 * 104 - 2 * info["log_likelihood"])
-    np.testing.assert_allclose(info["bic"], 104 * np.log(truth.size) - 2 * info["log_likelihood"])
+    np.testing.assert_allclose(info["aic"], 2 * info["k"] - 2 * info["log_likelihood"])
+    np.testing.assert_allclose(info["bic"], info["k"] * np.log(truth.size) - 2 * info["log_likelihood"])
     np.testing.assert_allclose(sigma_of(np.array([-2.0]), np.array([0.1]), np.array([0.5])), 1.1)
     # a worse prediction has a lower likelihood under the same error model
     worse = information_criteria(truth * 1.5, noisy, additive, proportional, 100)

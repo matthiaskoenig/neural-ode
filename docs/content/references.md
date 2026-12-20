@@ -39,7 +39,7 @@ The publications behind the models, standards and tools of the project. Cite the
 > *Advances in Neural Information Processing Systems.* 2018;31.
 > [arXiv:1806.07366](https://arxiv.org/abs/1806.07366)
 
-**Latent ODEs.** An ODE on a hidden state with an encoder and a decoder, for time series which are observed at irregular times; variant B2 uses the deterministic form of it, with the inputs of a patient as the encoder input.
+**Latent ODEs.** An ODE on a hidden state with an encoder and a decoder, for time series which are observed at irregular times; variant B2 uses the deterministic form of it, with a fixed start (an encoder of the inputs of a patient only where an observable is an input).
 
 > Rubanova Y, Chen RTQ, Duvenaud D.
 > **Latent ordinary differential equations for irregularly-sampled time series.**

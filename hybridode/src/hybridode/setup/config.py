@@ -43,15 +43,14 @@ class NetworkConfig:
         activation: Activation of the hidden layers.
         basis_functions: Cubic B-splines of a curve in the output form
             `grid_interpol`, at least 4; the other forms do not use it.
-        time_input: Whether the time is an input of the right-hand side; only
-            the variants which solve an ODE use it, as `latent_size` below. The
+        latent_size: Components of the latent state of the LatentODE-Surrogate,
+            at least 1; the other variants do not use it. The
             tolerances of the solver are not part of the network: they are the
             `[numerics]` of the data file, the same for every model of a case.
-        latent_size: Components of the latent state of the LatentODE-Surrogate,
-            at least 1; the other variants do not use it. It decides what the
-            state can carry, not the size of the networks: the three networks
-            have the hidden layers of `width` and `depth` like every other
-            variant.
+            The time is never an input of a network: the right-hand side of the
+            variants which solve an ODE is autonomous.
+            It decides what the state can carry, not the size of the networks: the networks
+            have the hidden layers of `width` and `depth` like every other variant.
         output_scale: Factor on the weights and biases of the last layer at
             initialization, which makes the first outputs small; `None` keeps
             what each variant does (the LatentODE-Surrogate starts its decoder
@@ -62,7 +61,6 @@ class NetworkConfig:
     depth: int
     activation: str
     basis_functions: int = 12
-    time_input: bool = True
     latent_size: int = 8
     output_scale: float | None = None
 
@@ -201,6 +199,11 @@ def parse_learning_config(text: str, source: str = "network.toml") -> LearningCo
                 f"[network] {', '.join(moved)} moved to [numerics] of the data file, which every model "
                 "of a case reads"
             )
+        if "time_input" in network:
+            raise ConfigError(
+                "[network] time_input was removed: the time is never an input of a network, the "
+                "right-hand side of the Neural ODE and the latent ODE is autonomous"
+            )
         if int(network.get("latent_size", 8)) < 1:
             raise ConfigError("[network] latent_size must be at least 1")
         horizons = tuple(float(value) for value in training.get("horizons", (1.0,)))
@@ -215,7 +218,6 @@ def parse_learning_config(text: str, source: str = "network.toml") -> LearningCo
                 depth=int(network["depth"]),
                 activation=str(network["activation"]),
                 basis_functions=int(network.get("basis_functions", 12)),
-                time_input=bool(network.get("time_input", True)),
                 latent_size=int(network.get("latent_size", 8)),
                 output_scale=float(network["output_scale"]) if "output_scale" in network else None,
             ),

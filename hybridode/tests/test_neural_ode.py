@@ -27,7 +27,7 @@ from hybridode.tuning.fit import is_trainable
 from hybridode.tuning.objective import objective
 from hybridode.tuning.train import train
 
-from .conftest import write_network
+from .conftest import NETWORKS, write_network
 
 SOURCE = "mlp_32x2_nll.toml"
 
@@ -113,17 +113,23 @@ def test_gradients_are_finite(ode_model: NeuralODESurrogate, small_panel: Panel)
     assert any(np.any(leaf != 0) for leaf in leaves)
 
 
-def test_time_is_an_input_of_the_right_hand_side_if_asked(
-    small_config: DataConfig, small_panel: Panel, tmp_path: Path, ode_model: NeuralODESurrogate
-) -> None:
-    file = write_network(tmp_path, SOURCE, time_input="false")
-    without = build(small_config, read_learning_config(file), small_panel, "neural_ode")
+def test_the_right_hand_side_is_autonomous(small_panel: Panel, ode_model: NeuralODESurrogate) -> None:
+    """The time is never an input of the network: the field is the same at every time."""
     n_observables, n_inputs = len(small_panel.y_names), len(small_panel.x_names)
-    assert without.network.network.layers[0].in_features == n_observables + n_inputs
-    assert ode_model.network.network.layers[0].in_features == n_observables + n_inputs + 1
-    # the curve exists without it
-    curves = without.network.predict(jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:2]))
-    assert np.all(np.isfinite(curves))
+    assert ode_model.network.network.layers[0].in_features == n_observables + n_inputs
+    state, scaled_x = jnp.linspace(-1.0, 1.0, n_observables), jnp.linspace(0.5, -0.5, n_inputs)
+    early, late = (ode_model.network._field(jnp.asarray(t), state, scaled_x) for t in (0.0, 0.9))
+    np.testing.assert_array_equal(early, late)
+    assert not hasattr(ode_model.network, "time_input")
+
+
+def test_a_network_file_which_asks_for_the_time_is_an_error(tmp_path: Path) -> None:
+    text = (NETWORKS / SOURCE).read_text().replace("[network]\n", "[network]\ntime_input = true\n", 1)
+    assert "time_input" in text
+    path = tmp_path / "old.toml"
+    path.write_text(text)
+    with pytest.raises(ConfigError, match="time_input was removed"):
+        read_learning_config(path)
 
 
 @pytest.mark.parametrize(
@@ -150,7 +156,8 @@ def test_ode_run(small_config: DataConfig, ode_learning: LearningConfig, runs: P
     assert record["variant"] == "neural_ode" and "output" not in record
     assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "learning.png"}
     metrics = json.loads((run / "metrics.json").read_text())
-    for name in ("C", "E"):
+    # the amount eliminated is the monotone state which makes the autonomous field representable
+    for name in ("C", "E", "Aelim"):
         assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
     assert isinstance(load(run)[3], NeuralODESurrogate)
     (run / "metrics.json").unlink()

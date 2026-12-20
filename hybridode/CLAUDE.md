@@ -30,7 +30,7 @@ do not. One sentence each:
 | B | SimpleNN, pointwise | a network from time, dose and covariates to the observables at that time; no mechanism, no dynamics, no memory |
 | C | SimpleNN, spline | a network from dose and covariates to the coefficients of cubic B-splines per observable, so one evaluation gives the whole curve |
 | D | NeuralODE | a network as the right-hand side of an ODE on the observables, integrated from a fixed initial value; the dynamics are learned, the mechanism is not |
-| E | LatentODE | the same with an ODE on a latent state, encoded from the inputs of the patient and decoded to the observables |
+| E | LatentODE | the same with an ODE on a latent state with a fixed start, decoded to the observables (an encoder of the inputs only where an observable is an input) |
 | F | PD observation | the mechanistic PK is kept and a network replaces the effect equations of the observation |
 | G | PK dynamics | a network replaces single rate terms inside the mechanistic ODE system |
 | H | coupled networks | several networks of the kinds of F and G in one model |
@@ -118,8 +118,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   of the data and not trained), `[training.weights]` (weight of an observable in the loss by
   name) and `output_scale` in `[network]` (factor on the last layer at initialization; without it
   each variant keeps its own start), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
-  and for the variants which solve an ODE `time_input` and `latent_size` of E (8 default) in
-  `[network]` and `horizons` in `[training]`; the tolerances of the solver are not in the network file, a
+  and for the variants which solve an ODE `latent_size` of E (8 default) in
+  `[network]` and `horizons` in `[training]` (the former `time_input` is an error: the time is never an input of a network); the tolerances of the solver are not in the network file, a
   file which has them is an error).
   A network file never names a variant: it describes the network and its training
   only, and the same file serves every variant, which is what makes the variants
@@ -270,21 +270,29 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   (runs without it are `pointwise`). The building blocks (networks, scaling,
   checkpoints) are in `src/hybridode/setup/`; change them there.
 - `src/hybridode/setup/nn/neural_ode.py`: `NeuralODE` of variant B1, the same `setup.mlp`
-  as the right-hand side `do/dt = f(o, x)` of the observables, solved with
-  `setup.ode.integrate`. The ODE runs in a
-  scaled time `tau` on standardized observables; the initial value is the mean of the
-  training measurements at the first time and is not trained (a numpy array, so `fit`
-  leaves it alone); `predict` takes any time from the first sampling time on.
-- `src/hybridode/setup/nn/latent_ode.py`: `LatentODE` of variant B2, three networks from the same
-  `setup.mlp` on a latent state of `latent_size` components: an encoder for its initial
-  value from the inputs of the patient, the right-hand side `dz/dtau = f(z, x, tau)`, and a
-  decoder to the standardized observables. Scaled time, scaling and `predict` are those of
-  `NeuralODE`. All three networks get the `width` and `depth` of the network file, so the
-  same file serves A, B1 and B2; `latent_size` says what the state carries, not how large
-  the networks are (for apixaban it changes the parameter count by 11 percent between 4 and
+  as the right-hand side `do/dtau = f(o, x)` of the observables, solved with
+  `setup.ode.integrate`. The field is autonomous: the time is never an input of a network
+  (`time_input` was removed), so a dataset needs a monotone or a second independent state in the
+  output vector for a single rise-and-fall output, and the absorption example has `Aelim`, the
+  cumulative amount eliminated, for that. The ODE runs in a scaled time `tau` on standardized
+  observables; the initial value (`setup/nn/initial.py`) is the mean of the training measurements at
+  the first time and is not trained (a numpy array, so `fit` leaves it alone), except for an observable
+  whose id is also an input column of the case (`Panel.initial_columns`, derived from the ids and never
+  from the variant): there the start is that input, as for the two populations of Lotka-Volterra;
+  `predict` takes any time from the first sampling time on.
+- `src/hybridode/setup/nn/latent_ode.py`: `LatentODE` of variant B2, two networks from the same
+  `setup.mlp` on a latent state of `latent_size` components: the right-hand side
+  `dz/dtau = f(z, x)` (autonomous) and a decoder to the standardized observables, and a trained
+  start vector `z0`. The loss holds the decoded start at the initial value of D (`start_error`, weight
+  `START_WEIGHT` in `tuning/objective.py`, not part of the selection loss `mse`). Only where an
+  observable is an input column does an encoder from the scaled inputs replace `z0`, so that the
+  start depends on the patient; `latent_inputs.png` exists only then. Scaled time, scaling and
+  `predict` are those of `NeuralODE`. The networks get the `width` and `depth` of the network
+  file, so the same file serves A, B1 and B2; `latent_size` says what the state carries, not how
+  large the networks are (for apixaban it changes the parameter count by 11 percent between 4 and
   16, because the hidden layers dominate). The last decoder layer starts at `DECODER_SCALE`
   (0.01) times its weights, so the first curves are flat. Not zero, which would make the
-  prediction independent of the latent state and cut the gradient to the encoder and the
+  prediction independent of the latent state and cut the gradient to the start and the
   right-hand side in the first step.
 - `src/hybridode/setup/variants/`: the model of each variant and `build`, which dispatches
   on the variant (`setup.config.VARIANTS`): `simple_nn_surrogate.py` (`SimpleNNSurrogate`),
@@ -318,8 +326,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   variant gets its own `walkthrough_<variant>.ipynb`.
 - `notebooks/walkthrough_neural_ode_surrogate.ipynb`: variant D, with the right-hand side, the
   untrained initial value, the solver and the training with growing horizons.
-- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: variant E, with the three networks, the
-  initial value of the latent state, the small start of the decoder and the latent trajectory next
+- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: variant E, with the two networks, the
+  fixed initial value of the latent state and its residual, the small start of the decoder and the latent trajectory next
   to the decoded observables.
 - `notebooks/walkthrough_lotka_volterra.ipynb`: the Lotka-Volterra bench, which runs several
   variants side by side in one notebook, each with its own study, and puts A beside them through the

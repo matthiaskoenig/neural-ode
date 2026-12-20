@@ -46,7 +46,7 @@ def cache(tmp_path: Path) -> Path:
 
 
 def url(remote: Path) -> str:
-    return f"file://{remote.as_posix()}/{{ref}}/absorption.xml"
+    return f"{remote.as_uri()}/{{ref}}/absorption.xml"  # file:///C:/... on Windows as well
 
 
 def model(remote: Path, ref: str = COMMIT, sha256: str | None = SHA256) -> PinnedModel:

@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-from hybridode.data.config import DataConfig
+from hybridode.data.config import DataConfig, initial_columns
 from hybridode.data.population import sample_population
 from hybridode.data.simulate import add_noise, panel_model, simulate_panel
 
@@ -50,6 +50,11 @@ class Panel:
     x_names: tuple[str, ...]
     y_names: tuple[str, ...]
     log_x: tuple[bool, ...]
+
+    @property
+    def initial_columns(self) -> tuple[int, ...]:
+        """For each observable the column of `x` which is its initial value, `-1` where there is none."""
+        return initial_columns(self.x_names, self.y_names)
 
     def subset(self, split: str) -> "Panel":
         """The patients of one part of the split: `train`, `valid` or `test`."""

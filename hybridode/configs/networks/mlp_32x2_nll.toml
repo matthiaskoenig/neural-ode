@@ -15,7 +15,6 @@ depth = 2  # hidden layers
 activation = "tanh"  # tanh, relu, gelu or softplus
 basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
 # the keys below are used by the variants which solve an ODE; the tolerances of the solver are the [numerics] of the data file
-time_input = true  # the time is an input of the right-hand side
 # output_scale = 0.01  # factor on the last layer at initialization; without it each variant keeps its own start
 latent_size = 4  # components of the latent state, only for --variant latent_ode
 

@@ -30,7 +30,7 @@ def test_panel_metrics(small_panel: Panel) -> None:
         noise = (valid.y - valid.y_clean)[..., k][valid.mask[..., k]]
         np.testing.assert_allclose(values["rmse_data"], np.sqrt(np.mean(noise**2)), rtol=1e-12)
     # predicting the mean of every observable over the measured points explains nothing there
-    means = [valid.y_clean[..., k][valid.mask[..., k]].mean() for k in range(2)]
+    means = [valid.y_clean[..., k][valid.mask[..., k]].mean() for k in range(len(valid.y_names))]
     mean = np.broadcast_to(np.asarray(means), valid.y.shape)
     for values in panel_metrics(mean, valid)["observables"].values():
         np.testing.assert_allclose([values["r2_truth"], values["nrmse_truth"]], [0.0, 1.0], atol=1e-12)
@@ -116,7 +116,7 @@ def test_panel_metrics_with_the_optional_measures(small_panel: Panel) -> None:
     plain = panel_metrics(valid.y_clean, valid)
     assert "fold" not in plain["observables"]["C"] and "coverage_1sd" not in plain["observables"]["C"]
     full = panel_metrics(
-        valid.y_clean, valid, floors=np.array([0.01, 0.01]), sigma=np.full(valid.y.shape, 0.05)
+        valid.y_clean, valid, floors=np.full(len(valid.y_names), 0.01), sigma=np.full(valid.y.shape, 0.05)
     )
     for name in ("C", "E"):
         values = full["observables"][name]
@@ -132,7 +132,7 @@ def test_normalization_by_the_population(small_panel: Panel) -> None:
     np.testing.assert_allclose(nrmse(reference + 1, reference, scale=4.0), 0.25)
     np.testing.assert_allclose(r2(reference + 1, reference, scale=4.0), 1 - 1 / 16)
     assert np.isnan(nrmse(reference, reference, scale=0.0)) and np.isnan(r2(reference, reference, scale=0.0))
-    scale = np.array([0.5, 0.25])
+    scale = np.array([0.5, 0.25, 0.4])
     for part in ("train", "valid", "test"):
         data = small_panel.subset(part)
         prediction = data.y_clean + 0.1

@@ -31,6 +31,8 @@ The progression is deliberate: no mechanism at all (A), learned dynamics without
 
 ## The surrogates on the apixaban panel
 
+> These numbers were measured before the time input and, for B2, the encoder were removed (phase 3 of the model check). The rows of B1 and B2 are of the old build, and the parameter count of B2 is smaller now. They are measured again by the next run of apixaban.
+
 All runs below use the same simulated panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables) and the same network files: width 64, depth 3, 4000 Adam steps and 300 L-BFGS steps. The numbers are measured on the held-out patients against the noise-free truth; the parameter count is the network alone, without the error model.
 
 | model | loss | parameters | training | worst observable | NRMSE range |

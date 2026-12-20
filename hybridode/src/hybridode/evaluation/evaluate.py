@@ -191,8 +191,9 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         "truth)",
         "- where and how the model is wrong: `error_over_time.png`, `error_by_input.png`, `calibration.png`, "
         "`pkpd_parity.png`, `extremes.png`, `scans.png` (with the model file); models which solve an ODE add "
-        "`solver_steps.png`, the latent ODE `latent_inputs.png` and the Neural ODE `field_check.png` (a "
-        "diagnostic against the truth of simulated data, never a training target)",
+        "`solver_steps.png`, the latent ODE `latent_inputs.png` (only where an observable is an input and "
+        "there is an encoder) and the Neural ODE `field_check.png` (a diagnostic against the truth of "
+        "simulated data, never a training target)",
     ]
     (directory / "report.md").write_text(
         render_report(
@@ -271,11 +272,14 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     if hasattr(network, "steps"):
         steps = np.asarray(eqx.filter_jit(network.steps)(times, jnp.asarray(test.x)))
         plot_solver_steps(directory / "solver_steps.png", steps, f"{title}: solver steps")
-    if hasattr(network, "encoder"):
-        z0 = np.asarray(jax.vmap(lambda row: network.encoder(network.scale_in(row)))(jnp.asarray(test.x)))
-        plot_latent_inputs(
-            directory / "latent_inputs.png", z0, test.x, panel.x_names, f"{title}: latent start"
-        )
+    if hasattr(network, "latent_start"):
+        # the latent start depends on the patient only where an observable is part of the input vector
+        # and an encoder reads it; without one it is a single vector and there is nothing to show
+        if network.encoder is not None:
+            z0 = np.asarray(jax.vmap(network.latent_start)(jnp.asarray(test.x)))
+            plot_latent_inputs(
+                directory / "latent_inputs.png", z0, test.x, panel.x_names, f"{title}: latent start"
+            )
     elif hasattr(network, "initial"):
         true, learned = field_values(network, test)
         plot_field_check(

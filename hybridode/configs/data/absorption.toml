@@ -43,6 +43,11 @@ additive = 0.01
 proportional = 0.05
 additive = 0.005
 
+[observables.Aelim]  # cumulative amount eliminated: the role of the urine and feces amounts of apixaban
+proportional = 0.05
+additive = 0.05
+cumulative = true  # an amount which cannot decrease (read by the structure check only)
+
 [population]
 n_subjects = 128
 missing_fraction = 0.1

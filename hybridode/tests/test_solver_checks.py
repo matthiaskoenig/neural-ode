@@ -118,13 +118,22 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     }
 
 
-def test_evaluate_draws_the_latent_start_of_a_latent_ode(
-    small_config: DataConfig, short: LearningConfig, small_panel: Panel, drawn: dict[str, Figure]
+def test_evaluate_draws_no_latent_start_where_no_observable_is_an_input(
+    small_config: DataConfig, short: LearningConfig
 ) -> None:
     run = train(small_config, short, variant="latent_ode")
     evaluate(run)
     names = {path.name for path in run.iterdir()}
-    assert {"solver_steps.png", "latent_inputs.png"} <= names and "field_check.png" not in names
+    # no observable of the absorption model is an input: the start is one vector, no figure of it
+    assert "solver_steps.png" in names and not {"latent_inputs.png", "field_check.png"} & names
+
+
+def test_evaluate_draws_the_latent_start_where_the_inputs_are_initial_values(
+    lotka_config: DataConfig, short: LearningConfig, lotka_panel: Panel, drawn: dict[str, Figure]
+) -> None:
+    run = train(lotka_config, short, variant="latent_ode")
+    evaluate(run)
+    assert {"solver_steps.png", "latent_inputs.png"} <= {path.name for path in run.iterdir()}
     # a row for every component of the latent state, a column for every input of the patient
     image = drawn["latent_inputs.png"].axes[0].images[0].get_array()
-    assert image.shape == (short.network.latent_size, len(small_panel.x_names)) and np.all(np.isfinite(image))
+    assert image.shape == (short.network.latent_size, len(lotka_panel.x_names)) and np.all(np.isfinite(image))

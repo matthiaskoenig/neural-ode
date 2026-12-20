@@ -24,7 +24,7 @@ def test_simple_nn(small_panel: Panel) -> None:
     )
     times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:5])
     prediction = network.predict(times, x)
-    assert prediction.shape == (5, len(times), 2)
+    assert prediction.shape == (5, len(times), len(small_panel.y_names))
     np.testing.assert_allclose(prediction[3, 4], network(times[4], x[3]), rtol=1e-12)
     # scaled to the training patients: the scaled inputs are standardized
     train = small_panel.subset("train")
@@ -80,11 +80,11 @@ def test_grid_network(small_panel: Panel) -> None:
     times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:5])
     assert network.output == "grid" and pointwise.output == "pointwise"
     prediction = network.predict(times, x)
-    assert prediction.shape == (5, len(times), 2)
+    assert prediction.shape == (5, len(times), len(small_panel.y_names))
     np.testing.assert_allclose(jax.jit(lambda t, x: network.predict(t, x))(times, x), prediction, rtol=1e-12)
     # only the first and the last layer differ
     assert network.network.layers[0].weight.shape == (8, small_panel.x.shape[1])
-    assert network.network.layers[-1].weight.shape == (len(times) * 2, 8)
+    assert network.network.layers[-1].weight.shape == (len(times) * len(small_panel.y_names), 8)
     assert network.network.layers[1].weight.shape == pointwise.network.layers[1].weight.shape
     # scaled per observable over all times, as in the pointwise form
     np.testing.assert_allclose(network.scale_out.shift, pointwise.scale_out.shift, rtol=1e-12)
@@ -119,17 +119,17 @@ def test_spline_network(small_panel: Panel) -> None:
     config = NetworkConfig(width=8, depth=2, activation="tanh", basis_functions=6)
     network = SimpleNN.create(small_panel, config, jax.random.PRNGKey(0), "grid_interpol")
     assert network.output == "grid_interpol"
-    assert network.network.layers[-1].weight.shape == (6 * 2, 8)
+    assert network.network.layers[-1].weight.shape == (6 * len(small_panel.y_names), 8)
     times, x = jnp.linspace(0.0, 240.0, 977), jnp.asarray(small_panel.x[:3])
     basis = network.basis_values(times)
     assert basis.shape == (977, 6) and np.all(basis >= 0)
     np.testing.assert_allclose(basis.sum(axis=1), 1.0, rtol=1e-12)
     prediction = jax.jit(lambda t, x: network.predict(t, x))(times, x)
-    assert prediction.shape == (3, 977, 2)
+    assert prediction.shape == (3, 977, len(small_panel.y_names))
     # smooth: the curve is the same at a time, whatever the other times are
     np.testing.assert_allclose(network.predict(times[100:103], x), prediction[:, 100:103], rtol=1e-12)
     # a single coefficient vector per patient and observable gives the whole curve
-    coefficients = network.network(network.scale_in(x[1])).reshape(6, 2)
+    coefficients = network.network(network.scale_in(x[1])).reshape(6, len(small_panel.y_names))
     np.testing.assert_allclose(prediction[1], network.scale_out.inverse(basis @ coefficients), rtol=1e-12)
 
 

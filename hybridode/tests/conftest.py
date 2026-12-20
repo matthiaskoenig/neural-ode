@@ -29,13 +29,14 @@ WALKTHROUGHS = (
 #: sampling times of the small data of the tests
 SMALL_TIMES = "[0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]"
 ABSORPTION_SBML = Path(__file__).parents[2] / "docs" / "content" / "examples" / "absorption.xml"
+LOTKA_VOLTERRA_SBML = ABSORPTION_SBML.with_name("lotka_volterra.xml")
 
 
-def _copy(source: Path, directory: Path, values: dict[str, object]) -> Path:
+def _copy(source: Path, directory: Path, values: dict[str, object], sbml: Path = ABSORPTION_SBML) -> Path:
     """Copies a configuration with other values of keys (every `key = value` line of that key)."""
     text = source.read_text()
     # an absolute path with forward slashes, valid in TOML on every platform
-    model = f'path = "{ABSORPTION_SBML.as_posix()}"'
+    model = f'path = "{sbml.as_posix()}"'
     text = re.sub(r"^path = .*$", lambda _: model, text, flags=re.MULTILINE)
     for key, value in values.items():
         line = f"{key} = {value} "
@@ -46,9 +47,11 @@ def _copy(source: Path, directory: Path, values: dict[str, object]) -> Path:
     return path
 
 
-def write_data(directory: Path, source: str = "absorption.toml", **values: object) -> Path:
-    """Copies a data file of `configs/data/` with other values of keys."""
-    return _copy(DATA / source, directory, values)
+def write_data(
+    directory: Path, source: str = "absorption.toml", sbml: Path = ABSORPTION_SBML, **values: object
+) -> Path:
+    """Copies a data file of `configs/data/` with other values of keys, and the model file `sbml`."""
+    return _copy(DATA / source, directory, values, sbml)
 
 
 def write_network(directory: Path, source: str = "mlp_32x2_nll.toml", **values: object) -> Path:
@@ -158,3 +161,22 @@ def many_panel(small_panel: Panel, many_config: DataConfig) -> Panel:
         mask=tile(small_panel.mask),
         y_names=tuple(many_config.observables),
     )
+
+
+@pytest.fixture(scope="session")
+def lotka_config(tmp_path_factory: pytest.TempPathFactory) -> DataConfig:
+    """The Lotka-Volterra data with few trajectories: the inputs are the initial values of the observables."""
+    return read_data_config(
+        write_data(
+            tmp_path_factory.mktemp("lotka"),
+            "lotka_volterra.toml",
+            LOTKA_VOLTERRA_SBML,
+            n_subjects=48,
+            times="{ start = 0, stop = 5, step = 0.5 }",
+        )
+    )
+
+
+@pytest.fixture(scope="session")
+def lotka_panel(lotka_config: DataConfig) -> Panel:
+    return generate_panel(lotka_config)

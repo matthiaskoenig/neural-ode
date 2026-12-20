@@ -1,4 +1,4 @@
-"""The LatentODE-Surrogate (B2): the three networks, the learned initial value, runs and files.
+"""The LatentODE-Surrogate (B2): the networks, the fixed initial value, runs and files.
 
 The network file is the same as the one of the other variants: it describes the network and its
 training, and the variant says how the network is used. Only `latent_size` is read by this variant
@@ -70,20 +70,19 @@ def test_the_variant_chooses_the_model_not_the_network_file(
     assert isinstance(latent, LatentODESurrogate) and latent.network.output == "latent_ode"
     assert isinstance(ode, NeuralODESurrogate)
     hidden = [layer.out_features for layer in ode.network.network.layers[:-1]]
-    for part in (latent.network.encoder, latent.network.network, latent.network.decoder):
+    for part in (latent.network.network, latent.network.decoder):
         assert [layer.out_features for layer in part.layers[:-1]] == hidden
 
 
-def test_the_latent_size_shapes_the_three_networks(
+def test_the_latent_size_shapes_the_networks(
     latent_model: LatentODESurrogate, latent_learning: LearningConfig, small_panel: Panel
 ) -> None:
-    """The encoder writes the latent state, the right-hand side its derivative, the decoder reads it."""
+    """The start is a vector (no encoder here), the field gives its derivative, the decoder reads it."""
     network = latent_model.network
     n_latent = latent_learning.network.latent_size
     n_inputs, n_observables = len(small_panel.x_names), len(small_panel.y_names)
-    assert network.encoder.layers[0].in_features == n_inputs
-    assert network.encoder.layers[-1].out_features == n_latent
-    assert network.network.layers[0].in_features == n_latent + n_inputs + 1
+    assert network.encoder is None and network.z0.shape == (n_latent,)
+    assert network.network.layers[0].in_features == n_latent + n_inputs
     assert network.network.layers[-1].out_features == n_latent
     assert network.decoder.layers[0].in_features == n_latent
     assert network.decoder.layers[-1].out_features == n_observables
@@ -103,19 +102,6 @@ def test_the_decoder_starts_small_so_the_first_curves_are_flat(
     assert np.abs((np.asarray(curves) - shift) / scale).max() < 0.1
 
 
-def test_the_initial_value_is_learned_and_depends_on_the_patient(
-    latent_model: LatentODESurrogate, small_panel: Panel
-) -> None:
-    """Unlike B1, whose start is the mean of the measurements for everybody."""
-    network = latent_model.network
-    assert is_trainable(network.encoder.layers[0].weight)
-    x = jnp.asarray(small_panel.x[:6])
-    starts = jax.vmap(lambda row: network.encoder(network.scale_in(row)))(x)
-    assert starts.shape == (6, network.encoder.layers[-1].out_features)
-    # different patients start in different places of the latent space
-    assert float(jnp.abs(starts - starts[0]).max()) > 0.0
-
-
 def test_prediction_for_times_in_any_order(latent_model: LatentODESurrogate, small_panel: Panel) -> None:
     times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:3])
     order = np.random.default_rng(0).permutation(len(times))
@@ -131,29 +117,31 @@ def test_time_before_the_first_sampling_time_is_an_error(
         latent_model.network.predict(jnp.asarray([-1.0, 5.0]), jnp.asarray(small_panel.x[:2]))
 
 
-def test_the_gradient_reaches_all_three_networks(
+def test_the_gradient_reaches_the_start_the_field_and_the_decoder(
     latent_model: LatentODESurrogate, small_panel: Panel
 ) -> None:
-    """The point of the small, non-zero decoder: encoder and right-hand side are trained from the start."""
+    """The point of the small, non-zero decoder: the start and the field are trained from the first step."""
     part = small_panel.subset("train")
     args = (jnp.asarray(small_panel.times), jnp.asarray(part.x[:8]), jnp.asarray(part.y[:8]))
     grads = eqx.filter_grad(lambda m: objective(m, *args, jnp.asarray(part.mask[:8])))(latent_model)
     leaves = jax.tree.leaves(eqx.filter(grads, is_trainable))
     assert leaves and all(np.all(np.isfinite(leaf)) for leaf in leaves)
-    for part_name in ("encoder", "network", "decoder"):
+    for part_name in ("network", "decoder"):
         weights = getattr(grads.network, part_name).layers[0].weight
         assert np.any(np.asarray(weights) != 0.0), part_name
+    assert np.any(np.asarray(grads.network.z0) != 0.0)
 
 
-def test_time_is_an_input_of_the_right_hand_side_if_asked(
-    small_config: DataConfig, small_panel: Panel, tmp_path: Path
+def test_the_right_hand_side_of_the_latent_state_is_autonomous(
+    latent_model: LatentODESurrogate, latent_learning: LearningConfig, small_panel: Panel
 ) -> None:
-    file = write_network(tmp_path, SOURCE, time_input="false")
-    without = build(small_config, read_learning_config(file), small_panel, "latent_ode")
-    n_latent = read_learning_config(file).network.latent_size
-    assert without.network.network.layers[0].in_features == n_latent + len(small_panel.x_names)
-    curves = without.network.predict(jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:2]))
-    assert np.all(np.isfinite(curves))
+    network = latent_model.network
+    n_latent, n_inputs = latent_learning.network.latent_size, len(small_panel.x_names)
+    assert network.network.layers[0].in_features == n_latent + n_inputs
+    state, scaled_x = jnp.linspace(-1.0, 1.0, n_latent), jnp.linspace(0.5, -0.5, n_inputs)
+    early, late = (network._field(jnp.asarray(t), state, scaled_x) for t in (0.0, 0.9))
+    np.testing.assert_array_equal(early, late)
+    assert not hasattr(network, "time_input")
 
 
 def test_latent_size_must_be_at_least_one(latent_network: Path, tmp_path: Path) -> None:
