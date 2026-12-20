@@ -1,15 +1,19 @@
 """Shared fixtures: the configurations of `configs/`, and a small run which trains in seconds."""
 
+import dataclasses
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.dataset import Panel, generate_panel
 from hybridode.data.io import RUNS_ENV
 from hybridode.reporting.summary_report import REPORTS_ENV
 from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.shared.plotting import save_figure
 
 CONFIGS = Path(__file__).parents[1] / "configs"
 DATA = CONFIGS / "data"
@@ -94,3 +98,63 @@ def small_learning(small_network: Path) -> LearningConfig:
 @pytest.fixture(scope="session")
 def small_panel(small_config: DataConfig) -> Panel:
     return generate_panel(small_config)
+
+
+#: the modules which draw figures and save them with `save_figure`
+FIGURE_MODULES = (
+    "hybridode.evaluation.figures",
+    "hybridode.evaluation.plots",
+    "hybridode.shared.fit_plots",
+    "hybridode.mechanistic.plots",
+    "hybridode.tuning.diagnostics",
+    "hybridode.tuning.learning_curve",
+    "hybridode.tuning.study_plots",
+    "hybridode.reporting.summary_plots",
+)
+
+
+@pytest.fixture
+def drawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, Figure]:
+    """The figures which are saved while the test runs, by file name, so that a test can look into them.
+
+    The figure is still written: the test asserts what is in it (axes, labels, the data of the lines), which
+    a file of some size does not say.
+    """
+    figures: dict[str, Figure] = {}
+
+    def record(figure: Figure, path: Path) -> None:
+        figures[Path(path).name] = figure
+        save_figure(figure, path)
+
+    for module in FIGURE_MODULES:
+        monkeypatch.setattr(f"{module}.save_figure", record)
+    return figures
+
+
+#: the number of observables of apixaban, the largest case: a figure must show all of them
+N_MANY = 15
+
+
+@pytest.fixture(scope="session")
+def many_config(small_config: DataConfig) -> DataConfig:
+    """The configuration of the small case with `N_MANY` observables (the measured ones repeated)."""
+    names = tuple(f"observable_{k:02d}" for k in range(N_MANY))
+    one = next(iter(small_config.observables.values()))
+    return dataclasses.replace(small_config, observables=dict.fromkeys(names, one))
+
+
+@pytest.fixture(scope="session")
+def many_panel(small_panel: Panel, many_config: DataConfig) -> Panel:
+    """The panel of the small case with `N_MANY` observables."""
+    repeats = -(-N_MANY // small_panel.y.shape[-1])
+
+    def tile(array: np.ndarray) -> np.ndarray:
+        return np.tile(array, (1, 1, repeats))[..., :N_MANY]
+
+    return dataclasses.replace(
+        small_panel,
+        y=tile(small_panel.y),
+        y_clean=tile(small_panel.y_clean),
+        mask=tile(small_panel.mask),
+        y_names=tuple(many_config.observables),
+    )

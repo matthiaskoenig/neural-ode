@@ -6,6 +6,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import Panel
@@ -31,13 +32,26 @@ def test_spread_subjects(small_panel: Panel) -> None:
     assert len(spread_subjects(small_panel.subset("test"), 100)) == 10
 
 
-def test_figures(tmp_path: Path, small_panel: Panel) -> None:
+def test_figures(tmp_path: Path, small_panel: Panel, drawn: dict[str, Figure]) -> None:
     rows = spread_subjects(small_panel, 3)
     dense = np.linspace(small_panel.times[0], small_panel.times[-1], 20)
     plot_fits(tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, 2)), "fits")
     plot_parity(tmp_path / "parity.png", small_panel, small_panel.y, "parity")
-    for name in ("fits.png", "parity.png"):
-        assert (tmp_path / name).stat().st_size > 5000
+    n_obs = len(small_panel.y_names)
+    # a row for every observable, a column for every patient, with the three lines of a panel
+    fits = drawn["fits.png"]
+    assert len(fits.axes) == n_obs * len(rows)
+    assert [axis.get_ylabel() for axis in fits.axes[:: len(rows)]] == list(small_panel.y_names)
+    for axis in fits.axes:
+        assert len(axis.lines) == 2 and len(axis.collections) == 1
+        assert all(np.all(np.isfinite(line.get_ydata())) for line in axis.lines)
+    # a panel per observable, a point per patient and time, on the diagonal of the data against itself
+    parity = [axis for axis in drawn["parity.png"].axes if axis.get_visible()]
+    assert [axis.get_title(loc="left") for axis in parity] == list(small_panel.y_names)
+    for k, axis in enumerate(parity):
+        points = axis.collections[0].get_offsets()
+        assert points.shape == (small_panel.y[..., k].size, 2)
+        np.testing.assert_allclose(points[:, 1], small_panel.y[..., k].ravel())
 
 
 def test_auc_cmax_tmax() -> None:

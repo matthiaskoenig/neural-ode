@@ -67,7 +67,7 @@ def test_dataloading_walkthrough_runs() -> None:
     root = read_studies_config(STUDIES).root
     if not root.exists():
         pytest.skip(f"no local copy of the model repository at {root}")
-    _run(DATALOADING, "CASE = 'apixaban'\nOBSERVABLE = ''")
+    _run(DATALOADING, "CASE = 'apixaban'")
 
 
 def test_mechanistic_walkthrough_runs() -> None:
@@ -77,8 +77,8 @@ def test_mechanistic_walkthrough_runs() -> None:
     """
     _run(
         MECHANISTIC,
-        "DATA = 'absorption'\nOBSERVABLE = ''\nSOURCE = 'simulated'\nSCAN_POINTS = 5\nPATIENTS = 8\n"
-        "FIT_STARTS = 2\nFIT_ITERATIONS = 30\nPROFILE_POINTS = 5\nCURVES = 4",
+        "DATA = 'absorption'\nSOURCE = 'simulated'\nSCAN_POINTS = 5\nSCAN_DOSE_FACTOR = 2.5\nPATIENTS = 8\n"
+        "FIT_STARTS = 2\nFIT_ITERATIONS = 30\nPROFILE_POINTS = 5\nN_PATIENTS = 2",
     )
 
 

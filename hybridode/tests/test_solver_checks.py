@@ -5,10 +5,12 @@ import json
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.evaluation.evaluate import evaluate
+from hybridode.evaluation.figures import FIELD_CHECK_CAPTION
 from hybridode.evaluation.solver_checks import SWAP_SOLVER, function_evaluations, runtime, solver_checks
 from hybridode.setup.config import LearningConfig, override_learning_config
 from hybridode.setup.load import load
@@ -74,7 +76,7 @@ def test_runtime(small_config: DataConfig, short: LearningConfig, small_panel: P
 
 
 def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
-    small_config: DataConfig, short: LearningConfig
+    small_config: DataConfig, short: LearningConfig, small_panel: Panel, drawn: dict[str, Figure]
 ) -> None:
     run = train(small_config, short, variant="neural_ode")
     evaluate(run)
@@ -92,6 +94,17 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     # the figures of the class: the steps of the solver and the field of a Neural ODE, no latent start
     assert {"solver_steps.png", "field_check.png"} <= {path.name for path in run.iterdir()}
     assert not (run / "latent_inputs.png").exists()
+    # the steps: one count per test patient, none of them zero
+    (steps,) = drawn["solver_steps.png"].axes
+    assert sum(bar.get_height() for bar in steps.patches) == len(small_panel.subset("test").x)
+    assert min(bar.get_x() for bar in steps.patches) >= 1
+    # the field: a panel for every observable, finite, and said to be a diagnostic of simulated data
+    field = drawn["field_check.png"]
+    shown = [axis for axis in field.axes if axis.get_visible()]
+    assert [axis.get_title(loc="left") for axis in shown] == list(small_panel.y_names)
+    for axis in shown:
+        assert np.all(np.isfinite(axis.collections[0].get_offsets()))
+    assert FIELD_CHECK_CAPTION in [text.get_text() for text in field.texts]
 
     # a network without a solver has a cost and no solver section
     plain = train(small_config, short)
@@ -106,9 +119,12 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
 
 
 def test_evaluate_draws_the_latent_start_of_a_latent_ode(
-    small_config: DataConfig, short: LearningConfig
+    small_config: DataConfig, short: LearningConfig, small_panel: Panel, drawn: dict[str, Figure]
 ) -> None:
     run = train(small_config, short, variant="latent_ode")
     evaluate(run)
     names = {path.name for path in run.iterdir()}
     assert {"solver_steps.png", "latent_inputs.png"} <= names and "field_check.png" not in names
+    # a row for every component of the latent state, a column for every input of the patient
+    image = drawn["latent_inputs.png"].axes[0].images[0].get_array()
+    assert image.shape == (short.network.latent_size, len(small_panel.x_names)) and np.all(np.isfinite(image))

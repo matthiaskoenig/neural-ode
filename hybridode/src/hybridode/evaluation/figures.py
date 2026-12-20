@@ -2,8 +2,7 @@
 
 All of them use the test patients and the measured points, as the measures do. The curve between the
 measurements appears only where the truth of simulated data is drawn beside it (the extremes, the scans).
-`MAX_OBSERVABLES` observables are drawn at most, the first ones of the configuration, so a model with
-many observables stays readable; the tables have all of them.
+Every observable is drawn, however many there are: a figure never selects from the output vector.
 """
 
 import json
@@ -20,15 +19,10 @@ from hybridode.data.dataset import TEST, Panel
 from hybridode.evaluation.pkpd_metrics import auc
 from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
 
-#: at most this many observables are drawn in a figure with one row or panel per observable
-MAX_OBSERVABLES = 6
-#: the palette of the lines of several observables
+#: the palette of the lines of several observables, which a figure with more of them repeats with a
+#: different line style
 COLORS = ("#2a78d6", "#eb6834", "#2e9d6a", "#8a5cc2", "#c9a227", "#d6477d")
-
-
-def _shown(panel: Panel) -> list[int]:
-    """The columns of the observables which are drawn."""
-    return list(range(min(MAX_OBSERVABLES, len(panel.y_names))))
+LINE_STYLES = ("-", "--", ":", "-.")
 
 
 def _grid(n: int, columns: int = 3) -> tuple[Figure, np.ndarray]:
@@ -68,7 +62,7 @@ def plot_error_over_time(path: Path, panel: Panel, prediction: np.ndarray, title
     The line of the noise is the error of the measurements themselves against the truth, which is what a
     model without error would show at that time. A model is bad where its line leaves that one.
     """
-    shown = _shown(panel)
+    shown = range(len(panel.y_names))
     figure, axes = _grid(len(shown))
     for axis, k in zip(axes.flat, shown, strict=False):
         style_axis(axis)
@@ -105,7 +99,7 @@ def plot_error_by_input(
     A point is a patient, the line the median in four groups of equal size; the error is relative to the
     spread of the population. A rise at the edge of an input is a model which does not reach its extremes.
     """
-    shown = _shown(panel)
+    shown = range(len(panel.y_names))
     errors = patient_errors(panel, prediction, scale)
     n_inputs = len(panel.x_names)
     figure = Figure(figsize=(2.3 * n_inputs + 0.8, 1.9 * len(shown) + 1.0), layout="constrained")
@@ -153,7 +147,7 @@ def plot_calibration(
         levels: How many probabilities are checked.
 
     Returns:
-        For every drawn observable the mean absolute distance from the diagonal.
+        For every observable the mean absolute distance from the diagonal.
     """
     nominal = np.linspace(0.05, 0.99, levels)
     z = norm.ppf(0.5 + nominal / 2)
@@ -162,11 +156,12 @@ def plot_calibration(
     style_axis(axis)
     axis.plot([0, 1], [0, 1], color=MUTED, linewidth=1.0)
     distance = {}
-    for color, k in zip(COLORS, _shown(panel), strict=False):
+    for k in range(len(panel.y_names)):
+        color, style = COLORS[k % len(COLORS)], LINE_STYLES[(k // len(COLORS)) % len(LINE_STYLES)]
         mask = panel.mask[..., k]
         ratio = np.abs(panel.y[..., k] - prediction[..., k])[mask] / sigma[..., k][mask]
         empirical = np.asarray([np.mean(ratio <= level) for level in z])
-        axis.plot(nominal, empirical, color=color, linewidth=1.5, label=panel.y_names[k])
+        axis.plot(nominal, empirical, color=color, linestyle=style, linewidth=1.5, label=panel.y_names[k])
         distance[panel.y_names[k]] = float(np.mean(np.abs(empirical - nominal)))
     axis.set_xlabel("probability of the interval", fontsize=8, color=INK)
     axis.set_ylabel("share of the measurements inside", fontsize=8, color=INK)
@@ -179,7 +174,7 @@ def plot_calibration(
 
 def plot_pkpd_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
     """AUC, Cmax and tmax of the predicted curve against those of the simulated one, one point per patient."""
-    shown = _shown(panel)
+    shown = range(len(panel.y_names))
     figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
     axes = figure.subplots(len(shown), 3, squeeze=False)
     for i, k in enumerate(shown):
@@ -244,7 +239,7 @@ def plot_scans(
         title: Title of the figure.
     """
     n_levels = inputs.shape[1]
-    shown = list(range(min(MAX_OBSERVABLES, len(y_names))))
+    shown = range(len(y_names))
     figure = Figure(figsize=(2.5 * len(x_names) + 0.8, 1.8 * len(shown) + 1.2), layout="constrained")
     axes = figure.subplots(len(shown), len(x_names), sharex=True, squeeze=False)
     alphas = np.linspace(0.35, 1.0, n_levels)
@@ -360,10 +355,19 @@ def field_values(network, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
     return true[:, 1:-1].reshape(-1, n), np.asarray(learned)[:, 1:-1].reshape(-1, n)
 
 
+#: what the figure of the field is: said in the figure itself, so that it is not read as a result
+FIELD_CHECK_CAPTION = (
+    "diagnostic: the learned field against the truth, for simulated data only, never a training target"
+)
+
+
 def plot_field_check(
     path: Path, true: np.ndarray, learned: np.ndarray, y_names: tuple[str, ...], title: str
 ) -> None:
     """The learned right-hand side against the derivative of the true curve, on the true states.
+
+    A diagnostic, not a measure of the model: it checks the learned field against the truth, which exists
+    for simulated data only, and the field is never trained on it (the training target is the curve).
 
     Both are in the units of the network (standardized observables, time scaled to the data window): the
     derivative of the simulated values by finite differences, and the field evaluated at the simulated
@@ -376,7 +380,7 @@ def plot_field_check(
         y_names: Names of the observables.
         title: Title of the figure.
     """
-    shown = list(range(min(MAX_OBSERVABLES, len(y_names))))
+    shown = range(len(y_names))
     figure, axes = _grid(len(shown))
     for axis, k in zip(axes.flat, shown, strict=False):
         style_axis(axis)
@@ -387,6 +391,7 @@ def plot_field_check(
         axis.set_xlabel("derivative of the simulated curve", fontsize=7, color=INK)
     axes[0, 0].set_ylabel("learned field", fontsize=8, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    figure.supxlabel(FIELD_CHECK_CAPTION, fontsize=7, color=MUTED)
     save_figure(figure, path)
 
 

@@ -36,11 +36,11 @@ from hybridode.mechanistic.predict import Predictor, solver_settings
 from hybridode.shared.fit_metrics import fit_tables
 from hybridode.shared.fit_plots import (
     plot_bland_altman,
-    plot_curves,
-    plot_each_curve,
+    plot_curve_grid,
+    plot_each_mapping,
     plot_goodness_of_fit,
     plot_residual_boxplot,
-    select_curves,
+    select_runs,
 )
 
 KINDS = {"train": "training", "valid": "validation"}
@@ -222,7 +222,7 @@ def test_tables_are_written(objective, fitted, tmp_path: Path) -> None:
     assert header[:3] == ["parameter", "value", "unit"]
 
 
-def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path) -> None:
+def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path, drawn) -> None:
     data = setup[0]
     best = fitted.best.theta
     prediction = np.asarray(predictor(best))
@@ -230,8 +230,8 @@ def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path
     plot_goodness_of_fit(tmp_path / "gof.png", data, prediction, tables, "t")
     plot_bland_altman(tmp_path / "ba.png", data, prediction, tables, "t")
     plot_residual_boxplot(tmp_path / "box.png", data, prediction, "t")
-    plot_curves(tmp_path / "curves.png", data, prediction, select_curves(data, 5), "t")
-    assert plot_each_curve(tmp_path / "each", data, prediction, select_curves(data, 3)) == 3
+    plot_curve_grid(tmp_path / "curves.png", data, prediction, select_runs(data, 3), "t")
+    assert plot_each_mapping(tmp_path / "each", data, prediction) == len(data.mappings)
     plot_traces(tmp_path / "traces.png", fitted, "t")
     plot_waterfall(tmp_path / "waterfall.png", fitted, "t")
     plot_cost_bar(tmp_path / "cost.png", data, prediction, "t")
@@ -244,3 +244,12 @@ def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path
     assert {"gof.png", "ba.png", "box.png", "curves.png", "traces.png", "waterfall.png"} <= written
     assert {"cost.png", "profiles.png", "recovery.png", "profile_Emax.png"} <= written
     assert all(p.stat().st_size > 3000 for p in tmp_path.rglob("*.png"))
+    # what the figures hold: a row for every observable, a line for every run of the multistart, a panel
+    # for every parameter
+    assert len(drawn["curves.png"].axes) == len(data.observables) * len(select_runs(data, 3))
+    assert len(drawn["traces.png"].axes[0].lines) == len(fitted.runs)
+    waterfall = drawn["waterfall.png"].axes[0].lines[0]
+    assert len(waterfall.get_ydata()) == len(fitted.runs) and list(waterfall.get_ydata()) == sorted(
+        waterfall.get_ydata()
+    )
+    assert len([axis for axis in drawn["profiles.png"].axes if axis.get_visible()]) == len(profiles)

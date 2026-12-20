@@ -42,16 +42,17 @@ from hybridode.setup.load import load
 from hybridode.shared.fit_metrics import fit_tables
 from hybridode.shared.fit_plots import (
     plot_bland_altman,
-    plot_curves,
+    plot_curve_grid,
     plot_goodness_of_fit,
     plot_residual_boxplot,
+    select_runs,
 )
 from hybridode.shared.metrics import panel_metrics, skill_score
 
 #: the kind of the curves of every part of the split in the tables and figures of the fit
 KINDS = {TRAIN: "training", VALID: "validation", TEST: "test"}
-#: how many test curves the figure of time courses draws
-N_CURVES = 12
+#: the simulations (columns) of the figure of the time courses; its rows are all observables
+N_PATIENTS = 4
 
 
 def split_metrics(
@@ -185,11 +186,13 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         f"noise `{learning.training.noise}`; the measures below are not the loss it optimized",
         "- tables of the measures at the measured points: `metrics.tsv`, `metrics_observables.tsv`, "
         "`metrics_mappings.tsv`",
-        "- figures: `goodness_of_fit.png`, `bland_altman.png`, `residual_boxplot.png`, `curves.png` (the "
-        "measured points), `test_fits.png` and `curve_parity.png` (the curve against the truth)",
+        "- figures: `goodness_of_fit.png`, `bland_altman.png`, `residual_boxplot.png`, `curves.png` (every "
+        "observable, the measured points), `test_fits.png` and `curve_parity.png` (the curve against the "
+        "truth)",
         "- where and how the model is wrong: `error_over_time.png`, `error_by_input.png`, `calibration.png`, "
         "`pkpd_parity.png`, `extremes.png`, `scans.png` (with the model file); models which solve an ODE add "
-        "`solver_steps.png`, the latent ODE `latent_inputs.png` and the Neural ODE `field_check.png`",
+        "`solver_steps.png`, the latent ODE `latent_inputs.png` and the Neural ODE `field_check.png` (a "
+        "diagnostic against the truth of simulated data, never a training target)",
     ]
     (directory / "report.md").write_text(
         render_report(
@@ -219,9 +222,7 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     plot_goodness_of_fit(directory / "goodness_of_fit.png", fit, points, tables, title)
     plot_bland_altman(directory / "bland_altman.png", fit, points, tables, title)
     plot_residual_boxplot(directory / "residual_boxplot.png", fit, points, title)
-    test_curves = np.flatnonzero(fit.curve_kind == fit.kinds.index(KINDS[TEST]))
-    chosen = np.linspace(0, len(test_curves) - 1, min(N_CURVES, len(test_curves))).astype(int)
-    plot_curves(directory / "curves.png", fit, points, test_curves[chosen], title)
+    plot_curve_grid(directory / "curves.png", fit, points, select_runs(fit, N_PATIENTS, KINDS[TEST]), title)
     plot_parity(directory / "curve_parity.png", test, predictions[TEST], f"{title}, curve against the truth")
 
     # where and how the model is wrong, for every model

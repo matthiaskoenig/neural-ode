@@ -219,12 +219,29 @@ def plot_residual_boxplot(path: Path, data: FitData, prediction: np.ndarray, tit
     save_figure(figure, path)
 
 
-def select_curves(data: FitData, n: int) -> np.ndarray:
-    """`n` curves spread over the curves of the data, for a figure of time courses."""
-    return np.linspace(0, len(data.curve_names) - 1, min(n, len(data.curve_names))).round().astype(int)
+def select_runs(data: FitData, n: int, kind: str | None = None) -> np.ndarray:
+    """`n` simulations of the data, spread over what is set first, as the columns of a figure of curves.
+
+    A simulation is a patient of a panel or a treatment group of a study; they are ordered by the first value
+    which is set at their start, which is the dose for a patient of a panel. Only those with a curve of
+    the kind are taken, all of them if there are fewer than `n`; the number of observables is never
+    limited, a figure of time courses has all of them as rows.
+
+    Args:
+        data: The data.
+        n: How many simulations.
+        kind: Kind of the curves which count (`training`, `test`, ...), any by default.
+    """
+    with_curves = (
+        data.curve_run if kind is None else data.curve_run[data.curve_kind == data.kinds.index(kind)]
+    )
+    runs = np.unique(with_curves)
+    first = [next(iter(data.runs[r].changes.values()), 0.0) for r in runs]
+    runs = runs[np.argsort(first, kind="stable")]
+    return runs[np.linspace(0, len(runs) - 1, min(n, len(runs))).round().astype(int)]
 
 
-def _draw_curve(axis, data: FitData, prediction: np.ndarray, curve: int) -> list:
+def _draw_curve(axis, data: FitData, prediction: np.ndarray, curve: int, alpha: float = 1.0) -> list:
     """The measurements, the error bars, the prediction and what else is known of one curve."""
     rows = np.flatnonzero(data.curve == curve)
     rows = rows[np.argsort(data.time[rows])]
@@ -241,6 +258,7 @@ def _draw_curve(axis, data: FitData, prediction: np.ndarray, curve: int) -> list
             fmt="none",
             ecolor=MUTED,
             elinewidth=0.8,
+            alpha=alpha,
             zorder=2,
         )
     handles = [
@@ -251,15 +269,22 @@ def _draw_curve(axis, data: FitData, prediction: np.ndarray, curve: int) -> list
             color=MUTED if many else INK,
             edgecolors="white",
             linewidths=0 if many else 0.5,
+            alpha=alpha,
             zorder=3,
         ),
-        axis.plot(time, prediction[rows], color=NETWORK, linewidth=1.8, zorder=4)[0],
+        axis.plot(time, prediction[rows], color=NETWORK, linewidth=1.8, alpha=alpha, zorder=4)[0],
     ]
     if np.isfinite(data.truth[rows]).any():
-        handles.append(axis.plot(time, data.truth[rows], color=MECHANISTIC, linestyle="--", linewidth=1.3)[0])
+        handles.append(
+            axis.plot(time, data.truth[rows], color=MECHANISTIC, linestyle="--", linewidth=1.3, alpha=alpha)[
+                0
+            ]
+        )
     elif np.isfinite(data.published[rows]).any():
         handles.append(
-            axis.plot(time, data.published[rows], color=MECHANISTIC, linestyle="--", linewidth=1.3)[0]
+            axis.plot(
+                time, data.published[rows], color=MECHANISTIC, linestyle="--", linewidth=1.3, alpha=alpha
+            )[0]
         )
     return handles
 
@@ -269,46 +294,77 @@ def _legend_names(data: FitData) -> list[str]:
     return ["measurements", "prediction", third]
 
 
-def plot_curves(path: Path, data: FitData, prediction: np.ndarray, curves: np.ndarray, title: str) -> None:
-    """The time courses of some curves in one figure, with the truth or the published prediction."""
-    columns = min(4, len(curves))
-    rows = -(-len(curves) // columns)
-    figure = Figure(figsize=(3.2 * columns, 2.4 * rows + 0.8), layout="constrained")
-    axes = figure.subplots(rows, columns, squeeze=False)
+def _run_label(data: FitData, run: int) -> str:
+    """The name of a simulation in a title: what is set at its start, the dose first."""
+    changes = ", ".join(f"{name} {value:.3g}" for name, value in list(data.runs[run].changes.items())[:2])
+    return f"run {run}" + (f": {changes}" if changes else "")
+
+
+def plot_curve_grid(path: Path, data: FitData, prediction: np.ndarray, runs: np.ndarray, title: str) -> None:
+    """The time courses of some simulations in one figure: a row per observable, a column per simulation.
+
+    Every observable of the data is a row, whatever their number; only the number of columns is chosen
+    (`select_runs`). A cell stays empty where the simulation has no curve of that observable, which is
+    the usual case for the treatment groups of studies.
+
+    Args:
+        path: File of the figure.
+        data: The data.
+        prediction: Prediction of every point of `data`.
+        runs: Indices in `data.runs` of the columns.
+        title: Title of the figure.
+    """
+    n_rows, n_columns = len(data.observables), len(runs)
+    figure = Figure(figsize=(2.6 * n_columns + 0.8, 1.9 * n_rows + 1.0), layout="constrained")
+    axes = figure.subplots(n_rows, n_columns, squeeze=False)
     handles: list = []
-    for axis, curve in zip(axes.ravel(), curves, strict=False):
-        handles = _draw_curve(axis, data, prediction, int(curve))
-        axis.set_title(data.curve_names[int(curve)], fontsize=7, color=INK, loc="left")
-        axis.set_xlabel("time", fontsize=7, color=INK)
-    for axis in axes.ravel()[len(curves) :]:
-        axis.set_visible(False)
+    for j, run in enumerate(runs):
+        axes[0, j].set_title(_run_label(data, int(run)), fontsize=7, color=INK, loc="left")
+        for k, name in enumerate(data.observables):
+            axis = axes[k, j]
+            style_axis(axis)
+            for curve in np.flatnonzero((data.curve_run == run) & (data.curve_observable == k)):
+                handles = _draw_curve(axis, data, prediction, int(curve))
+            if j == 0:
+                axis.set_ylabel(name, fontsize=7, color=INK)
+            if k == n_rows - 1:
+                axis.set_xlabel("time", fontsize=7, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    figure.legend(
-        handles,
-        _legend_names(data)[: len(handles)],
-        loc="outside lower center",
-        ncols=3,
-        frameon=False,
-        fontsize=8,
-    )
+    if handles:
+        figure.legend(
+            handles,
+            _legend_names(data)[: len(handles)],
+            loc="outside lower center",
+            ncols=3,
+            frameon=False,
+            fontsize=8,
+        )
     save_figure(figure, path)
 
 
-def plot_each_curve(
-    directory: Path, data: FitData, prediction: np.ndarray, curves: np.ndarray | None = None
-) -> int:
-    """One file per curve in `directory`, named by the curve; all curves unless some are given.
+def plot_each_mapping(directory: Path, data: FitData, prediction: np.ndarray) -> int:
+    """One file per mapping in `directory`, named by the mapping, as the report of 0.7.0 has them.
+
+    A mapping is the series of a study or the observable of a dose group: its curves are drawn in one
+    axis, the more transparent the more there are. The study or the dose group is in the title and the
+    file name, so that a figure can be traced back.
 
     Returns:
-        The number of files written.
+        The number of files written, which is the number of mappings with a curve.
     """
-    chosen = np.arange(len(data.curve_names)) if curves is None else np.asarray(curves)
-    for curve in chosen:
+    written = 0
+    for mapping, name in enumerate(data.mappings):
+        curves = np.flatnonzero(data.curve_mapping == mapping)
+        if not len(curves):
+            continue
         figure = Figure(figsize=(4.6, 3.4), layout="constrained")
         axis = figure.subplots()
-        handles = _draw_curve(axis, data, prediction, int(curve))
-        name = data.curve_names[int(curve)]
-        axis.set(xlabel="time", title=name)
+        alpha = float(np.clip(6 / len(curves), 0.15, 1.0))
+        handles = []
+        for curve in curves:
+            handles = _draw_curve(axis, data, prediction, int(curve), alpha)
+        label = data.labels[int(data.mapping_label[mapping])]
+        axis.set(xlabel="time", title=f"{label}: {name} ({len(curves)} curves)")
         axis.title.set(fontsize=8, color=INK)
         figure.legend(
             handles,
@@ -318,6 +374,7 @@ def plot_each_curve(
             frameon=False,
             fontsize=7,
         )
-        safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in name)
-        save_figure(figure, directory / f"{safe}.png")
-    return len(chosen)
+        safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in f"{label}--{name}")
+        save_figure(figure, directory / f"{written:03d}-{safe}.png")
+        written += 1
+    return written

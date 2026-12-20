@@ -207,7 +207,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     test patients: adds `test` and `evaluation` to `metrics.json`, writes `report.md`, the three
     tables `metrics.tsv`, `metrics_observables.tsv` and `metrics_mappings.tsv` of `shared/fit_metrics.py` per
     kind (training, validation, test) and the figures `goodness_of_fit.png`, `bland_altman.png`,
-    `residual_boxplot.png`, `curves.png`, `test_fits.png` and `curve_parity.png`; `split_metrics` is the one
+    `residual_boxplot.png`, `curves.png` (a row for every observable, `N_PATIENTS` columns), `test_fits.png` and `curve_parity.png`; `split_metrics` is the one
     set of measures for every part of the split, and only measured points are evaluated: RMSE, MAE, fold
     errors, coverage, AUC, Cmax, tmax, the noise floor of the generating model with the skill against it, and
     for simulated data the error against the truth at the measured points and, apart, the curve error
@@ -328,12 +328,13 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   why this case is the one where the initial value of D and E may come from the input vector.
 - `notebooks/walkthrough_mechanistic_ode.ipynb`: variant A, the baseline. Its setup step shows what
   the model does before it is fitted (one patient, the states behind the observables, dose dependence,
-  covariate scans, sensitivities with `jax.grad`, time per simulated patient), which has no counterpart
+  covariate scans, sensitivities with `jax.jacrev`, observables by inputs, time per simulated patient), which has no counterpart
   in the report of 0.7.0. Its tuning step is model fitting (multistart, traces, waterfall, cost per
   mapping, profiles, identifiability, Fisher information, and for Simulated Data the recovery of the
   true parameters) and then model validation. Its evaluation step writes the three tables and the
-  figures of 0.7.0 with the classical PK/PD measures and puts the prediction of the authors beside
-  ours. `FIT_STARTS` and `FIT_ITERATIONS` are its budget, `SCAN_POINTS` and `PROFILE_POINTS` its
+  figures of 0.7.0 with the classical PK/PD measures (a figure per mapping in `curves/` of the stage folder, the
+  page shows the count) and puts the prediction of the authors beside ours. Every figure of the setup covers
+  all observables. `FIT_STARTS` and `FIT_ITERATIONS` are its budget, `SCAN_POINTS`, `SCAN_DOSE_FACTOR` and `PROFILE_POINTS` its
   figures. Both sources run the same code; only the truth columns and the recovery exist for Simulated
   Data. Study Data needs the local copy of the measurements and a case with `[fit.parameters]`, so the
   test runs Simulated Data on absorption only, and the fit of the 24 parameters of apixaban is run by

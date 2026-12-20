@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.data.config import ConfigError, DataConfig, override_data_config, read_data_config
 from hybridode.setup.config import LearningConfig, override_learning_config, read_learning_config
@@ -149,7 +150,9 @@ def _study(tmp_path: Path, **budget: object) -> TuningConfig:
     )
 
 
-def test_study(small_config: DataConfig, tiny: LearningConfig, tmp_path: Path) -> None:
+def test_study(
+    small_config: DataConfig, tiny: LearningConfig, tmp_path: Path, drawn: dict[str, Figure]
+) -> None:
     """A study of the SimpleNN-Surrogate: trials, files, figures, repetition and record."""
     tuning = _study(tmp_path, time_limit=600)
     directory = run_study(small_config, tiny, tuning)
@@ -183,7 +186,12 @@ def test_study(small_config: DataConfig, tiny: LearningConfig, tmp_path: Path) -
         "axis-network.width.png",
         "learning-curves.png",
     }
-    assert all(path.is_file() and path.stat().st_size > 1000 for path in figures)
+    assert all(path.is_file() for path in figures)
+    # a point for every finished trial in the figure of a quantity, a panel for every trial in the curves
+    done = [trial for trial in study["trials"] if trial["status"] == "ok"]
+    assert len(drawn["axis-network.width.png"].axes[0].collections[0].get_offsets()) == len(done)
+    panels = [axis for axis in drawn["learning-curves.png"].axes if axis.get_visible()]
+    assert len(panels) == len(study["trials"])
 
     result = repeat(directory, n_seeds=2)
     assert result["trial"] == best["trial"] and result["seeds"] == [0, 1]

@@ -213,7 +213,10 @@ def _figures(
         ("scans", f"Scans of the inputs, model and network (seed {seed})"),
         ("solver_steps", f"Solver steps of the test patients (seed {seed})"),
         ("latent_inputs", f"The initial latent state and the inputs (seed {seed})"),
-        ("field_check", f"The learned field against the derivative of the simulated curve (seed {seed})"),
+        (
+            "field_check",
+            f"Diagnostic: learned field against the simulated derivative, simulated data only (seed {seed})",
+        ),
     ):
         copy(final_runs[0] / f"{label}.png", "evaluation", label.replace("_", "-"), caption)
     file = f"{name}--seed-spread.png"

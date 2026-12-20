@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.data.config import DataConfig
 from hybridode.setup.config import LearningConfig, override_learning_config
@@ -32,7 +33,9 @@ def test_share_of_the_training_patients() -> None:
         share_of_training(split, 0.1)
 
 
-def test_learning_curve(small_config: DataConfig, small_learning: LearningConfig, tmp_path: Path) -> None:
+def test_learning_curve(
+    small_config: DataConfig, small_learning: LearningConfig, tmp_path: Path, drawn: dict[str, Figure]
+) -> None:
     """The best trial on growing shares: the runs see the patients of their share, and only those."""
     tiny = override_learning_config(
         small_learning,
@@ -70,7 +73,14 @@ def test_learning_curve(small_config: DataConfig, small_learning: LearningConfig
         assert run["subjects"]["train"] == point["n_train"] and run["training_seed"] == 1
     figure = tmp_path / "curve.png"
     plot_learning_curve(figure, result, "a test")
-    assert figure.stat().st_size > 1000
+    (axis,) = drawn["curve.png"].axes
+    shares = [point["n_train"] for point in result["points"] if point["train_loss"]["mean"] is not None]
+    assert len(axis.containers) == 2  # the training and the validation patients
+    for container, key in zip(axis.containers, ("train_loss", "valid_loss"), strict=True):
+        assert list(container.lines[0].get_xdata()) == shares
+        means = [point[key]["mean"] for point in result["points"] if point["train_loss"]["mean"] is not None]
+        np.testing.assert_allclose(np.asarray(container.lines[0].get_ydata(), dtype=float), means)
+        assert container.get_label() in ("training patients", "validation patients")
 
     with pytest.raises(ValueError, match="increasing"):
         learning_curve(directory, shares=(1.0, 0.5))
