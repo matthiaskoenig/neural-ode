@@ -9,8 +9,11 @@ import numpy as np
 
 from hybridode.data.dataset import TEST, Panel
 
-#: shares of predictions within these factors of the measurement are reported
+#: shares of predictions within these factors of the measurement and of the measurements within these
+#: widths of the error model (standard deviations) are reported, unless the caller passes the thresholds
+#: of `configs/evaluation/layer1.toml`
 FACTORS = (1.25, 1.5, 2.0)
+SDS = (1.0, 2.0)
 
 
 def rmse(prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray | None = None) -> float:
@@ -64,7 +67,11 @@ def skill_score(error: float, error_base: float) -> float:
 
 
 def fold_errors(
-    prediction: np.ndarray, reference: np.ndarray, mask: np.ndarray, floor: float
+    prediction: np.ndarray,
+    reference: np.ndarray,
+    mask: np.ndarray,
+    floor: float,
+    factors: tuple[float, ...] = FACTORS,
 ) -> dict[str, float]:
     """The multiplicative error of the predictions against the measurements of one observable.
 
@@ -77,14 +84,15 @@ def fold_errors(
         the whole); `afe`, the average absolute fold error (1 is perfect, 2 means a factor of two on
         average); `log_rmse`, the root mean square error of the logarithms; `nae`, the normalized
         absolute error, the mean of `|prediction - reference| / reference` (a mean, not a sum); and
-        `within_1.25`, `within_1.5` and `within_2`, the shares of points within that factor in either
-        direction. All are `nan` where no measurement reaches the floor.
+        `within_<factor>` (by default `within_1.25`, `within_1.5` and `within_2`), the shares of points
+        within each of the `factors` in either direction. All are `nan` where no measurement reaches
+        the floor.
     """
     keep = mask & (reference >= floor) & (reference > 0)
     if not keep.any():
         return {
             key: float("nan")
-            for key in ("gmfe", "afe", "log_rmse", "nae", *(f"within_{f:g}" for f in FACTORS))
+            for key in ("gmfe", "afe", "log_rmse", "nae", *(f"within_{f:g}" for f in factors))
         } | {"n": 0}
     reference, prediction = reference[keep], np.maximum(prediction[keep], max(floor, np.finfo(float).tiny))
     log_fold = np.log(prediction / reference)
@@ -94,21 +102,25 @@ def fold_errors(
         "afe": float(np.exp(np.abs(log_fold).mean())),
         "log_rmse": float(np.sqrt(np.mean(log_fold**2))),
         "nae": float(np.mean(np.abs(prediction - reference) / reference)),
-        **{f"within_{f:g}": float(np.mean(np.abs(log_fold) <= np.log(f))) for f in FACTORS},
+        **{f"within_{f:g}": float(np.mean(np.abs(log_fold) <= np.log(f))) for f in factors},
     }
 
 
 def coverage(
-    prediction: np.ndarray, reference: np.ndarray, sigma: np.ndarray, mask: np.ndarray
+    prediction: np.ndarray,
+    reference: np.ndarray,
+    sigma: np.ndarray,
+    mask: np.ndarray,
+    widths: tuple[float, ...] = SDS,
 ) -> dict[str, float]:
-    """The shares of the measurements within one and within two standard deviations of the prediction.
+    """The shares of the measurements within `widths` standard deviations of the prediction (one and two).
 
     Under the error model which produced the data they are 0.68 and 0.95. Shares far from these say
     that the error model is too narrow or too wide; they say nothing about the shape of a profile,
     because the points of one patient are not independent.
     """
     z = np.abs(reference - prediction)[mask] / sigma[mask]
-    return {"coverage_1sd": float(np.mean(z <= 1.0)), "coverage_2sd": float(np.mean(z <= 2.0))}
+    return {f"coverage_{width:g}sd": float(np.mean(z <= width)) for width in widths}
 
 
 def panel_metrics(
@@ -117,6 +129,8 @@ def panel_metrics(
     floors: np.ndarray | None = None,
     sigma: np.ndarray | None = None,
     scale: np.ndarray | None = None,
+    factors: tuple[float, ...] = FACTORS,
+    widths: tuple[float, ...] = SDS,
 ) -> dict:
     """Errors of the predictions of the patients of one part of the split, per observable.
 
@@ -132,6 +146,8 @@ def panel_metrics(
             `r2_truth` relate to, normally that of the population (`data.dataset.population_scale`), so that
             the numbers of different parts of the split are comparable; by default the standard
             deviation of the simulated values of the patients of `panel`.
+        factors: The factors of the shares within a fold error.
+        widths: The widths of the coverage, in standard deviations.
 
     Returns:
         `split` and `n_subjects` of the patients, `optimistic` (true for every part but the test patients:
@@ -172,10 +188,10 @@ def panel_metrics(
         }
         if floors is not None:
             observables[name]["fold"] = fold_errors(
-                prediction[..., k], panel.y[..., k], mask, float(floors[k])
+                prediction[..., k], panel.y[..., k], mask, float(floors[k]), factors
             )
         if sigma is not None:
-            observables[name] |= coverage(prediction[..., k], panel.y[..., k], sigma[..., k], mask)
+            observables[name] |= coverage(prediction[..., k], panel.y[..., k], sigma[..., k], mask, widths)
     return {
         "split": str(parts[0]),
         "n_subjects": len(panel.x),

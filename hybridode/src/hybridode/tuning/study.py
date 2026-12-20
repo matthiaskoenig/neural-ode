@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from hybridode.data.config import DataConfig
+from hybridode.data.config import DataConfig, override_data_config
 from hybridode.data.dataset import Panel
 from hybridode.data.io import dataset, runs_dir
 from hybridode.setup.config import LearningConfig, check_output, check_variant, override_learning_config
@@ -110,7 +110,18 @@ def run_study(
     panel = dataset(data, regenerate)
     # check the whole study before the first trial trains
     points = sample(tuning)
-    configs = [override_learning_config(learning, {**tuning.fixed, **values}) for values in points]
+    # a quantity of `[numerics]` belongs to the data file, every other to the network file
+    settings = []
+    for values in points:
+        both = {**tuning.fixed, **values}
+        numerics = {key: value for key, value in both.items() if key.startswith("numerics.")}
+        network = {key: value for key, value in both.items() if key not in numerics}
+        settings.append(
+            (
+                override_data_config(data, numerics) if numerics else data,
+                override_learning_config(learning, network),
+            )
+        )
     started = datetime.now().astimezone()
     directory = (
         runs_dir() / data.name / learning.name / "studies" / kind / f"{tuning.name}-{started:%Y%m%d-%H%M%S}"
@@ -135,10 +146,10 @@ def run_study(
         },
         "trials": trials,
     }
-    for i, (values, trial_learning) in enumerate(zip(points, configs, strict=True)):
-        run = new_run(data, trial_learning, variant, output, directory=directory / f"trial-{i:03d}")
+    for i, (values, (trial_data, trial_learning)) in enumerate(zip(points, settings, strict=True)):
+        run = new_run(trial_data, trial_learning, variant, output, directory=directory / f"trial-{i:03d}")
         update_record(run, study=tuning.name, trial=i, values=values)
-        entry = run_trial(run, data, trial_learning, panel, variant, output, tuning.time_limit)
+        entry = run_trial(run, trial_data, trial_learning, panel, variant, output, tuning.time_limit)
         trials.append({"trial": i, "values": values} | entry)
         (directory / "study.json").write_text(json.dumps(summary, indent=2) + "\n")
         logger.info("trial %d of %d: %s", i + 1, tuning.trials, entry["failure"] or entry["select_loss"])

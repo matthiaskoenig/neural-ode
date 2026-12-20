@@ -131,7 +131,6 @@ def test_time_is_an_input_of_the_right_hand_side_if_asked(
     [
         ("horizons = [0.5, 0.25, 1.0]", "must increase"),
         ("horizons = [0.5, 0.75]", "end with 1"),
-        ("rtol = 0.0", "rtol and atol"),
     ],
 )
 def test_invalid_settings_are_errors(ode_network: Path, tmp_path: Path, text: str, message: str) -> None:

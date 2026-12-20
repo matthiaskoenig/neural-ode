@@ -15,10 +15,16 @@ import jax.numpy as jnp
 import numpy as np
 from sbml2jax.model import JaxModel, Segment, SolverSettings
 
+from hybridode.data.config import Numerics
 from hybridode.data.fitdata import FitData
 
 #: runs simulated at once
 BATCH = 64
+
+
+def solver_settings(numerics: Numerics) -> SolverSettings:
+    """The solver of the mechanistic model with the `[numerics]` of the data file, as the networks have it."""
+    return SolverSettings(rtol=numerics.rtol, atol=numerics.atol, max_steps=numerics.max_steps)
 
 
 @dataclass(frozen=True)

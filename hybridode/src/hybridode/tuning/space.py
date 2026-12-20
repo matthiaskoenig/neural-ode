@@ -6,6 +6,7 @@ file) and the quantities which are held at one value (`[fixed]`).
 """
 
 import math
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -78,7 +79,15 @@ def read_tuning_config(path: Path) -> TuningConfig:
         ConfigError: A table or key is missing or has a value which cannot be used.
     """
     path = Path(path)
-    text = path.read_text()
+    return parse_tuning_config(path.read_text(), path.name)
+
+
+def parse_tuning_config(text: str, source: str = "tuning.toml") -> TuningConfig:
+    """The study from the text of a file of `configs/tuning/`, checked.
+
+    Raises:
+        ConfigError: A table or key is missing or has a value which cannot be used.
+    """
     raw = tomllib.loads(text)
     try:
         budget = raw["budget"]
@@ -106,7 +115,30 @@ def read_tuning_config(path: Path) -> TuningConfig:
             text=text,
         )
     except KeyError as error:
-        raise ConfigError(f"{path.name}: missing {error}") from error
+        raise ConfigError(f"{source}: missing {error}") from error
+
+
+def override_budget(
+    base: TuningConfig, trials: int | None = None, time_limit: float | None = None
+) -> TuningConfig:
+    """The study with another budget, which is what makes a walk-through quick.
+
+    Only the number of trials and the time of a trial change. The search space, the roles and the fixed
+    quantities are the scientific statement of a round and stay as the file has them; the text of the
+    result is the text of the file with the two lines of `[budget]` replaced, comments kept.
+
+    Raises:
+        ConfigError: The budget cannot be used.
+    """
+    text = base.text
+    for key, value in (("trials", trials), ("time_limit", time_limit)):
+        if value is None:
+            continue
+        shown = str(int(value)) if key == "trials" else f"{float(value):g}"
+        text, count = re.subn(rf"^{key}\s*=\s*[^#\n]*", f"{key} = {shown} ", text, flags=re.MULTILINE)
+        if count == 0:
+            text = text.replace("[budget]\n", f"[budget]\n{key} = {shown}\n", 1)
+    return parse_tuning_config(text, base.name)
 
 
 def _parameter(key: str, table: dict) -> Parameter:

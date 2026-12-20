@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from hybridode.data.config import ConfigError, DataConfig
+from hybridode.data.config import ConfigError, DataConfig, override_data_config, read_data_config
 from hybridode.setup.config import LearningConfig, override_learning_config, read_learning_config
+from hybridode.setup.load import load
 from hybridode.tuning.numerics import check_numerics
 from hybridode.tuning.record import write_record
 from hybridode.tuning.repeat import repeat
-from hybridode.tuning.space import Parameter, TuningConfig, read_tuning_config, sample
+from hybridode.tuning.space import Parameter, TuningConfig, override_budget, read_tuning_config, sample
 from hybridode.tuning.study import best_trial, classify, failures, read_study, run_study
 from hybridode.tuning.study_plots import plot_study
 
@@ -106,6 +107,21 @@ def test_override(small_learning: LearningConfig, tmp_path: Path) -> None:
         override_learning_config(small_learning, {"network.activation": "sine"})
     with pytest.raises(ConfigError, match="table"):
         override_learning_config(small_learning, {"width": 3})
+
+
+def test_override_budget_changes_the_budget_only(tmp_path: Path) -> None:
+    """A walk-through overrides trials and time_limit of a round; its space, roles and comments stay."""
+    base = read_tuning_config(CONFIGS / "tuning" / "capacity.toml")
+    quick = override_budget(base, trials=3, time_limit=60)
+    assert (quick.trials, quick.time_limit) == (3, 60.0)
+    assert quick.space == base.space and quick.fixed == base.fixed and quick.sampler_seed == base.sampler_seed
+    assert "# seconds of one trial" in quick.text and "trials = 3" in quick.text
+    # the trials of a smaller budget are the first of the larger one
+    assert sample(quick) == sample(base)[:3]
+    # a file without a time limit gets one
+    bare = _write(tmp_path / "bare.toml", base.text.replace("time_limit = 1800", ""))
+    assert read_tuning_config(bare).time_limit is None
+    assert override_budget(read_tuning_config(bare), time_limit=5).time_limit == 5.0
 
 
 def test_classify() -> None:
@@ -239,9 +255,32 @@ def test_study_of_a_variant_with_a_solver(
     )
     assert "- Solver: up to" in write_record(directory).read_text()
 
-    limited = override_learning_config(tiny, {"network.max_steps": 1})
-    failed = read_study(run_study(small_config, limited, _study(tmp_path, trials=1), variant))
+    limited = override_data_config(small_config, {"numerics.max_steps": 1})
+    failed = read_study(run_study(limited, tiny, _study(tmp_path, trials=1), variant))
     assert failed["trials"][0]["failure"] == "step_limit"
+
+
+def test_the_tolerances_of_a_trial_are_a_quantity_of_the_data_file(
+    small_config: DataConfig, tiny: LearningConfig, tmp_path: Path
+) -> None:
+    """A study of the numerics overrides `[numerics]` of the data file, which the model of the trial reads."""
+    text = (
+        'name = "numerics"\ngoal = "g"\n[budget]\ntrials = 2\n'
+        '[space."numerics.rtol"]\nrole = "scientific"\nkind = "log"\nlow = 1e-5\nhigh = 1e-2\n'
+        '[fixed]\n"training.select" = "mse"\n"numerics.max_steps" = 8192\n'
+    )
+    directory = run_study(
+        small_config, tiny, read_tuning_config(_write(tmp_path / "numerics.toml", text)), "neural_ode"
+    )
+    for trial in read_study(directory)["trials"]:
+        run = directory / f"trial-{trial['trial']:03d}"
+        data = read_data_config(run / "data.toml")
+        assert data.numerics.rtol == trial["values"]["numerics.rtol"]
+        assert (data.numerics.atol, data.numerics.max_steps) == (small_config.numerics.atol, 8192)
+        assert load(run)[3].network.solver == data.numerics.solver
+    # the tolerances differ between the trials, the network file does not carry them
+    rtols = {read_data_config(directory / f"trial-{i:03d}" / "data.toml").numerics.rtol for i in range(2)}
+    assert len(rtols) == 2
 
 
 def test_the_simple_nn_has_no_solver(small_config: DataConfig, tiny: LearningConfig, tmp_path: Path) -> None:

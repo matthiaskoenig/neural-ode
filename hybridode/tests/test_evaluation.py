@@ -7,10 +7,11 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from hybridode.data.config import DataConfig
+from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.evaluation.information import fit_error_model, information_criteria, mean_nll, sigma_of
+from hybridode.evaluation.layer1 import read_layer1
 from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics, structure_checks
 from hybridode.evaluation.plots import plot_fits, plot_parity, spread_subjects
 from hybridode.evaluation.summary import summarize
@@ -178,6 +179,60 @@ def test_summary_over_seeds(small_config: DataConfig, small_learning: LearningCo
         summarize(runs[:1])
     with pytest.raises(ValueError, match="twice"):
         summarize([runs[0], runs[0]])
+
+
+def test_layer1_is_one_file_for_every_variant(
+    small_config: DataConfig, small_learning: LearningConfig, tmp_path: Path
+) -> None:
+    """Every variant is reported with the measure list of `configs/evaluation/layer1.toml`."""
+    layer1 = read_layer1()
+    assert [measure.key for measure in layer1.measures][:3] == ["rmse_data", "mae_data", "fold.gmfe"]
+    keys = {}
+    for variant in ("simple_nn", "neural_ode"):
+        seeds = [
+            train(
+                small_config,
+                replace(small_learning, training=replace(small_learning.training, seed=s)),
+                variant=variant,
+            )
+            for s in (1, 2)
+        ]
+        for run in seeds:
+            evaluate(run)
+        summary = summarize(seeds)
+        keys[variant] = {name: set(measures) for name, measures in summary["observables"].items()}
+        for name, measures in summary["observables"].items():
+            for measure in (*layer1.measures, *layer1.checks):
+                assert measure.key in measures, (variant, name, measure.key)
+    assert keys["simple_nn"] == keys["neural_ode"]
+    # the thresholds of the computation are those of the file: a changed file changes the measures
+    other = tmp_path / "layer1.toml"
+    other.write_text(
+        layer1.text.replace("thresholds = [1.25, 1.5, 2.0]", "thresholds = [1.1, 1.5, 3.0]")
+        .replace("fold.within_1.25", "fold.within_1.1")
+        .replace('fold.within_2"', 'fold.within_3"')
+    )
+    changed = read_layer1(other)
+    assert changed.folds == (1.1, 1.5, 3.0)
+    run = train(small_config, small_learning)
+    observables = evaluate(run, changed)["observables"]
+    assert {"within_1.1", "within_1.5", "within_3"} <= set(observables["C"]["fold"])
+    assert "within_2" not in observables["C"]["fold"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('key = "fold.within_2"', 'key = "fold.within_7"', "needs its threshold"),
+        ('key = "rmse_data"', 'key = "mae_data"', "twice"),
+        ("factor = 3.0", "factor = -1.0", "floor"),
+    ],
+)
+def test_layer1_is_checked(old: str, new: str, message: str, tmp_path: Path) -> None:
+    path = tmp_path / "layer1.toml"
+    path.write_text(read_layer1().text.replace(old, new, 1))
+    with pytest.raises(ConfigError, match=message):
+        read_layer1(path)
 
 
 def test_summary_needs_evaluated_runs_of_one_configuration(

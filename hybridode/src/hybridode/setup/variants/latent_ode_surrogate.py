@@ -24,5 +24,7 @@ class LatentODESurrogate(eqx.Module):
 
 def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> LatentODESurrogate:
     """The untrained model of a run, with the initial weights of the training seed."""
-    network = LatentODE.create(panel, learning.network, jax.random.PRNGKey(training_seed(data, learning)))
+    network = LatentODE.create(
+        panel, learning.network, jax.random.PRNGKey(training_seed(data, learning)), data.numerics
+    )
     return LatentODESurrogate(network=network, error=error_model(data, learning, network.scale_out.scale))

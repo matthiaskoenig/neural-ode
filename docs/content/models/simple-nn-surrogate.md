@@ -1,6 +1,6 @@
 # SimpleNN-Surrogate: a plain network
 
-The first step of work package 2 has no hybrid model yet. A neural network learns the pharmacokinetics and pharmacodynamics of a panel of virtual patients, which the mechanistic model simulates. It sets up everything the hybrid variants need: the configuration of a case, the data generation, the networks, the loss, the training and the evaluation.
+The first step of work package 2 has no hybrid model yet. A neural network learns the pharmacokinetics and pharmacodynamics of a panel of simulated patients, which the mechanistic model simulates. It sets up everything the hybrid variants need: the configuration of a case, the data generation, the networks, the loss, the training and the evaluation.
 
 ## The task
 
@@ -90,7 +90,7 @@ The simulated data and the split are the same on every machine. The trained weig
 
 ## Result for apixaban
 
-256 virtual patients (192 for training, 64 for validation) take 2.5 to 20 mg and differ in body weight, renal function and degree of cirrhosis. The 15 observables are the venous plasma concentrations of apixaban and its metabolites M1 and M7, the amounts of apixaban, M1 and M7 in urine and of apixaban, M1, M2 and M7 in feces (M2 does not circulate in the blood), and the anti-Xa activity, PT, aPTT, INR and mPT, every minute over 24 hours (1441 sampling times). The figure and the first table are those of the `pointwise` network.
+256 simulated patients (192 for training, 64 for validation) take 2.5 to 20 mg and differ in body weight, renal function and degree of cirrhosis. The 15 observables are the venous plasma concentrations of apixaban and its metabolites M1 and M7, the amounts of apixaban, M1 and M7 in urine and of apixaban, M1, M2 and M7 in feces (M2 does not circulate in the blood), and the anti-Xa activity, PT, aPTT, INR and mPT, every minute over 24 hours (1441 sampling times). The figure and the first table are those of the `pointwise` network.
 
 ![Fits of four validation patients: measurements, mechanistic model and network for the 15 observables](../images/simple-nn-surrogate-fits.png)
 

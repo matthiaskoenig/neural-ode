@@ -47,7 +47,7 @@ cd hybridode
 uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant neural_ode
 ```
 
-`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Four keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input`, `rtol`, `atol` and `max_steps` in `[network]`, and `horizons` in `[training]`. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
+`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves A and B1, which is what makes the comparison of the two fair: same width, same depth, same number of steps. Two keys of a network file are read only by the variants which solve an ODE and have defaults, so a file written for variant A works unchanged: `time_input` in `[network]` and `horizons` in `[training]`. The tolerances of the solver and its step limit are the `[numerics]` of the data file, which the mechanistic model reads as well. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
 
 ## Result for the small model
 

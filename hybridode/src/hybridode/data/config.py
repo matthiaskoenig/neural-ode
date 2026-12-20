@@ -3,14 +3,15 @@
 The code contains no model ids, doses, units or covariates. A TOML file of
 `configs/data/` (`DataConfig`, `read_data_config`) describes: the SBML model, how
 the patients differ (dose and covariates), what is measured (observables with their
-noise), the population and the seed. The dataset of a run depends on it only.
+noise), the population, the split into train, valid and test, the numerics of the solver and the
+seed. The dataset of a run depends on it only.
 """
 
 import hashlib
 import itertools
 import json
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -54,6 +55,26 @@ class ModelConfig:
             return self.path
         assert self.url is not None and self.ref is not None
         return fetch(PinnedModel(name=self.name, url=self.url, ref=self.ref, sha256=self.sha256))
+
+
+@dataclass(frozen=True)
+class Numerics:
+    """The numerics of every model which solves the ODE: the mechanistic model and the networks alike.
+
+    Attributes:
+        rtol: Relative tolerance of the solver.
+        atol: Absolute tolerance of the solver.
+        max_steps: Largest number of solver steps of a curve.
+    """
+
+    rtol: float = 1e-4
+    atol: float = 1e-6
+    max_steps: int = 4096
+
+    @property
+    def solver(self) -> tuple[float, float, int]:
+        """`(rtol, atol, max_steps)`, as a network keeps them."""
+        return (self.rtol, self.atol, self.max_steps)
 
 
 @dataclass(frozen=True)
@@ -121,23 +142,25 @@ class DataConfig:
 
     Attributes:
         name: Name of the data, the directory of its runs.
-        seed: Seed of the population, the noise and the split, and of the training
-            unless the network file sets its own.
+        seed: Seed of the population and the noise, and of the training unless the network
+            file sets its own.
         model: The SBML model.
         times: Sampling times of every patient, in the time unit of the model; in the
             file a list, or `{ start, stop, step }`.
         simulation_batch_size: Number of patients simulated at once.
-        rtol: Relative tolerance of the simulation.
-        atol: Absolute tolerance of the simulation.
+        rtol: Relative tolerance of the simulation which generates the data.
+        atol: Absolute tolerance of the simulation which generates the data.
+        numerics: The numerics of the models which solve the ODE, `[numerics]`.
         dose_target: State or constant which is set to the dose at the first time.
         dose: Distribution of the dose.
         covariates: Inputs of the model which differ between the patients.
         observables: Measured outputs of the model with their noise.
         n_subjects: Number of patients.
-        validation_fraction: Fraction of the patients held out of the training, to choose
+        validation_fraction: `[split]`, fraction of the patients held out of the training, to choose
             the model: its setting and its checkpoint.
-        test_fraction: Fraction of the patients held out for the final evaluation; no
+        test_fraction: `[split]`, fraction of the patients held out for the final evaluation; no
             decision uses them.
+        split_seed: `[split]`, seed of the random split by patient; the same for every model of a case.
         missing_fraction: Fraction of the measurements dropped at random.
         text: The text of the file, copied into every run.
         fit_parameters: The inputs of the model which a fit of the model to these data adjusts, by id.
@@ -157,8 +180,10 @@ class DataConfig:
     n_subjects: int
     validation_fraction: float
     test_fraction: float
+    split_seed: int
     missing_fraction: float
     text: str
+    numerics: Numerics = field(default_factory=Numerics)
     fit_parameters: dict[str, FitParameter] = field(default_factory=dict)
 
     @property
@@ -174,7 +199,7 @@ class DataConfig:
     def data_hash(self) -> str:
         """Identifies the dataset: a hash of everything the generated data depends on."""
         raw = tomllib.loads(self.text)
-        keys = ("seed", "model", "simulation", "dose", "covariates", "observables", "population")
+        keys = ("seed", "model", "simulation", "dose", "covariates", "observables", "population", "split")
         content = {key: raw.get(key) for key in keys}
         # the check of the structure of a prediction reads `cumulative`; the data do not depend on it
         content["observables"] = {
@@ -251,6 +276,21 @@ def _times(value: list[float] | dict[str, float]) -> tuple[float, ...]:
     return tuple(start + k * step for k in range(round(n_steps) + 1))
 
 
+def _numerics(table: dict[str, Any]) -> Numerics:
+    """The `[numerics]` table; a key which is missing keeps the default of `Numerics`."""
+    default = Numerics()
+    numerics = Numerics(
+        rtol=float(table.get("rtol", default.rtol)),
+        atol=float(table.get("atol", default.atol)),
+        max_steps=int(table.get("max_steps", default.max_steps)),
+    )
+    if numerics.rtol <= 0 or numerics.atol <= 0:
+        raise ConfigError("[numerics] rtol and atol must be positive")
+    if numerics.max_steps < 1:
+        raise ConfigError("[numerics] max_steps must be at least 1")
+    return numerics
+
+
 def _fraction(value: float, where: str) -> float:
     if not 0.0 <= value < 1.0:
         raise ConfigError(f"{where} must be in [0, 1), not {value}")
@@ -267,7 +307,17 @@ def read_data_config(path: Path) -> DataConfig:
         ConfigError: A table or key is missing or has a value which cannot be used.
     """
     path = Path(path)
-    text = path.read_text()
+    return parse_data_config(path.read_text(), path.parent, path.name)
+
+
+def parse_data_config(text: str, directory: Path, source: str = "data.toml") -> DataConfig:
+    """The data configuration from the text of a data file, checked.
+
+    A model `path` is relative to `directory`.
+
+    Raises:
+        ConfigError: A table or key is missing or has a value which cannot be used.
+    """
     raw = tomllib.loads(text)
     try:
         simulation, population = raw["simulation"], raw["population"]
@@ -289,10 +339,12 @@ def read_data_config(path: Path) -> DataConfig:
             for o in observables.values()
         ):
             raise ConfigError("[observables] noise must be non-negative and not zero")
+        numerics = _numerics(raw.get("numerics", {}))
+        split = raw["split"]
         config = DataConfig(
             name=str(raw["name"]),
             seed=int(raw["seed"]),
-            model=_model(raw["model"], str(raw["name"]), path.parent),
+            model=_model(raw["model"], str(raw["name"]), directory),
             times=times,
             simulation_batch_size=int(simulation.get("batch_size", 64)),
             rtol=float(simulation.get("rtol", 1e-8)),
@@ -305,24 +357,72 @@ def read_data_config(path: Path) -> DataConfig:
             },
             observables=observables,
             n_subjects=int(population["n_subjects"]),
-            validation_fraction=_fraction(
-                population["validation_fraction"], "[population] validation_fraction"
-            ),
-            test_fraction=_fraction(population["test_fraction"], "[population] test_fraction"),
+            validation_fraction=_fraction(split["validation_fraction"], "[split] validation_fraction"),
+            test_fraction=_fraction(split["test_fraction"], "[split] test_fraction"),
+            split_seed=int(split.get("seed", raw["seed"])),
             missing_fraction=_fraction(
                 population.get("missing_fraction", 0.0), "[population] missing_fraction"
             ),
             text=text,
+            numerics=numerics,
             fit_parameters=_fit_parameters(raw.get("fit", {}).get("parameters", {})),
         )
     except KeyError as error:
-        raise ConfigError(f"{path.name}: missing {error}") from error
+        raise ConfigError(f"{source}: missing {error}") from error
     if config.n_subjects < 3 or config.simulation_batch_size < 1:
         raise ConfigError("[population] n_subjects must be at least 3 and [simulation] batch_size at least 1")
     if config.validation_fraction + config.test_fraction >= 1:
-        raise ConfigError(
-            "[population] validation_fraction and test_fraction must leave patients for training"
-        )
+        raise ConfigError("[split] validation_fraction and test_fraction must leave patients for training")
     if config.dose_target in config.covariates:
         raise ConfigError(f"{config.dose_target!r} is the dose target and cannot be a covariate")
     return config
+
+
+def _toml_value(value: object) -> str:
+    """One value of a TOML file: numbers, strings, booleans and lists of them."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, float):
+        return repr(value)
+    if isinstance(value, str):
+        return json.dumps(value)
+    if isinstance(value, list | tuple):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    raise ConfigError(f"a value of type {type(value).__name__} cannot be written to a configuration file")
+
+
+def toml_text(raw: dict, prefix: str = "") -> str:
+    """The text of a parsed configuration file: its plain keys first, then its tables."""
+    lines = [f"{key} = {_toml_value(value)}" for key, value in raw.items() if not isinstance(value, dict)]
+    for key, value in raw.items():
+        if isinstance(value, dict):
+            lines += ["", f"[{prefix}{key}]", toml_text(value, f"{prefix}{key}.").rstrip("\n")]
+    return "\n".join(lines).strip("\n") + "\n"
+
+
+def override_data_config(base: DataConfig, values: dict[str, object]) -> DataConfig:
+    """The configuration with other `[numerics]`, as the trials of a study of the numerics have them.
+
+    The data do not depend on the numerics of the models, so the dataset stays the same. The `text` of the
+    result is the configuration which was run (without the comments of the file it comes from).
+
+    Args:
+        base: The configuration to change.
+        values: New values by the key with its table, `"numerics.rtol"`, `"numerics.atol"` or
+            `"numerics.max_steps"`.
+
+    Raises:
+        ConfigError: A key of another table, or a value which cannot be used.
+    """
+    raw = tomllib.loads(base.text)
+    table = dict(raw.get("numerics", {}))
+    for key, value in values.items():
+        if not key.startswith("numerics."):
+            raise ConfigError(
+                f"{key!r} is no quantity of [numerics]: only the numerics of a case are overridden"
+            )
+        table[key.removeprefix("numerics.")] = value
+    raw["numerics"] = table
+    return replace(base, numerics=_numerics(table), text=toml_text(raw))

@@ -1,4 +1,4 @@
-"""The data of a fit: one structure from the virtual patients of a panel and from the studies."""
+"""The data of a fit: one structure from the simulated patients of a panel and from the studies."""
 
 import numpy as np
 import pytest
@@ -103,6 +103,19 @@ def test_panel_points_follow_the_order_of_the_points_of_the_fit_data(
     np.testing.assert_array_equal(panel_points(small_panel, small_panel.y, kinds), data.value)
     only = from_panel(small_panel, small_config, {"test": "test"})
     np.testing.assert_array_equal(panel_points(small_panel, small_panel.y, {"test": "test"}), only.value)
+
+
+def test_the_mechanistic_model_and_the_networks_see_the_same_patients_per_part(
+    small_panel: Panel, small_config: DataConfig
+) -> None:
+    """A is fitted on `FitData`, the networks on the `Panel`: the parts hold the same patients."""
+    kinds = {"train": "training", "valid": "validation", "test": "test"}
+    data = from_panel(small_panel, small_config, kinds)
+    n_obs = len(small_panel.y_names)
+    for part, kind in kinds.items():
+        k = data.kinds.index(kind)
+        assert int(np.sum(data.curve_kind == k)) == n_obs * len(small_panel.subset(part).x)
+        assert len(small_panel.subset(part).x) > 0
 
 
 def test_a_continuous_dose_is_divided_into_groups_of_equal_size() -> None:

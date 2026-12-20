@@ -21,8 +21,9 @@ docs/content/models/walkthrough-latent-ode-surrogate_files/
 docs/content/models/walkthrough-lotka-volterra.md
 docs/content/models/walkthrough-lotka-volterra_files/
 
-# local skills of Claude Code, not part of the repository
-/.claude/skills/
+# local configuration of Claude Code (skills, agents, settings), not part of
+# the repository
+/.claude/
 
 # everything which is not part of the repository: the status reports for the
 # supervisor (local/reports/), the personal documentation of the thesis

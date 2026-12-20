@@ -18,6 +18,7 @@ import equinox as eqx
 import jax
 import jax.numpy as jnp
 
+from hybridode.data.config import Numerics
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
 from hybridode.setup.mlp import mlp
@@ -59,8 +60,11 @@ class LatentODE(eqx.Module):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "LatentODE":
-        """A network with random weights, scaled to the training patients of the panel."""
+    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array, numerics: Numerics) -> "LatentODE":
+        """A network with random weights, scaled to the training patients of the panel.
+
+        The solver has the tolerances of `numerics`, the `[numerics]` of the data file.
+        """
         train = panel.subset("train")
         n_latent = config.latent_size
         n_inputs = len(panel.x_names)
@@ -69,7 +73,7 @@ class LatentODE(eqx.Module):
         return cls(
             time_range=(float(panel.times[0]), float(panel.times[-1])),
             time_input=config.time_input,
-            solver=(config.rtol, config.atol, config.max_steps),
+            solver=numerics.solver,
             scale_in=Scaler.fit(train.x, panel.log_x),
             encoder=mlp(n_inputs, n_latent, *shape, keys[0]),
             network=mlp(n_latent + n_inputs + int(config.time_input), n_latent, *shape, keys[1]),

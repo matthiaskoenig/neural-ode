@@ -32,7 +32,7 @@ from hybridode.mechanistic.plots import (
     plot_traces,
     plot_waterfall,
 )
-from hybridode.mechanistic.predict import Predictor
+from hybridode.mechanistic.predict import Predictor, solver_settings
 from hybridode.shared.fit_metrics import fit_tables
 from hybridode.shared.fit_plots import (
     plot_bland_altman,
@@ -64,6 +64,13 @@ def objective(setup) -> Objective:
 def predictor(setup, objective) -> Predictor:
     data, model, settings, _ = setup
     return Predictor(model, data, settings, objective.names)
+
+
+def test_the_mechanistic_model_solves_with_the_numerics_of_the_data_file(small_config: DataConfig) -> None:
+    """A and the networks of D and E read one `[numerics]`: the settings of A are those of the data file."""
+    settings = solver_settings(small_config.numerics)
+    assert (settings.rtol, settings.atol, settings.max_steps) == small_config.numerics.solver
+    assert small_config.numerics.solver == (1e-4, 1e-6, 4096)
 
 
 def test_prediction_at_the_generating_parameters_is_the_simulation_of_the_data(setup, predictor) -> None:

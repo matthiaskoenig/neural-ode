@@ -27,8 +27,9 @@ LOTKA_VOLTERRA = NOTEBOOKS / "walkthrough_lotka_volterra.ipynb"
 STUDIES = CONFIGS / "studies" / "apixaban.toml"
 
 
-#: the tuning of the notebooks on a tiny budget: trials, seconds per trial, seeds, (Adam, L-BFGS) steps
-TUNING = "TRIALS = 2\nTIME_LIMIT = 900\nSEEDS = 2\nSTEPS = (60, 5)"
+#: the round of the tuning, a file of `configs/tuning/`, on a tiny budget: trials, seconds per trial,
+#: seeds, (Adam, L-BFGS) steps
+TUNING = "TUNING = 'capacity'\nTRIALS = 2\nTIME_LIMIT = 900\nSEEDS = 2\nSTEPS = (60, 5)"
 
 #: seconds a cell may take. Generous, because the notebooks run in parallel with each other and
 #: with the rest of the suite, and a cell which takes seconds alone can take minutes under that load.
@@ -70,7 +71,7 @@ def test_dataloading_walkthrough_runs() -> None:
 
 
 def test_mechanistic_walkthrough_runs() -> None:
-    """The mechanistic baseline on the small model: fit of virtual patients and its evaluation.
+    """The mechanistic baseline on the small model: fit of simulated patients and its evaluation.
 
     The fit of the 24 parameters of apixaban is the user's to run, as the study data are local.
     """

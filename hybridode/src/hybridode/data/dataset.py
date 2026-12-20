@@ -21,8 +21,8 @@ N_REFERENCE = 5000
 
 
 def rng(config: DataConfig, stream: int) -> np.random.Generator:
-    """The random number generator of one stream of a case."""
-    return np.random.default_rng([config.seed, stream])
+    """The random number generator of one stream of a case; the split has the seed of `[split]`."""
+    return np.random.default_rng([config.split_seed if stream == STREAM_SPLIT else config.seed, stream])
 
 
 @dataclass(frozen=True)
@@ -70,6 +70,8 @@ def split_subjects(
     n: int, validation_fraction: float, test_fraction: float, generator: np.random.Generator
 ) -> np.ndarray:
     """A random split by patient: `train`, `valid` or `test` for every patient.
+
+    The fractions and the seed are the `[split]` of the data file, the same for every model of a case.
 
     At least one patient is in each part, so no patient contributes
     measurements to more than one.

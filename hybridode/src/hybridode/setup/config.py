@@ -7,12 +7,11 @@ in `hybridode.data.config`.
 """
 
 import itertools
-import json
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hybridode.data.config import ConfigError
+from hybridode.data.config import ConfigError, toml_text
 
 ACTIVATIONS = ("tanh", "relu", "gelu", "softplus")
 #: the objective: the negative log-likelihood under a trained error model, the mean squared
@@ -45,10 +44,9 @@ class NetworkConfig:
         basis_functions: Cubic B-splines of a curve in the output form
             `grid_interpol`, at least 4; the other forms do not use it.
         time_input: Whether the time is an input of the right-hand side; only
-            the variants which solve an ODE use it, as the four keys below.
-        rtol: Relative tolerance of the solver.
-        atol: Absolute tolerance of the solver.
-        max_steps: Largest number of solver steps of a curve.
+            the variants which solve an ODE use it, as `latent_size` below. The
+            tolerances of the solver are not part of the network: they are the
+            `[numerics]` of the data file, the same for every model of a case.
         latent_size: Components of the latent state of the LatentODE-Surrogate,
             at least 1; the other variants do not use it. It decides what the
             state can carry, not the size of the networks: the three networks
@@ -65,9 +63,6 @@ class NetworkConfig:
     activation: str
     basis_functions: int = 12
     time_input: bool = True
-    rtol: float = 1e-4
-    atol: float = 1e-6
-    max_steps: int = 4096
     latent_size: int = 8
     output_scale: float | None = None
 
@@ -200,10 +195,12 @@ def parse_learning_config(text: str, source: str = "network.toml") -> LearningCo
             raise ConfigError("[training.weights] weights must be positive")
         if network.get("output_scale") is not None and float(network["output_scale"]) <= 0:
             raise ConfigError("[network] output_scale must be positive")
-        if float(network.get("rtol", 1e-4)) <= 0 or float(network.get("atol", 1e-6)) <= 0:
-            raise ConfigError("[network] rtol and atol must be positive")
-        if int(network.get("max_steps", 4096)) < 1:
-            raise ConfigError("[network] max_steps must be at least 1")
+        moved = [key for key in ("rtol", "atol", "max_steps") if key in network]
+        if moved:
+            raise ConfigError(
+                f"[network] {', '.join(moved)} moved to [numerics] of the data file, which every model "
+                "of a case reads"
+            )
         if int(network.get("latent_size", 8)) < 1:
             raise ConfigError("[network] latent_size must be at least 1")
         horizons = tuple(float(value) for value in training.get("horizons", (1.0,)))
@@ -219,9 +216,6 @@ def parse_learning_config(text: str, source: str = "network.toml") -> LearningCo
                 activation=str(network["activation"]),
                 basis_functions=int(network.get("basis_functions", 12)),
                 time_input=bool(network.get("time_input", True)),
-                rtol=float(network.get("rtol", 1e-4)),
-                atol=float(network.get("atol", 1e-6)),
-                max_steps=int(network.get("max_steps", 4096)),
                 latent_size=int(network.get("latent_size", 8)),
                 output_scale=float(network["output_scale"]) if "output_scale" in network else None,
             ),
@@ -269,28 +263,4 @@ def override_learning_config(base: LearningConfig, values: dict[str, object]) ->
         for part in tables:
             table = table.setdefault(part, {})
         table[name] = value
-    return parse_learning_config(_dumps(raw), base.name)
-
-
-def _toml_value(value: object) -> str:
-    """One value of a TOML file: numbers, strings, booleans and lists of them."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, int):
-        return str(value)
-    if isinstance(value, float):
-        return repr(value)
-    if isinstance(value, str):
-        return json.dumps(value)
-    if isinstance(value, list | tuple):
-        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
-    raise ConfigError(f"a value of type {type(value).__name__} cannot be written to a network file")
-
-
-def _dumps(raw: dict, prefix: str = "") -> str:
-    """The text of a parsed network file: its plain keys first, then its tables."""
-    lines = [f"{key} = {_toml_value(value)}" for key, value in raw.items() if not isinstance(value, dict)]
-    for key, value in raw.items():
-        if isinstance(value, dict):
-            lines += ["", f"[{prefix}{key}]", _dumps(value, f"{prefix}{key}.").rstrip("\n")]
-    return "\n".join(lines).strip("\n") + "\n"
+    return parse_learning_config(toml_text(raw), base.name)

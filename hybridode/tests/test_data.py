@@ -98,6 +98,24 @@ def test_split_by_subject() -> None:
         assert {part: int((small == part).sum()) for part in SPLITS} == {"train": 1, "valid": 1, "test": 1}
 
 
+def test_the_split_has_its_own_seed(tmp_path: Path) -> None:
+    """The seed of `[split]` moves the parts and nothing else; the sizes follow its fractions."""
+    path = write_data(tmp_path, n_subjects=30, times="[0, 30, 60]")
+    base = generate_panel(read_data_config(path))
+    lines = path.read_text().splitlines()
+    start = lines.index("[split]")
+    lines = [line for k, line in enumerate(lines) if not (k > start and line.startswith("seed"))]
+    lines.insert(start + 1, "seed = 9")
+    path.write_text("\n".join(lines) + "\n")
+    other = generate_panel(read_data_config(path))
+    np.testing.assert_array_equal(other.x, base.x)
+    np.testing.assert_array_equal(other.y, base.y)
+    assert not np.array_equal(other.split, base.split)
+    assert {part: int((other.split == part).sum()) for part in SPLITS} == {
+        part: int((base.split == part).sum()) for part in SPLITS
+    }
+
+
 def test_panel(small_config: DataConfig, small_panel: Panel) -> None:
     n, n_times = small_config.n_subjects, len(small_config.times)
     assert small_panel.y.shape == small_panel.y_clean.shape == small_panel.mask.shape == (n, n_times, 2)

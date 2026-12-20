@@ -43,7 +43,7 @@ def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
     if chosen is None:
         raise ValueError("no trial of the study finished")
     index = chosen["trial"]
-    data = read_data_config(directory / "data.toml")
+    data = read_data_config(directory / f"trial-{index:03d}" / "data.toml")
     base = read_learning_config(directory / f"trial-{index:03d}" / "network.toml")
     time_limit = read_tuning_config(directory / "tuning.toml").time_limit
     panel = dataset(data)

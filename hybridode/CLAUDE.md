@@ -7,10 +7,9 @@ This file provides guidance when working with code in this repository.
 `hybridode` puts neural networks into mechanistic PK/PD models: work package 2 of
 the M.Sc. thesis "Hybrid neural-network ODE models for PK/PD" (supervisor
 Matthias König). The mechanistic model comes from `sbml2jax`, imported as a
-package; this module adds data generation, networks and training. The five
-variants (A SimpleNN-Surrogate, B1 NeuralODE-Surrogate, B2 LatentODE-Surrogate,
-C pharmacodynamics, D parts of the ODE system, E coupled networks) are described
-in `docs/content/models/` at the repository root, one page per model, with
+package; this module adds data generation, networks and training. The variants
+are `## Models` below and are described one page per model in
+`docs/content/models/` at the repository root, with
 `docs/content/models/index.md` as the overview and `docs/content/roadmap.md` as
 the plan. The long working version with the open decisions is kept outside the
 repository.
@@ -19,6 +18,61 @@ with hatchling (version in `src/hybridode/__init__.py`), environment pinned by
 `uv.lock`. Runtime dependencies: `sbml2jax`, `jax`, `numpy`, `equinox` (networks
 and models as one pytree), `optax` (optimizers), `diffrax` (ODEs with a network
 as the right-hand side), `scipy` (the Sobol sampler of the search space of a study).
+
+## Models
+
+Eight variants, A to H, specified in the thesis documents; A to E exist, F to H
+do not. One sentence each:
+
+| | model | what it is |
+| --- | --- | --- |
+| A | mechanistic | the published ODE system, its parameters fitted to the data; no network, and the baseline every other variant is measured against |
+| B | SimpleNN, pointwise | a network from time, dose and covariates to the observables at that time; no mechanism, no dynamics, no memory |
+| C | SimpleNN, spline | a network from dose and covariates to the coefficients of cubic B-splines per observable, so one evaluation gives the whole curve |
+| D | NeuralODE | a network as the right-hand side of an ODE on the observables, integrated from a fixed initial value; the dynamics are learned, the mechanism is not |
+| E | LatentODE | the same with an ODE on a latent state, encoded from the inputs of the patient and decoded to the observables |
+| F | PD observation | the mechanistic PK is kept and a network replaces the effect equations of the observation |
+| G | PK dynamics | a network replaces single rate terms inside the mechanistic ODE system |
+| H | coupled networks | several networks of the kinds of F and G in one model |
+
+These letters are the numbering of the thesis and of every document. The code
+still calls B to E `simple_nn`, `neural_ode` and `latent_ode`, and A is the
+package `mechanistic/` behind the variant of the same letter.
+
+## The process
+
+Every variant, A included, follows the same six steps, and every walk-through is
+built along them, in this order and with these headings:
+
+| step | what happens |
+| --- | --- |
+| 1 configuration | model, data, split, numerics, tuning, evaluation, display, in this order in the cell tagged `parameters`, every group read from a file of `configs/` |
+| 2 model setup | the ODE model and, for B to E, the network are loaded and initialized: what the model is, before anything is fitted |
+| 3 model data | Simulated Data or Study Data by `SOURCE`, outliers marked, the split, and for B to E the scaling |
+| 4 model tuning | the parameters or the weights are determined on the training part, the setting is decided on the validation part |
+| 5 model evaluation | the chosen model against the measured points of the test part, which is touched here and in no other step |
+| 6 report | the summary report of the variant |
+
+Step 4 is the one place where the two model classes keep their own words. For A
+it is **model fitting**, a multistart on the cost of the training curves, and then
+**model validation** in the classical pharmacometric sense: the fitted model is
+simulated on the validation curves, which decides whether the fit is accepted and
+which fit strategy holds. For B to E it is **training**, one trial, and then
+**selection**: the checkpoint, the loss and the hyperparameters on the validation
+patients, over the trials of a study. Both are model tuning, and the sub-headings
+of a walk-through say which of the two it is.
+
+The split is `train`, `valid` and `test` in both columns, with the same fractions
+and the same seed, so that A and the networks of one case are fitted on the same
+patients. This deviates from apixaban 0.7.0, which splits by scientific question
+(interactions, repeated doses, populations, limitations) and has no test set at
+all. The deviation is deliberate and recorded in the thesis documents; the
+reproduction of the published fit is the one exception and keeps the kinds of
+0.7.0.
+
+Two rules follow from this and hold everywhere: no figure and no measure selects
+observables, the whole output vector is shown; and no number which enters a
+comparison of variants comes from a run with a reduced patient or study count.
 
 ## Repository
 
@@ -49,10 +103,13 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
 
 - `configs/`: a run is two TOML files, read by `src/hybridode/data/config.py` and `src/hybridode/setup/config.py`:
   `configs/data/` (`DataConfig`, `read_data_config`: SBML model, times, dose,
-  covariates, observables with noise, population, seed; `times` is a list or
+  covariates, observables with noise, population, seed, the `[split]` (fractions and
+  seed of the split into `train`, `valid` and `test`, the same for A and every network of the case) and
+  `[numerics]` (`rtol`, `atol`, `max_steps` of the solver of every model which solves the ODE, A, D and E
+  alike; `[simulation]` has the tighter tolerances which generate the data); `times` is a list or
   `{ start, stop, step }`; an observable with `cumulative = true` is an amount which cannot
   decrease, which only the structure check reads and the dataset hash ignores; the dataset hash
-  depends on the rest only) and `configs/networks/` (`LearningConfig`,
+  depends on the rest only and on the split, not on the numerics) and `configs/networks/` (`LearningConfig`,
   `read_learning_config`: `[network]` and `[training]`, with the options
   `loss` (`nll` default, `mse`, `mse_log`), `weight_decay` (AdamW on the weight matrices,
   0 default), the knobs of the tuning `warmup` (fraction of the Adam steps with a rising
@@ -61,8 +118,9 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   of the data and not trained), `[training.weights]` (weight of an observable in the loss by
   name) and `output_scale` in `[network]` (factor on the last layer at initialization; without it
   each variant keeps its own start), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
-  and for the variants which solve an ODE `time_input`, `rtol`, `atol`, `max_steps`
-  and `latent_size` of B2 (8 default) in `[network]` and `horizons` in `[training]`).
+  and for the variants which solve an ODE `time_input` and `latent_size` of E (8 default) in
+  `[network]` and `horizons` in `[training]`; the tolerances of the solver are not in the network file, a
+  file which has them is an error).
   A network file never names a variant: it describes the network and its training
   only, and the same file serves every variant, which is what makes the variants
   comparable. `networks/mlp_64x3_nll.toml` is the reference; a sibling names in its file name
@@ -82,6 +140,14 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   find.
   `configs/studies/` (`StudiesConfig`, `read_studies_config` in `data/studies.py`)
   describes a dataset of clinical studies in a local copy of a model repository.
+  Runs and studies which were made before `[split]` and `[numerics]` existed are left behind: their
+  `data.toml` has the fractions in `[population]` and their `network.toml` the tolerances, and they are not
+  loaded any more (they stay below `HYBRIDODE_RUNS` and are never mapped).
+  `configs/evaluation/layer1.toml` (`Layer1`, `read_layer1` in `evaluation/layer1.py`) holds the measures of
+  layer 1 of the evaluation protocol with their format, the thresholds of the fold errors and of the
+  coverage, the floor of the ratios and the checks of the structure: `evaluate` and `split_metrics`
+  compute with it, the notebooks print it and define no list of their own. It configures which measures
+  are computed, never which observables are shown.
 - The source is the data and the three parts of a model, and the parts import in one
   direction only: `data/` knows nothing of the rest, `setup/` imports `data/`, and
   `tuning/` and `evaluation/` import `setup/` and `data/` but not each other, `mechanistic/` imports `data/` and
@@ -120,14 +186,16 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     On top of a run is the study, the unit of the tuning protocol (`configs/tuning/`, one file
     per study; `configs/studies/` is the clinical studies of `data/`): `space.py`
     (`TuningConfig`, `read_tuning_config`: goal, budget, the sampled quantities with their role
-    and the fixed ones, named like the keys of a network file; `sample`: a scrambled Sobol
+    and the fixed ones, named like the keys of a network file, or `numerics.<key>` for a quantity of the
+    `[numerics]` of the data file, which a trial then overrides (`data.config.override_data_config`);
+    `override_budget` changes the trials and the time of a file and nothing else; `sample`: a scrambled Sobol
     sequence, the same trials for the same seed and a budget which only extends them),
     `study.py` (`run_study`: one run per trial in `<runs>/<data>/<network>/studies/<variant>/<study>-<time>/trial-NNN`
     with `study.json`; a trial which fails is classified, `nan`, `step_limit` or `timeout`, and
     counted, any other error is raised; the time limit is checked at the evaluations of the
     training, a step is never interrupted; a trial starts from the text of the network file, which
     `setup.config.override_learning_config` changes), `numerics.py` (solver steps and the
-    self-consistency at a tenth of the tolerances of a trained B1 or B2, recorded in every
+    self-consistency at a tenth of the tolerances of a trained D or E, recorded in every
     trial), `learning_curve.py` (`learning_curve`: the validation and training loss over a
     share of the training patients, nested shares, validation patients fixed, test patients
     unused; `plot_learning_curve`), `repeat.py` (the best trial over seeds, `repeat-NNN.json`), `study_plots.py` (one
@@ -231,61 +299,51 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `<data>/<network>/<output form or variant>/<time>-<commit>` with `data.toml`,
   `network.toml` and `run.json` (`HYBRIDODE_RUNS` and the dataset files by hash are in
   `data/io.py`). `cli.py`: the command `hybridode`.
-- The walk-throughs of the variants have the four parts of a model, as `## Model setup`, `## Model data`,
-  `## Model tuning` and `## Model evaluation`: the configuration and the network; the data; the building
-  blocks of a training run with its diagnosis on the validation patients, then a study (a visible TOML
-  cell, `run_study`, `repeat`, `write_record`) which chooses the setting; and the chosen setting trained
-  with fresh seeds, `evaluate` on the test patients and `summarize`. `TRIALS`, `TIME_LIMIT`, `SEEDS` and
-  `STEPS` in the cell tagged `parameters` set the budget of the tuning (the defaults are a quick
-  demonstration, `STEPS = None` trains as long as the network file says). The tuning part ends with
-  the learning curve over the share of training patients, the evaluation part with the structure
-  checks and the solver and cost of the chosen setting, and a last section `## Report` writes the
-  summary report of the variant; the numbers on the training and validation
-  patients are marked optimistic everywhere, because the setting is chosen on them. A new variant brings its
-  walk-through in this layout.
-- `notebooks/walkthrough_simple_nn_surrogate.ipynb`: the SimpleNN-Surrogate of one run (`DATA` and
-  `NETWORK` and `OUTPUT` in its cell tagged `parameters`, default `absorption`
-  with `mlp_32x2_nll`, `pointwise`) step by step, with the code (`inspect.getsource`) and the result
-  of each step. Nothing in it is specific to the data. It is the only source of
-  the documentation page (`docs/walkthroughs.sh` executes it with the default);
-  `tests/test_walkthrough.py` runs it for the pairs of `tests/conftest.py`
-  (`WALKTHROUGHS`: both pairs `pointwise`, the small one also `grid` and `grid_interpol`). Committed without outputs.
-  A change of an interface it uses updates the notebook. A later variant gets
-  its own `walkthrough_<variant>.ipynb`.
-- `notebooks/walkthrough_neural_ode_surrogate.ipynb`: the same for variant B1
-  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with `mlp_32x2_nll`), with the
-  right-hand side, the initial value, the solver and the training with growing
-  horizons.
-- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: the same for variant B2
-  (`DATA`, `NETWORK`, `VARIANT`, default `absorption` with
-  `mlp_32x2_nll`), with the three networks, the learned initial value of the latent
-  state, the small start of the decoder, the latent trajectory next to the decoded
-  observables, and the training with growing horizons.
-- `notebooks/walkthrough_lotka_volterra.ipynb`: the Lotka-Volterra bench (`DATA`, `NETWORK`, `TRIALS`,
-  `TIME_LIMIT`, `SEEDS`, `STEPS`) in the four parts of a model: setup, data, tuning (a study of each of A in its
-  three output forms, B1 and B2 from a visible TOML cell, the best trial repeated over seeds) and evaluation (the chosen setting
-  trained with fresh seeds, `evaluate` and `summarize`, the mechanistic model through the same
-  `split_metrics`). The input of a trajectory is its initial values (`configs/data/lotka_volterra.toml`,
-  the model `docs/content/examples/lotka_volterra.xml`). The mechanistic model is the comparison. The defaults are a quick demonstration;
-  `STEPS = None` and more trials and seeds are the real run.
-- `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline (`DATA`, `OBSERVABLE`, `SOURCE`,
-  `STUDY_LIMIT`, `SCAN_POINTS`, `PATIENTS`, `FIT_STARTS`, `FIT_ITERATIONS`, `PROFILE_POINTS`, `CURVES`). The model is 0.7.0
-  with its given parameters, nothing is trained or tuned, so the parts are setup (one patient, states, dose dependence,
-  covariate scans, sensitivities with `jax.grad`, time per simulated patient), data (the panel, and the `FitData` of
-  `SOURCE`: `simulated`, the virtual patients with known truth, or `studies`, the published measurements), fitting (multistart,
-  traces, waterfall, cost per mapping, profiles, identifiability, Fisher information, and for simulated data the recovery of
-  the true parameters) and evaluation (the three tables and four figures of 0.7.0 with the classical PK/PD measures, per study
-  for measurements, and the prediction of the authors beside ours). Both sources run the same
-  code, only the truth columns and the recovery exist for simulated data. `SOURCE = "studies"` needs the local copy of the
-  data and a case with `[fit.parameters]`, so the test runs `simulated` on absorption only; the fit of the 24 parameters of
-  apixaban is run by the user. Fitting and evaluation run per stage: one stage with all parameters for simulated data, `PK`
-  and then `PD` for the studies as in the published fit (the second with the estimates of the first), with a check against
-  the published prediction before the fit and the estimates beside those of 0.7.0 after it.
-- `notebooks/walkthrough_dataloading.ipynb`: the study data of `configs/studies/` before any
-  model is fitted (`CASE`, `OBSERVABLE`): coverage per study and observable, the
-  conditions of the treatment groups next to the ranges of the simulated panel, the
-  time courses, data quality, the measurements against the predictions of the
-  authors, and one group simulated with `sbml2jax`. It needs the local copy of the
+- Every walk-through is built along the six steps of `## The process` and uses their headings. What
+  the notebooks share beyond that: `TUNING` names the round, a file of `configs/tuning/`, and `TRIALS`,
+  `TIME_LIMIT`, `SEEDS` and `STEPS` in the cell tagged `parameters` set the budget of the tuning (the
+  defaults are a quick demonstration, `STEPS = None` trains as long as the network file says); the notebook
+  overrides the trials and the time of a trial only and prints the file, so no notebook has a search space of
+  its own (`run_study`, `repeat`, `write_record`); the table of layer 1 and the checks of the structure are
+  printed from `configs/evaluation/layer1.toml`; the tuning step ends with the learning curve over the share of training
+  patients and the evaluation step with the structure checks and the solver and cost of the chosen
+  setting; numbers on the training and validation patients are marked optimistic everywhere, because
+  the setting is chosen on them. A new variant brings its walk-through in this layout.
+- `notebooks/walkthrough_simple_nn_surrogate.ipynb`: variants B and C, with the code
+  (`inspect.getsource`) and the result of each step; `OUTPUT` picks the form, default `absorption`
+  with `mlp_32x2_nll` and `pointwise`. Nothing in it is specific to the data. The notebooks are the
+  only source of the documentation pages (`docs/walkthroughs.sh` executes them with their defaults);
+  `tests/test_walkthrough.py` runs them for the pairs of `tests/conftest.py` (`WALKTHROUGHS`).
+  Committed without outputs. A change of an interface a notebook uses updates the notebook, and a new
+  variant gets its own `walkthrough_<variant>.ipynb`.
+- `notebooks/walkthrough_neural_ode_surrogate.ipynb`: variant D, with the right-hand side, the
+  untrained initial value, the solver and the training with growing horizons.
+- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: variant E, with the three networks, the
+  initial value of the latent state, the small start of the decoder and the latent trajectory next
+  to the decoded observables.
+- `notebooks/walkthrough_lotka_volterra.ipynb`: the Lotka-Volterra bench, which runs several
+  variants side by side in one notebook, each with its own study, and puts A beside them through the
+  same `split_metrics`. The input of a trajectory is its initial values
+  (`configs/data/lotka_volterra.toml`, the model `docs/content/examples/lotka_volterra.xml`), which is
+  why this case is the one where the initial value of D and E may come from the input vector.
+- `notebooks/walkthrough_mechanistic_ode.ipynb`: variant A, the baseline. Its setup step shows what
+  the model does before it is fitted (one patient, the states behind the observables, dose dependence,
+  covariate scans, sensitivities with `jax.grad`, time per simulated patient), which has no counterpart
+  in the report of 0.7.0. Its tuning step is model fitting (multistart, traces, waterfall, cost per
+  mapping, profiles, identifiability, Fisher information, and for Simulated Data the recovery of the
+  true parameters) and then model validation. Its evaluation step writes the three tables and the
+  figures of 0.7.0 with the classical PK/PD measures and puts the prediction of the authors beside
+  ours. `FIT_STARTS` and `FIT_ITERATIONS` are its budget, `SCAN_POINTS` and `PROFILE_POINTS` its
+  figures. Both sources run the same code; only the truth columns and the recovery exist for Simulated
+  Data. Study Data needs the local copy of the measurements and a case with `[fit.parameters]`, so the
+  test runs Simulated Data on absorption only, and the fit of the 24 parameters of apixaban is run by
+  the user. Fitting and evaluation run per stage: one stage with all parameters for Simulated Data,
+  `PK` and then `PD` for the studies as in the published fit, the second with the estimates of the
+  first.
+- `notebooks/walkthrough_dataloading.ipynb`: step 3 of the process for Study Data, before any model
+  is fitted: coverage per study and observable, the conditions of the treatment groups next to the
+  ranges of the simulated panel, the time courses, data quality, the measurements against the
+  predictions of the authors, and one group simulated with `sbml2jax`. It needs the local copy of the
   data, so its test skips where there is none.
 - Tests write to a temporary `HYBRIDODE_RUNS` (autouse fixture in `tests/conftest.py`).
 
@@ -304,3 +362,6 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   are committed, in `docs/content/images/`.
 - Every hybrid model equals the mechanistic model at initialization (last
   network layer zero), checked by a test.
+- Every comparison of variants uses the same split, the same training patients
+  and the same measure list. A run with a reduced patient or study count is a
+  demonstration, not a number to compare.

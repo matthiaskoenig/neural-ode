@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from hybridode.data.config import ConfigError, read_data_config
+from hybridode.data.config import ConfigError, override_data_config, read_data_config
 from hybridode.setup.config import read_learning_config
 
 from .conftest import DATA, NETWORKS, write_data, write_network
@@ -54,6 +54,45 @@ def test_cumulative_observables(tmp_path: Path) -> None:
     assert read_data_config(marked).data_hash() == read_data_config(base).data_hash()
 
 
+def test_split_and_numerics_of_the_data_file(tmp_path: Path) -> None:
+    """The split and the solver are tables of the data file, read once for every model of the case."""
+    config = read_data_config(write_data(tmp_path, test_fraction=0.1))
+    assert (config.validation_fraction, config.test_fraction, config.split_seed) == (0.2, 0.1, 0)
+    assert config.numerics.solver == (1e-4, 1e-6, 4096)
+    # the split has a seed of its own, which the data seed does not move
+    path = write_data(tmp_path)
+    text = (
+        path.read_text()
+        .replace("\nseed = 0\n", "\nseed = 3\n")
+        .replace("seed = 0  # of the random", "seed = 5  # of the random")
+    )
+    path.write_text(text)
+    other = read_data_config(path)
+    assert (other.seed, other.split_seed) == (3, 5)
+
+
+def test_numerics_are_not_part_of_the_network_file(tmp_path: Path) -> None:
+    path = write_network(tmp_path)
+    path.write_text(path.read_text().replace("[network]\n", "[network]\nrtol = 1e-3\n"))
+    with pytest.raises(ConfigError, match="moved to \\[numerics\\]"):
+        read_learning_config(path)
+
+
+def test_override_of_the_numerics(tmp_path: Path) -> None:
+    config = read_data_config(write_data(tmp_path))
+    other = override_data_config(config, {"numerics.rtol": 1e-3, "numerics.max_steps": 7})
+    assert other.numerics.solver == (1e-3, 1e-6, 7)
+    # the data do not depend on the solver of the models, so the dataset is the same
+    assert other.data_hash() == config.data_hash()
+    assert other.model == config.model and other.n_subjects == config.n_subjects
+    (tmp_path / "other.toml").write_text(other.text)
+    assert read_data_config(tmp_path / "other.toml").numerics == other.numerics
+    with pytest.raises(ConfigError, match="rtol"):
+        override_data_config(config, {"numerics.rtol": 0.0})
+    with pytest.raises(ConfigError, match="numerics"):
+        override_data_config(config, {"split.seed": 1})
+
+
 def test_data_hash(tmp_path: Path) -> None:
     base = read_data_config(write_data(tmp_path)).data_hash()
     # the seed and the population change the data, a comment does not
@@ -70,6 +109,7 @@ def test_data_hash(tmp_path: Path) -> None:
     ("values", "message"),
     [
         ({"times": "[0, 10, 10]"}, "increasing"),
+        ({"rtol": 0.0}, "rtol and atol"),
         ({"validation_fraction": 1.0}, "validation_fraction"),
         ({"test_fraction": 1.0}, "test_fraction"),
         ({"validation_fraction": 0.6, "test_fraction": 0.4}, "leave patients"),

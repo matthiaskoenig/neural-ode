@@ -13,6 +13,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from hybridode.data.config import Numerics
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
 from hybridode.setup.mlp import mlp
@@ -49,8 +50,11 @@ class NeuralODE(eqx.Module):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "NeuralODE":
-        """A network with random weights, scaled to the training patients of the panel."""
+    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array, numerics: Numerics) -> "NeuralODE":
+        """A network with random weights, scaled to the training patients of the panel.
+
+        The solver has the tolerances of `numerics`, the `[numerics]` of the data file.
+        """
         train = panel.subset("train")
         scale_out = output_scaler(train)
         n_observables = len(panel.y_names)
@@ -58,7 +62,7 @@ class NeuralODE(eqx.Module):
         return cls(
             time_range=(float(panel.times[0]), float(panel.times[-1])),
             time_input=config.time_input,
-            solver=(config.rtol, config.atol, config.max_steps),
+            solver=numerics.solver,
             initial=_initial_value(train, scale_out),
             scale_in=Scaler.fit(train.x, panel.log_x),
             network=mlp(

@@ -7,7 +7,8 @@
 # kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
 # "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
 # trials, and a study with more trials extends one with fewer.
-# Round: numerics, for B1 and B2. Read the self-consistency and the solver steps of the record.
+# Round: numerics, for D and E. The tolerances are quantities of the data file (`[numerics]`), which every
+# trial overrides; the mechanistic model reads the same table. Read the self-consistency and the solver steps of the record.
 
 name = "numerics"
 goal = "tolerances of the solver which keep the curves consistent at a tolerable cost"
@@ -17,13 +18,13 @@ trials = 16
 time_limit = 1800  # seconds of one trial, checked at the evaluations of the training
 sampler_seed = 0
 
-[space."network.rtol"]
+[space."numerics.rtol"]
 role = "scientific"
 kind = "log"
 low = 1e-5
 high = 1e-2
 
-[space."network.atol"]
+[space."numerics.atol"]
 role = "scientific"
 kind = "log"
 low = 1e-8
@@ -31,4 +32,4 @@ high = 1e-4
 
 [fixed]
 "training.select" = "mse"
-"network.max_steps" = 16384  # large enough that the limit is not what is measured
+"numerics.max_steps" = 16384  # large enough that the limit is not what is measured

@@ -56,7 +56,7 @@ $D_\text{tab}$ is a state, so the network is evaluated in every solver step and 
 
 **Open**: whether the time since the dose stays an input. It lets the rate change during the dissolution, which the state alone cannot express, but it weakens the interpretation as a rate law of the state, and with several doses it needs a definition.
 
-Data: the dose escalation studies from 2.5 to 50 mg, which show the saturation, and tablet against oral solution, where the solution bypasses the dissolution and so fixes the rest of the absorption. A synthetic test simulates data with a *different* saturation law and checks that the network recovers it; in work package 3 the learned rate is plotted against $D_\text{tab}$ and compared with the assumed law.
+Data: the dose escalation studies from 2.5 to 50 mg, which show the saturation, and tablet against oral solution, where the solution bypasses the dissolution and so fixes the rest of the absorption. A test on Simulated Data simulates data with a *different* saturation law and checks that the network recovers it; in work package 3 the learned rate is plotted against $D_\text{tab}$ and compared with the assumed law.
 
 ## References
 

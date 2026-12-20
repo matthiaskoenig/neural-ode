@@ -1,7 +1,7 @@
 """The data of a parameter fit and of the evaluation of its result, from simulated or from real data.
 
 The mechanistic model is judged against measurements, and where they come from is a switch: the
-panel of virtual patients (`from_panel`, the truth is known) or the measurements of published
+panel of simulated patients (`from_panel`, the truth is known) or the measurements of published
 studies (`from_studies`, the truth is not). Everything which follows, the prediction, the fit and
 the measures, reads only this structure, so it is the same code for both.
 
@@ -68,7 +68,7 @@ class FitData:
         curve_mapping: Index in `mappings` of every curve.
         curve_kind: Index in `kinds` of every curve.
         curve_weight: Weight of every curve in the objective, the number of subjects its data
-            stand for; one for a virtual patient.
+            stand for; one for a simulated patient.
         curve: Index of the curve of every point.
         time: Time of every point.
         value: Measured value of every point.
@@ -191,7 +191,7 @@ def _dose_groups(doses: np.ndarray, target: str) -> tuple[tuple[str, ...], np.nd
 def from_panel(
     panel: Panel, config: DataConfig, kinds: Mapping[str, str] | None = None, name: str | None = None
 ) -> FitData:
-    """The measurements of the virtual patients of a panel.
+    """The measurements of the simulated patients of a panel.
 
     A curve is one observable of one patient and a mapping is the curves of one dose and one
     observable; a continuous dose (more than six values) is divided into four groups of equal

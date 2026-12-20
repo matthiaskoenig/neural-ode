@@ -1,4 +1,4 @@
-"""Virtual patients: the dose and the covariates of every patient, sampled from the configuration."""
+"""Simulated patients: the dose and the covariates of every patient, sampled from the configuration."""
 
 import numpy as np
 

@@ -33,6 +33,7 @@ from hybridode.evaluation.information import (
     mean_nll,
     sigma_of,
 )
+from hybridode.evaluation.layer1 import Layer1, read_layer1
 from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics, structure_checks
 from hybridode.evaluation.plots import MANY_TIMES, plot_fits, plot_parity, spread_subjects
 from hybridode.evaluation.report import render_report
@@ -47,8 +48,6 @@ from hybridode.shared.fit_plots import (
 )
 from hybridode.shared.metrics import panel_metrics, skill_score
 
-#: a measurement below this many times the additive noise is noise, and enters no ratio
-FLOOR_FACTOR = 3.0
 #: the kind of the curves of every part of the split in the tables and figures of the fit
 KINDS = {TRAIN: "training", VALID: "validation", TEST: "test"}
 #: how many test curves the figure of time courses draws
@@ -62,6 +61,7 @@ def split_metrics(
     error_model: tuple[np.ndarray, np.ndarray],
     scale: np.ndarray | None = None,
     cumulative: tuple[str, ...] = (),
+    layer1: Layer1 | None = None,
 ) -> dict:
     """The full set of measures of the predictions of one part of the split, per observable.
 
@@ -69,9 +69,19 @@ def split_metrics(
     the share of negative predictions, the checks of the structure (`structure_checks`; `cumulative`
     names the observables which only accumulate), the negative log-likelihood per measurement, and the error
     against the data of the model which generated the data (the noise floor) with the skill against it.
-    `scale` is the spread of the population which the normalized error and R2 relate to.
+    `scale` is the spread of the population which the normalized error and R2 relate to. The thresholds
+    of the fold errors and of the coverage are those of `layer1`, by default the file of the repository.
     """
-    metrics = panel_metrics(prediction, part, floors, sigma_of(prediction, *error_model), scale)
+    layer1 = read_layer1() if layer1 is None else layer1
+    metrics = panel_metrics(
+        prediction,
+        part,
+        floors,
+        sigma_of(prediction, *error_model),
+        scale,
+        layer1.folds,
+        layer1.coverage_sd,
+    )
     oracle = panel_metrics(part.y_clean, part)
     nll, negative = mean_nll(prediction, part, *error_model), negative_share(prediction, part)
     structure = structure_checks(prediction, part, floors, cumulative)
@@ -99,7 +109,7 @@ def _mechanistic_model(data, run: dict):
         return panel_model(dataclasses.replace(data, model=dataclasses.replace(data.model, path=Path(path))))
 
 
-def evaluate(directory: Path) -> dict:
+def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     """Evaluates a trained run on the test patients, from its saved weights.
 
     Adds `test` and `evaluation` to `metrics.json` (`evaluation`: the same measures on the training
@@ -110,7 +120,8 @@ def evaluate(directory: Path) -> dict:
     `residual_boxplot.png` and `curves.png` of them, and the two figures of the curve against the truth,
     `test_fits.png` (a few test patients between the sampling times) and `curve_parity.png` (all sampling
     times). Run it once the model and its setting are
-    chosen: the test patients are for no decision.
+    chosen: the test patients are for no decision. The measures are those of `layer1`, by default the file
+    `configs/evaluation/layer1.toml`, which every variant is evaluated with.
 
     Returns:
         The measures per observable on the test patients, with the part of the split and the
@@ -121,13 +132,16 @@ def evaluate(directory: Path) -> dict:
     times = jnp.asarray(panel.times)
     parts = {name: panel.subset(name) for name in SPLITS}
     predictions = {name: np.asarray(predict(times, jnp.asarray(part.x))) for name, part in parts.items()}
-    floors = np.asarray([FLOOR_FACTOR * observable.additive for observable in data.observables.values()])
+    layer1 = read_layer1() if layer1 is None else layer1
+    floors = np.asarray(
+        [layer1.floor_factor * observable.additive for observable in data.observables.values()]
+    )
     additive, proportional = fit_error_model(predictions[TRAIN], parts[TRAIN])
     scale = reference_scale(data)
     cumulative = tuple(name for name, observable in data.observables.items() if observable.cumulative)
     splits = {
         name: split_metrics(
-            predictions[name], parts[name], floors, (additive, proportional), scale, cumulative
+            predictions[name], parts[name], floors, (additive, proportional), scale, cumulative, layer1
         )
         for name in SPLITS
     }

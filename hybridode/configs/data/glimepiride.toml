@@ -1,5 +1,5 @@
 # Pharmacokinetics of glimepiride and its metabolites M1 and M2 for a panel of
-# virtual patients, which is simulated with the mechanistic whole-body model.
+# patients, which are simulated with the mechanistic whole-body model.
 #
 # The data of the case: model, patients, doses, observables and noise; a new
 # substance is a new file. The network and its training are in configs/networks/
@@ -21,6 +21,14 @@ sha256 = "a1b89b01a7c5832c80c182d3d71aa8a7a04abd2c03a4d889cabcd4852b6b94bd"
 # sampling times of every patient [min]: dense after the dose, sparse later
 times = [0, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480, 720, 960, 1200, 1440]
 batch_size = 64  # patients simulated at once
+
+# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
+# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
+# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+[numerics]
+rtol = 1e-4  # relative tolerance of the solver
+atol = 1e-6  # absolute tolerance of the solver
+max_steps = 4096  # solver steps of one curve
 
 # the dose is set at the first time; `target` is a state or constant of the model
 [dose]
@@ -66,6 +74,13 @@ additive = 2e-8
 
 [population]
 n_subjects = 256
-validation_fraction = 0.2  # of the patients: the model is chosen on them
-test_fraction = 0.2  # of the patients: only the final evaluation uses them
 missing_fraction = 0.0  # of the measurements, dropped at random
+
+# The split of the patients into the parts of every model (`train`, `valid`, `test`), the same for the
+# mechanistic model and the networks: they are fitted and trained on the same patients and measured on the same
+# test patients. The model is fitted or trained on `train`, its setting is chosen on `valid`, and only the final
+# evaluation uses `test`. The scaling of a network is fitted on `train` only.
+[split]
+validation_fraction = 0.2  # of the patients: the setting of the model is chosen on them
+test_fraction = 0.2  # of the patients: only the final evaluation uses them
+seed = 0  # of the random split by patient

@@ -27,7 +27,7 @@ Nothing in this module may depend on one substance. A made-up one-compartment mo
 A simulation is one call: output times in, the outputs of the model at those times out. The dose is a **segment**, which starts the integration with the dose set; the covariates of a patient are **inputs**, set before it. Because `JaxModel` is an equinox module whose only array field are the inputs, the whole model is one differentiable pytree:
 
 - `jax.jit` compiles the simulation once, and
-- `jax.vmap` runs it for a batch of patients at once, which is how the panels of virtual patients are generated, and
+- `jax.vmap` runs it for a batch of patients at once, which is how the panels of simulated patients are generated, and
 - `jax.grad` differentiates any result with respect to every number of the model, without finite differences.
 
 The solver is `Kvaerno5`, implicit, because a whole-body PBPK model is stiff. See [Simulation](../sbml2jax/simulation.md).

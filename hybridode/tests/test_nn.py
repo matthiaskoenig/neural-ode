@@ -1,12 +1,15 @@
 """The network of the SimpleNN-Surrogate."""
 
+import dataclasses
+from functools import partial
+
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from hybridode.data.config import ConfigError
+from hybridode.data.config import ConfigError, Numerics
 from hybridode.data.dataset import Panel
 from hybridode.setup.config import NetworkConfig
 from hybridode.setup.nn.latent_ode import DECODER_SCALE, LatentODE
@@ -30,6 +33,33 @@ def test_simple_nn(small_panel: Panel) -> None:
     measured = np.where(train.mask, train.y, np.nan)
     np.testing.assert_allclose(network.scale_out.shift, np.nanmean(measured, axis=(0, 1)), rtol=1e-12)
     np.testing.assert_allclose(network.scale_out.scale, np.nanstd(measured, axis=(0, 1)), rtol=1e-12)
+
+
+def test_scaling_is_fitted_on_the_training_part_only(small_panel: Panel) -> None:
+    """The validation and the test patients take no part in the scaling or the initial value of a network."""
+    config = NetworkConfig(width=8, depth=2, activation="tanh")
+    rows = small_panel.split != "train"
+    assert rows.any() and not rows.all()
+    # other values for the patients of the other parts: the inputs, the measurements, all of them
+    changed = dataclasses.replace(
+        small_panel,
+        x=np.where(rows[:, None], small_panel.x * 3.0, small_panel.x),
+        y=np.where(rows[:, None, None], small_panel.y * 7.0 + 5.0, small_panel.y),
+    )
+    key = jax.random.PRNGKey(0)
+    for create in (
+        lambda panel: SimpleNN.create(panel, config, key),
+        lambda panel: NeuralODE.create(panel, config, key, Numerics()),
+        lambda panel: LatentODE.create(panel, config, key, Numerics()),
+    ):
+        before, after = create(small_panel), create(changed)
+        for scaler in ("scale_in", "scale_out"):
+            np.testing.assert_array_equal(getattr(before, scaler).shift, getattr(after, scaler).shift)
+            np.testing.assert_array_equal(getattr(before, scaler).scale, getattr(after, scaler).scale)
+    np.testing.assert_array_equal(
+        NeuralODE.create(small_panel, config, key, Numerics()).initial,
+        NeuralODE.create(changed, config, key, Numerics()).initial,
+    )
 
 
 def test_scaling_is_not_trained(small_panel: Panel) -> None:
@@ -126,11 +156,11 @@ def test_output_scale(small_panel: Panel) -> None:
         return np.asarray(network.layers[-1].weight)
 
     for create, pick in (
-        (SimpleNN.create, lambda n: n.network),
-        (NeuralODE.create, lambda n: n.network),
-        (LatentODE.create, lambda n: n.decoder),
+        (partial(SimpleNN.create), lambda n: n.network),
+        (partial(NeuralODE.create, numerics=Numerics()), lambda n: n.network),
+        (partial(LatentODE.create, numerics=Numerics()), lambda n: n.decoder),
     ):
         scaled, unscaled = pick(create(small_panel, small, key)), pick(create(small_panel, plain, key))
         # the decoder of the LatentODE starts at DECODER_SCALE, the scale replaces it
-        start = DECODER_SCALE if create == LatentODE.create else 1.0
+        start = DECODER_SCALE if create.func == LatentODE.create else 1.0
         np.testing.assert_allclose(last(unscaled) * 0.1 / start, last(scaled), rtol=1e-6)

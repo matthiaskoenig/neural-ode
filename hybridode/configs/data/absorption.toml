@@ -12,6 +12,14 @@ path = "../../../docs/content/examples/absorption.xml"  # relative to this file
 times = { start = 0, stop = 240, step = 1 }  # every minute
 batch_size = 64
 
+# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
+# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
+# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+[numerics]
+rtol = 1e-4  # relative tolerance of the solver
+atol = 1e-6  # absolute tolerance of the solver
+max_steps = 4096  # solver steps of one curve
+
 [dose]
 target = "Agut"  # amount in the gut
 distribution = "choice"
@@ -37,9 +45,16 @@ additive = 0.005
 
 [population]
 n_subjects = 128
-validation_fraction = 0.2
-test_fraction = 0.2
 missing_fraction = 0.1
+
+# The split of the patients into the parts of every model (`train`, `valid`, `test`), the same for the
+# mechanistic model and the networks: they are fitted and trained on the same patients and measured on the same
+# test patients. The model is fitted or trained on `train`, its setting is chosen on `valid`, and only the final
+# evaluation uses `test`. The scaling of a network is fitted on `train` only.
+[split]
+validation_fraction = 0.2  # of the patients: the setting of the model is chosen on them
+test_fraction = 0.2  # of the patients: only the final evaluation uses them
+seed = 0  # of the random split by patient
 
 # the inputs of the model which a fit of the model to these data adjusts (the covariates above differ
 # between the patients and are no parameters of the fit); the bounds are those of the search

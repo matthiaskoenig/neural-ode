@@ -26,7 +26,7 @@ uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.
 uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml --output grid_interpol
 ```
 
-simulates a panel of virtual patients with the apixaban model, trains a network
+simulates the patients of Simulated Data with the apixaban model, trains a network
 on it and evaluates it on patients which were held out, see the
 [documentation](../docs/content/models/simple-nn-surrogate.md). A run is a data file of
 `configs/data/` and a network file of `configs/networks/`. The network has three
