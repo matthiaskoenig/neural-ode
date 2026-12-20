@@ -24,9 +24,10 @@ page() {
 }
 
 page sbml2jax walkthrough sbml2jax/walkthrough
-page hybridode walkthrough_mechanistic_ode models/walkthrough-mechanistic-ode
-page hybridode walkthrough_simple_nn_surrogate models/walkthrough-simple-nn-surrogate
-page hybridode walkthrough_neural_ode_surrogate models/walkthrough-neural-ode-surrogate
-page hybridode walkthrough_latent_ode_surrogate models/walkthrough-latent-ode-surrogate
+page hybridode walkthrough_a_mechanistic models/walkthrough-a-mechanistic
+page hybridode walkthrough_b_simple_nn models/walkthrough-b-simple-nn
+page hybridode walkthrough_c_spline models/walkthrough-c-spline
+page hybridode walkthrough_d_neural_ode models/walkthrough-d-neural-ode
+page hybridode walkthrough_e_latent_ode models/walkthrough-e-latent-ode
 page hybridode walkthrough_lotka_volterra models/walkthrough-lotka-volterra
 # notebooks/walkthrough_dataloading.ipynb is not a page: it needs a local copy of the study data

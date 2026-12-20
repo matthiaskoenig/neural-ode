@@ -54,11 +54,10 @@ def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
             data,
             learning,
             study["variant"],
-            study["output"],
             directory / f"repeat-{index:03d}" / f"seed-{seed}",
         )
         update_record(run, study=study["name"], trial=index, repeat_seed=seed)
-        entry = run_trial(run, data, learning, panel, study["variant"], study["output"], time_limit)
+        entry = run_trial(run, data, learning, panel, study["variant"], time_limit)
         runs.append({"seed": seed} | entry)
     losses = np.array([run["select_loss"] for run in runs if run["status"] == "ok"])
     result = {

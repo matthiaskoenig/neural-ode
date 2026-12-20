@@ -1,10 +1,11 @@
 """The network of the SimpleNN-Surrogate: a patient to the observables.
 
-It has three output forms with the same hidden layers: `pointwise` maps a time
-and the inputs of a patient to the observables at that time, `grid` maps the
-inputs of a patient to the observables at all sampling times of the data, and
-`grid_interpol` maps them to the coefficients of a cubic spline per
-observable, which gives the observables at any time within the data.
+It serves two variants with the same hidden layers: B (`b_simple_nn`) maps a time
+and the inputs of a patient to the observables at that time, and C (`c_spline`)
+maps the inputs to the coefficients of a cubic spline per observable, which gives
+the observables at any time within the data. (A third form, which mapped the
+inputs to the values at the sampling times, was removed: it was the worst form on
+every observable.)
 """
 
 import equinox as eqx
@@ -13,65 +14,63 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.dataset import Panel
-from hybridode.setup.config import NetworkConfig, check_output
+from hybridode.setup.config import ConfigError, NetworkConfig
 from hybridode.setup.mlp import mlp
 from hybridode.setup.scaling import Scaler
+
+#: the variants which this network is: B predicts at a time, C a spline over the time
+VARIANTS = ("b_simple_nn", "c_spline")
 
 
 class SimpleNN(eqx.Module):
     """Maps the inputs of a patient (and a time) to all observables.
 
-    In the `pointwise` form the time is an input. It enters twice, linear and as
+    In variant B the time is an input. It enters twice, linear and as
     `log1p(time / time_step)`, because a time course changes fast after the dose
-    and slowly later. In the `grid` form the network has one output per time of
-    the grid and observable, and values exist only on the grid. In the
-    `grid_interpol` form it has one output per basis function and observable:
-    the curve is the sum of the basis functions weighted with these
-    coefficients, smooth by construction. The basis functions are cubic
-    B-splines in `u = log1p((time - start) / time_step)` with equally spaced
-    knots, so they are dense early.
+    and slowly later. In variant C the network has one output per
+    basis function and observable: the curve is the sum of the basis functions
+    weighted with these coefficients, smooth by construction. The basis functions
+    are cubic B-splines in `u = log1p((time - start) / time_step)` with equally
+    spaced knots, so they are dense early.
 
     Attributes:
-        grid: The time grid of the `grid` form, else `None`.
-        knots: The knots of the splines in `u` (`grid_interpol` form), else `None`.
-        time_range: The first and the last sampling time (`grid_interpol` form), else `None`.
-        time_step: The smallest sampling interval, the unit of the logarithmic time;
-            `None` in the `grid` form.
-        scale_in: Scaling of the features: the two time features (`pointwise`
+        knots: The knots of the splines in `u` (variant C), else `None`.
+        time_range: The first and the last sampling time (variant C), else `None`.
+        time_step: The smallest sampling interval, the unit of the logarithmic time.
+        scale_in: Scaling of the features: the two time features (variant B
             only) and the inputs of the patient.
         network: The multilayer perceptron on the scaled features.
         scale_out: Scaling of the observables; the network predicts scaled values.
     """
 
     # static: not part of the saved weights
-    grid: tuple[float, ...] | None = eqx.field(static=True)
     knots: tuple[float, ...] | None = eqx.field(static=True)
     time_range: tuple[float, float] | None = eqx.field(static=True)
-    time_step: float | None
+    time_step: float
     scale_in: Scaler
     network: eqx.nn.MLP
     scale_out: Scaler
 
     @classmethod
     def create(
-        cls, panel: Panel, config: NetworkConfig, key: jax.Array, output: str = "pointwise"
+        cls, panel: Panel, config: NetworkConfig, key: jax.Array, variant: str = "b_simple_nn"
     ) -> "SimpleNN":
-        """A network with random weights, scaled to the training patients of the panel."""
+        """A network with random weights, scaled to the training patients of the panel.
+
+        Raises:
+            ConfigError: The variant is not B (`b_simple_nn`) or C (`c_spline`).
+        """
         train = panel.subset("train")
-        check_output(output)
-        grid, knots, time_range = None, None, None
-        if output == "grid":
-            grid, time_step = tuple(float(time) for time in panel.times), None
-            features, log = train.x, panel.log_x
-            n_out = len(panel.times) * len(panel.y_names)
-        elif output == "grid_interpol":
-            time_step = float(np.min(np.diff(panel.times)))
+        if variant not in VARIANTS:
+            raise ConfigError(f"the SimpleNN is one of the variants {VARIANTS}, not {variant!r}")
+        knots, time_range = None, None
+        time_step = float(np.min(np.diff(panel.times)))
+        if variant == "c_spline":
             time_range = (float(panel.times[0]), float(panel.times[-1]))
             knots = _knots(time_range, time_step, config.basis_functions)
             features, log = train.x, panel.log_x
             n_out = config.basis_functions * len(panel.y_names)
         else:
-            time_step = float(np.min(np.diff(panel.times)))
             features = np.concatenate(
                 [
                     np.tile(_time_features(panel.times, time_step), (len(train.x), 1)),
@@ -82,7 +81,6 @@ class SimpleNN(eqx.Module):
             log = (False, False, *panel.log_x)
             n_out = len(panel.y_names)
         return cls(
-            grid=grid,
             knots=knots,
             time_range=time_range,
             time_step=time_step,
@@ -101,13 +99,11 @@ class SimpleNN(eqx.Module):
 
     @property
     def output(self) -> str:
-        """The output form, one of `config.OUTPUT_FORMS`."""
-        if self.knots is not None:
-            return "grid_interpol"
-        return "pointwise" if self.grid is None else "grid"
+        """The variant which this network is, `b_simple_nn` or `c_spline`."""
+        return "b_simple_nn" if self.knots is None else "c_spline"
 
     def __call__(self, time: jax.Array, x: jax.Array) -> jax.Array:
-        """`pointwise`: the observables `(n_observables,)` of a patient with the inputs `x` at one time."""
+        """Variant B: the observables `(n_observables,)` of a patient with the inputs `x` at one time."""
         features = jnp.concatenate([jnp.stack([time, jnp.log1p(time / self.time_step)]), x])
         return self.scale_out.inverse(self.network(self.scale_in(features)))
 
@@ -115,33 +111,20 @@ class SimpleNN(eqx.Module):
         """The time courses `(n_subjects, n_times, n_observables)` of patients `(n_subjects, n_inputs)`.
 
         Raises:
-            ValueError: `grid` form: `times` has not the shape of the time grid.
-            RuntimeError: `grid` form: `times` has other values than the time grid;
-                `grid_interpol` form: a time lies outside the sampling times
+            RuntimeError: variant C: a time lies outside the sampling times
                 (checked when the function runs, also under `jax.jit`).
         """
         if self.knots is not None:
             return self._spline(times, x)
-        if self.grid is None:
-            return jax.vmap(lambda row: jax.vmap(lambda time: self(time, row))(times))(x)
-        grid = jnp.asarray(self.grid)
-        message = (
-            f"the network predicts only on its time grid: {len(self.grid)} times"
-            f" from {self.grid[0]:g} to {self.grid[-1]:g}"
-        )
-        if jnp.shape(times) != grid.shape:
-            raise ValueError(f"{message}, not on times of the shape {jnp.shape(times)}")
-        curves = jax.vmap(self._curve)(x)
-        other = jnp.any(~jnp.isclose(times, grid, rtol=1e-6))
-        return eqx.error_if(curves, other, message)
+        return jax.vmap(lambda row: jax.vmap(lambda time: self(time, row))(times))(x)
 
     def basis_values(self, times: jax.Array) -> jax.Array:
-        """`grid_interpol`: the basis functions `(n_times, n_basis)` at the times."""
+        """Variant C: the basis functions `(n_times, n_basis)` at the times."""
         u = jnp.log1p((times - self.time_range[0]) / self.time_step)
         return jax.vmap(lambda value: _cubic_bsplines(value, jnp.asarray(self.knots)))(u)
 
     def _spline(self, times: jax.Array, x: jax.Array) -> jax.Array:
-        """`grid_interpol`: the curves of the patients at the times."""
+        """Variant C: the curves of the patients at the times."""
         start, end = self.time_range
         coefficients = jax.vmap(lambda row: self.network(self.scale_in(row)))(x)
         coefficients = coefficients.reshape(len(x), len(self.knots) - 4, -1)
@@ -152,11 +135,6 @@ class SimpleNN(eqx.Module):
         outside = jnp.any((times < start - tolerance) | (times > end + tolerance))
         message = f"the network predicts only times from {start:g} to {end:g}"
         return eqx.error_if(curves, outside, message)
-
-    def _curve(self, x: jax.Array) -> jax.Array:
-        """`grid`: the observables `(n_times, n_observables)` of one patient."""
-        scaled = self.network(self.scale_in(x)).reshape(len(self.grid), -1)
-        return self.scale_out.inverse(scaled)
 
 
 def _knots(time_range: tuple[float, float], time_step: float, n_basis: int) -> tuple[float, ...]:

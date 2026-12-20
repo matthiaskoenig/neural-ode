@@ -1,4 +1,4 @@
-"""A run of the SimpleNN-Surrogate: generates the panel, trains the network, diagnoses the run.
+"""A run of the variant B, the SimpleNN: generates the panel, trains the network, diagnoses the run.
 
     # the apixaban data with configs/networks/mlp_64x3_nll.toml
     uv run python examples/simple_nn_surrogate.py
@@ -35,7 +35,7 @@ DEFAULT_NETWORK = CONFIGS / "networks" / "mlp_64x3_nll.toml"
 
 
 def main() -> None:
-    """Trains the SimpleNN-Surrogate and prints the errors on the validation patients."""
+    """Trains the variant B, the SimpleNN, and prints the errors on the validation patients."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     data = read_data_config(Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_DATA)
     learning = read_learning_config(Path(sys.argv[2]) if len(sys.argv) > 2 else DEFAULT_NETWORK)

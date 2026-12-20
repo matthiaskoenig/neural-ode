@@ -22,15 +22,15 @@ LOSSES = ("nll", "mse", "mse_log")
 SELECTS = ("objective", "mse")
 #: the error model: trained with the network, or fixed to the noise of the data
 NOISES = ("free", "fixed")
-#: output forms of the SimpleNN-Surrogate: one time point per call, the whole curve on the
-#: time grid, or the whole curve as a spline over smooth basis functions
-OUTPUT_FORMS = ("pointwise", "grid", "grid_interpol")
-#: how a network is used: the SimpleNN-Surrogate (A) predicts the curve, the
-#: NeuralODE-Surrogate (B1) is the right-hand side of an ODE on the observables,
-#: the LatentODE-Surrogate (B2) one on a latent state with an encoder and a
-#: decoder. The variant is not part of a network file, which describes the
-#: network and its training only.
-VARIANTS = ("simple_nn", "neural_ode", "latent_ode")
+#: the variants which exist, named by their letter in the thesis: A is the mechanistic model, which
+#: is fitted and not trained (`hybridode.mechanistic`); B is the SimpleNN-Surrogate (a network from
+#: the time and the inputs to the observables), C the same with a spline per observable, D the
+#: NeuralODE-Surrogate (the right-hand side of an ODE on the observables) and E the
+#: LatentODE-Surrogate (an ODE on a latent state, decoded). The variant is not part of a network
+#: file, which describes the network and its training only.
+VARIANTS = ("a_mechanistic", "b_simple_nn", "c_spline", "d_neural_ode", "e_latent_ode")
+#: the variants with a network which is trained
+TRAINED = VARIANTS[1:]
 
 
 @dataclass(frozen=True)
@@ -41,8 +41,8 @@ class NetworkConfig:
         width: Units of a hidden layer.
         depth: Hidden layers.
         activation: Activation of the hidden layers.
-        basis_functions: Cubic B-splines of a curve in the output form
-            `grid_interpol`, at least 4; the other forms do not use it.
+        basis_functions: Cubic B-splines of a curve of variant C, at least 4; no other
+            variant uses it.
         latent_size: Components of the latent state of the LatentODE-Surrogate,
             at least 1; the other variants do not use it. The
             tolerances of the solver are not part of the network: they are the
@@ -133,17 +133,6 @@ class LearningConfig:
     text: str
 
 
-def check_output(output: str) -> str:
-    """The output form, checked.
-
-    Raises:
-        ConfigError: The output form does not exist.
-    """
-    if output not in OUTPUT_FORMS:
-        raise ConfigError(f"output must be one of {OUTPUT_FORMS}, not {output!r}")
-    return output
-
-
 def check_variant(variant: str) -> str:
     """The variant, checked: how the network is used, not part of the network file.
 
@@ -152,6 +141,19 @@ def check_variant(variant: str) -> str:
     """
     if variant not in VARIANTS:
         raise ConfigError(f"variant must be one of {VARIANTS}, not {variant!r}")
+    return variant
+
+
+def check_trained(variant: str) -> str:
+    """The variant, checked, and one with a network which is trained.
+
+    Raises:
+        ConfigError: The variant does not exist, or is the mechanistic model, which is fitted.
+    """
+    if check_variant(variant) not in TRAINED:
+        raise ConfigError(
+            f"variant {variant} has no network to train, it is fitted: see hybridode.mechanistic"
+        )
     return variant
 
 

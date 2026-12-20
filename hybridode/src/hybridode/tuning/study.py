@@ -14,7 +14,7 @@ from pathlib import Path
 from hybridode.data.config import DataConfig, override_data_config
 from hybridode.data.dataset import Panel
 from hybridode.data.io import dataset, runs_dir
-from hybridode.setup.config import LearningConfig, check_output, check_variant, override_learning_config
+from hybridode.setup.config import LearningConfig, check_trained, override_learning_config
 from hybridode.setup.runs import new_run, update_record
 from hybridode.tuning.fit import TrialTimeout
 from hybridode.tuning.numerics import check_numerics
@@ -46,7 +46,6 @@ def run_trial(
     learning: LearningConfig,
     panel: Panel,
     variant: str,
-    output: str,
     time_limit: float | None,
 ) -> dict:
     """Trains in the directory of a run and describes what came out; a failure is recorded, not raised.
@@ -62,7 +61,7 @@ def run_trial(
     started = time.monotonic()
     entry: dict = {"status": "ok", "failure": None}
     try:
-        train_run(directory, data, learning, panel, variant, output, time_limit)
+        train_run(directory, data, learning, panel, variant, time_limit)
         checkpoint = json.loads((directory / "run.json").read_text())["checkpoint"]
         entry |= {"select_loss": checkpoint["select_loss"], "valid_loss": checkpoint["valid_loss"]}
         numerics = check_numerics(directory)
@@ -84,8 +83,7 @@ def run_study(
     data: DataConfig,
     learning: LearningConfig,
     tuning: TuningConfig,
-    variant: str = "simple_nn",
-    output: str = "pointwise",
+    variant: str = "b_simple_nn",
     regenerate: bool = False,
 ) -> Path:
     """Runs the trials of a study and returns its directory.
@@ -101,12 +99,10 @@ def run_study(
             text of it, so a configuration which was changed in memory only (not through
             `override_learning_config`) is not what the trials run.
         tuning: The search space and the budget.
-        variant: How the network is used, one of `config.VARIANTS`.
-        output: The output form of the SimpleNN-Surrogate.
+        variant: Which model is trained, one of `config.TRAINED`.
         regenerate: Simulate the panel again even if its file exists.
     """
-    check_output(output)
-    kind = output if check_variant(variant) == "simple_nn" else variant
+    check_trained(variant)
     panel = dataset(data, regenerate)
     # check the whole study before the first trial trains
     points = sample(tuning)
@@ -123,9 +119,8 @@ def run_study(
             )
         )
     started = datetime.now().astimezone()
-    directory = (
-        runs_dir() / data.name / learning.name / "studies" / kind / f"{tuning.name}-{started:%Y%m%d-%H%M%S}"
-    )
+    name = f"{tuning.name}-{started:%Y%m%d-%H%M%S}"
+    directory = runs_dir() / data.name / learning.name / "studies" / variant / name
     directory.mkdir(parents=True)
     (directory / "data.toml").write_text(data.text)
     (directory / "network.toml").write_text(learning.text)
@@ -137,7 +132,6 @@ def run_study(
         "data": data.name,
         "network": learning.name,
         "variant": variant,
-        "output": output,
         "started": started.isoformat(timespec="seconds"),
         "budget": {
             "trials": tuning.trials,
@@ -147,9 +141,9 @@ def run_study(
         "trials": trials,
     }
     for i, (values, (trial_data, trial_learning)) in enumerate(zip(points, settings, strict=True)):
-        run = new_run(trial_data, trial_learning, variant, output, directory=directory / f"trial-{i:03d}")
+        run = new_run(trial_data, trial_learning, variant, directory=directory / f"trial-{i:03d}")
         update_record(run, study=tuning.name, trial=i, values=values)
-        entry = run_trial(run, trial_data, trial_learning, panel, variant, output, tuning.time_limit)
+        entry = run_trial(run, trial_data, trial_learning, panel, variant, tuning.time_limit)
         trials.append({"trial": i, "values": values} | entry)
         (directory / "study.json").write_text(json.dumps(summary, indent=2) + "\n")
         logger.info("trial %d of %d: %s", i + 1, tuning.trials, entry["failure"] or entry["select_loss"])

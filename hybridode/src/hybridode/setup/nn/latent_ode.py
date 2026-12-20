@@ -1,11 +1,11 @@
-"""The network of the LatentODE-Surrogate (B2): a neural ODE on a latent state.
+"""The network of the LatentODE-Surrogate (variant E): a neural ODE on a latent state.
 
-Two networks and a start vector instead of the one network of variant B1: a multilayer
+Two networks and a start vector instead of the one network of variant D: a multilayer
 perceptron is the right-hand side of a latent state, and a decoder reads the standardized
-observables off it; the latent state can carry what is not observed, which the observables of B1 cannot.
+observables off it; the latent state can carry what is not observed, which the observables of D cannot.
 
-The initial value of the latent state is fixed, as in B1: a trained vector `z0` whose
-decoded value is held at the initial value of B1 (the mean of the training measurements at
+The initial value of the latent state is fixed, as in D: a trained vector `z0` whose
+decoded value is held at the initial value of D (the mean of the training measurements at
 the first sampling time) by a residual in the loss, `start_error`. Where an observable is
 part of the input vector (Lotka-Volterra), the initial value is that of the patient, and an
 encoder from the inputs sets the latent start instead of `z0`; the same residual ties its
@@ -110,8 +110,8 @@ class LatentODE(eqx.Module):
 
     @property
     def output(self) -> str:
-        """The variant, in the place of the output form of the SimpleNN-Surrogate."""
-        return "latent_ode"
+        """The variant which this network is."""
+        return "e_latent_ode"
 
     def _field(self, _tau: jax.Array, state: jax.Array, scaled_x: jax.Array) -> jax.Array:
         """The right-hand side of the latent state, which does not depend on the time `_tau`."""
@@ -125,7 +125,7 @@ class LatentODE(eqx.Module):
         """The mean squared distance of the decoded latent start from the initial value, over patients `x`.
 
         In standardized units, over the patients and the observables: the residual which holds the
-        decoded start at the initial value of B1 (the mean, or the input vector), added to the loss.
+        decoded start at the initial value of D (the mean, or the input vector), added to the loss.
         """
         decoded = jax.vmap(lambda row: self.decoder(self.latent_start(row)))(x)
         target = jax.vmap(lambda row: start_value(self.initial, self.initial_columns, self.scale_out, row))(x)

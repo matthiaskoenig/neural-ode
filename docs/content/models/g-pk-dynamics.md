@@ -1,9 +1,9 @@
-# Parts of the ODE system: learned rate terms
+# G, PK dynamics: learned rate terms
 
 !!! info "Planned"
-    Variant D is specified but not built yet. The walk-through follows with the implementation.
+    Variant G is specified but not built yet. The walk-through follows with the implementation.
 
-Variant D puts a network inside the ODE system. The structure of the model, its mass balances and all its other equations stay; one poorly known term is learned. This is a universal differential equation in the sense of [Rackauckas *et al.*](../references.md#hybrid-models).
+Variant G puts a network inside the ODE system. The structure of the model, its mass balances and all its other equations stay; one poorly known term is learned. This is a universal differential equation in the sense of [Rackauckas *et al.*](../references.md#hybrid-models).
 
 ## Two forms
 

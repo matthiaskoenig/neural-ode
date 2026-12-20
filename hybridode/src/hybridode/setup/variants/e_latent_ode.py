@@ -1,4 +1,4 @@
-"""The LatentODE-Surrogate (B2): an ODE on a latent state learns the panel.
+"""The LatentODE-Surrogate (variant E): an ODE on a latent state learns the panel.
 
 No hybrid model: the three networks and the error model of the measurements, as in
 the other surrogates. The curve comes from the solver, so any time can be asked for.

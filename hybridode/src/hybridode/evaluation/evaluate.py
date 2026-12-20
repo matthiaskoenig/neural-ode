@@ -35,7 +35,7 @@ from hybridode.evaluation.information import (
 )
 from hybridode.evaluation.layer1 import Layer1, read_layer1
 from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics, structure_checks
-from hybridode.evaluation.plots import MANY_TIMES, plot_fits, plot_parity, spread_subjects
+from hybridode.evaluation.plots import plot_fits, plot_parity, spread_subjects
 from hybridode.evaluation.report import render_report
 from hybridode.evaluation.solver_checks import runtime, solver_checks
 from hybridode.setup.load import load
@@ -179,8 +179,8 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     run = json.loads((directory / "run.json").read_text())
     title = f"{data.name}, {learning.name}, {model.network.output}: test patients"
     header = [
-        f"- data `{data.name}`, network `{learning.name}`, variant `{run.get('variant', 'simple_nn')}`"
-        f" (`{model.network.output}`), commit `{run['commit'][:7]}`, training seed {run['training_seed']}",
+        f"- data `{data.name}`, network `{learning.name}`, variant `{model.network.output}`,"
+        f" commit `{run['commit'][:7]}`, training seed {run['training_seed']}",
         f"- patients: {', '.join(f'{name} {len(part.x)}' for name, part in parts.items())}",
         f"- trained with loss `{learning.training.loss}`, checkpoint chosen by `{learning.training.select}`, "
         f"noise `{learning.training.noise}`; the measures below are not the loss it optimized",
@@ -202,10 +202,8 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     )
 
     rows = spread_subjects(test, 4)
-    # the grid form has no values between its times: it is drawn on them, with markers if they are few
-    on_grid = model.network.output == "grid"
     n_shown = max(201, len(panel.times))
-    shown = panel.times if on_grid else np.linspace(panel.times[0], panel.times[-1], n_shown)
+    shown = np.linspace(panel.times[0], panel.times[-1], n_shown)
     plot_fits(
         directory / "test_fits.png",
         test,
@@ -213,7 +211,6 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         shown,
         np.asarray(predict(jnp.asarray(shown), jnp.asarray(test.x[rows]))),
         title,
-        markers=on_grid and len(panel.times) <= MANY_TIMES,
     )
     # the classical measures and figures at the measured points: the format of the mechanistic baseline
     fit = from_panel(panel, data, KINDS)
@@ -244,7 +241,6 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         shown,
         dense,
         f"{title}: best, median and worst patient, with two standard deviations of the error model",
-        markers=on_grid and len(panel.times) <= MANY_TIMES,
         band=(dense - margin, dense + margin),
         column_titles=("best", "median", "worst"),
     )

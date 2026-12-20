@@ -7,7 +7,7 @@
 # kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
 # "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
 # trials, and a study with more trials extends one with fewer.
-# Round: capacity. `network.latent_size` exists for B2 only; add it as a choice there.
+# Round: capacity. `network.latent_size` exists for E only; add it as a choice there.
 
 name = "capacity"
 goal = "width, depth and latent state of the network"

@@ -1,9 +1,9 @@
 # Coupled networks: several learned terms at once
 
 !!! info "Planned"
-    Variant E is specified but not built yet. The walk-through follows with the implementation.
+    Variant H is specified but not built yet. The walk-through follows with the implementation.
 
-Variant E puts several networks into the same model, for example two rate terms of variant [D](ode-terms.md) together with the effect network of variant [C](pharmacodynamics.md):
+Variant H puts several networks into the same model, for example two rate terms of variant [G](g-pk-dynamics.md) together with the effect network of variant [F](f-pd-observation.md):
 
 $$
 \frac{\mathrm{d} y}{\mathrm{d} t} = f\bigl(t, y; p, \mathrm{NN}_{\theta_1}, \mathrm{NN}_{\theta_2}\bigr)

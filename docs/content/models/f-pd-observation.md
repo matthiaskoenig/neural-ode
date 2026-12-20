@@ -1,15 +1,15 @@
-# Pharmacodynamics: a learned effect model
+# F, PD observation: a learned effect model
 
 !!! info "Planned"
-    Variant C is specified but not built yet. The walk-through follows with the implementation.
+    Variant F is specified but not built yet. The walk-through follows with the implementation.
 
-With variant C the hybrid models proper begin. The ODE system stays exactly as published, and a network replaces only the step from the state to the effects.
+With variant F the hybrid models proper begin. The ODE system stays exactly as published, and a network replaces only the step from the state to the effects.
 
 ## What it replaces
 
 In the apixaban model the coagulation markers are **not states**: PT, INR, aPTT and mPT are Emax functions of the venous plasma concentration of apixaban ($C$, `Cve_api`), and the anti-Xa activity is linear in it. The shape of these laws is an assumption. The pharmacokinetics are well determined by the plasma, urine and feces data; the effect laws are fitted to far fewer points. That makes them the natural first candidate for a network.
 
-Because the effects are algebraic, a **static** network replaces them, and no gradient has to run through the solver. If an effect had dynamics of its own, it would become a term of the right-hand side, which is variant [D](ode-terms.md):
+Because the effects are algebraic, a **static** network replaces them, and no gradient has to run through the solver. If an effect had dynamics of its own, it would become a term of the right-hand side, which is variant [G](g-pk-dynamics.md):
 
 $$
 \hat o(t) = g_\theta\bigl(y(t)\bigr) \qquad \text{or} \qquad

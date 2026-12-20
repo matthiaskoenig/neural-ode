@@ -1,6 +1,7 @@
 """The mechanistic model as a model to fit: prediction, objective, multistart, profiles and recovery."""
 
 import itertools
+import json
 from pathlib import Path
 
 import jax
@@ -8,6 +9,7 @@ import numpy as np
 import pytest
 from sbml2jax.model import SolverSettings
 
+from hybridode.cli import main
 from hybridode.data.config import DataConfig, FitParameter
 from hybridode.data.dataset import Panel
 from hybridode.data.fitdata import from_panel
@@ -266,3 +268,18 @@ def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path
         waterfall.get_ydata()
     )
     assert len([axis for axis in drawn["profiles.png"].axes if axis.get_visible()]) == len(profiles)
+
+
+def test_variant_a_is_fitted_into_a_run(
+    small_data: Path, small_network: Path, runs: Path, capsys: pytest.CaptureFixture
+) -> None:
+    """`--variant a_mechanistic`: a run directory with the record of the other variants, and the decision."""
+    arguments = ["train", str(small_data), str(small_network), "--variant", "a_mechanistic"]
+    main([*arguments, "--starts", "2", "--iterations", "30"])
+    assert '"holds"' in capsys.readouterr().out
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "a_mechanistic").iterdir()
+    record = json.loads((run / "run.json").read_text())
+    assert record["variant"] == "a_mechanistic" and "training_seed" in record
+    assert set(record["fit"]["estimates"]) == {"Vplasma", "Emax", "EC50"}
+    assert (run / "validation.json").is_file()
+    assert (run / "PK" / "optimization_result.tsv").is_file()

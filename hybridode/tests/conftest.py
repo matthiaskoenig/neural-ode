@@ -20,11 +20,15 @@ DATA = CONFIGS / "data"
 NETWORKS = CONFIGS / "networks"
 #: the data and the network which belong together, as the walk-through and the documentation use them
 PAIRS = (("absorption", "mlp_32x2_nll"), ("apixaban", "mlp_64x3_nll"))
-#: the walk-through: these pairs with the `pointwise` network, and the first with the other forms
+#: the walk-throughs of the networks: B and C on both pairs, D and E on the small model, as
+#: (notebook, data, network); the notebooks of A, of the Lotka-Volterra bench and of the data loading
+#: are run by `test_walkthrough.py` with their own parameters
+_NOTEBOOKS = Path(__file__).parents[1] / "notebooks"
 WALKTHROUGHS = (
-    *((data, network, "pointwise") for data, network in PAIRS),
-    (*PAIRS[0], "grid"),
-    (*PAIRS[0], "grid_interpol"),
+    *((_NOTEBOOKS / "walkthrough_b_simple_nn.ipynb", data, network) for data, network in PAIRS),
+    (_NOTEBOOKS / "walkthrough_c_spline.ipynb", *PAIRS[0]),
+    (_NOTEBOOKS / "walkthrough_d_neural_ode.ipynb", *PAIRS[0]),
+    (_NOTEBOOKS / "walkthrough_e_latent_ode.ipynb", *PAIRS[0]),
 )
 #: sampling times of the small data of the tests
 SMALL_TIMES = "[0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]"
@@ -180,3 +184,11 @@ def lotka_config(tmp_path_factory: pytest.TempPathFactory) -> DataConfig:
 @pytest.fixture(scope="session")
 def lotka_panel(lotka_config: DataConfig) -> Panel:
     return generate_panel(lotka_config)
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Puts the walk-throughs, which take minutes each, after every other test.
+
+    The fast tests then finish first and a failure in them shows early; the notebooks run last.
+    """
+    items.sort(key=lambda item: item.path.name == "test_walkthrough.py")

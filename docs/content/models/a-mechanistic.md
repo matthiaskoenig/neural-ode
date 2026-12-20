@@ -1,4 +1,4 @@
-# Mechanistic model: the baseline
+# A, the mechanistic model: the baseline
 
 Every model of this chapter is measured against the mechanistic model: the published ODE system, converted to JAX by [`sbml2jax`](../sbml2jax/index.md) and solved with diffrax. It is not a model of the thesis but the thing the thesis compares with, in three different ways:
 
@@ -16,7 +16,7 @@ The application of the thesis is the flattened whole-body model `apixaban_body_f
 - **Elimination**: renal (filtration of the unbound fraction), hepatic (CYP3A4 and CYP3A5 to M2 and M7, sulfation of M2 to M1, biliary excretion) and intestinal (secretion by P-gp and BCRP).
 - **Coagulation**: PT, INR, aPTT, mPT and the anti-Xa activity are algebraic functions of the venous plasma concentration `Cve_api` (Emax laws, the anti-Xa activity linear), not states.
 
-The exposure grows **less than proportionally** with the dose, which the model explains by a saturated dissolution of the tablet. That single assumed law is what variant [D](ode-terms.md) replaces with a network.
+The exposure grows **less than proportionally** with the dose, which the model explains by a saturated dissolution of the tablet. That single assumed law is what variant [G](g-pk-dynamics.md) replaces with a network.
 
 ## A second, small model
 
@@ -36,9 +36,13 @@ The solver is `Kvaerno5`, implicit, because a whole-body PBPK model is stiff. Se
 
 A treatment group which gets **repeated doses** cannot be simulated yet: a segment can only *set* a value, and a second oral dose has to *add* to what is left undissolved. Of the 116 treatment groups of the apixaban studies, 12 are of this kind. Until `sbml2jax` can add, they are loaded but left out of every comparison.
 
+## Running it
+
+Variant A is fitted, not trained. `uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant a_mechanistic [--starts N --iterations N]` fits the parameters of `[fit.parameters]` to the training patients in the stages of the data file, validates the fit on the validation patients and writes a run directory `<data>/<network>/a_mechanistic/<time>-<commit>` with the same record (`run.json`) as the other variants, the estimates, `validation.json` and the result of the multistart of every stage. The network file is read for its name only, so that every variant of a case has the same call. The evaluation on the test patients is the step Model evaluation of the walk-through; `hybridode evaluate` does not take a run of A.
+
 ## Walk-through
 
-[Walk-through of the mechanistic model](walkthrough-mechanistic-ode.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup), the panel of the data file (the data), and the measures on the training, validation and test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation). Nothing is trained, so it has no tuning. It is the notebook `hybridode/notebooks/walkthrough_mechanistic_ode.ipynb`.
+[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup), the panel of the data file (the data), and the measures on the training, validation and test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation). Nothing is trained, so it has no tuning. It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
 
 ## References
 

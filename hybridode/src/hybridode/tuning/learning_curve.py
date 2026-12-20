@@ -111,11 +111,10 @@ def learning_curve(
                 data,
                 learning,
                 study["variant"],
-                study["output"],
                 directory / f"learning-curve-{index:03d}" / f"share-{share:g}" / f"seed-{seed}",
             )
             update_record(run, study=study["name"], trial=index, share=share, learning_curve_seed=seed)
-            entry = run_trial(run, data, learning, reduced, study["variant"], study["output"], time_limit)
+            entry = run_trial(run, data, learning, reduced, study["variant"], time_limit)
             if entry["status"] == "ok":
                 entry["train_loss"] = _training_loss(run)
             runs.append(entry)

@@ -17,10 +17,10 @@ name = "mlp_64x3_nll"
 width = 64  # units of a hidden layer
 depth = 3  # hidden layers
 activation = "tanh"  # tanh, relu, gelu or softplus
-basis_functions = 12  # cubic B-splines of a curve, only for --output grid_interpol
+basis_functions = 12  # cubic B-splines of a curve, only for --variant c_spline
 # the keys below are used by the variants which solve an ODE; the tolerances of the solver are the [numerics] of the data file
 # output_scale = 0.01  # factor on the last layer at initialization; without it each variant keeps its own start
-latent_size = 8  # components of the latent state, only for --variant latent_ode
+latent_size = 8  # components of the latent state, only for --variant e_latent_ode
 
 [training]
 batch_size = 32  # patients per Adam step

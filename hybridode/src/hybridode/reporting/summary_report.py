@@ -9,7 +9,7 @@ numbers for the comparison of the variants.
 
 The reports go to the folder `.reports` of the module, which git ignores, unless another folder is given.
 Every report is two files in that folder, named by data, network, variant and time, such as
-`absorption--mlp_32x2_nll--pointwise--20261218-184826.md`, so the folder stays flat and sorts by data.
+`absorption--mlp_32x2_nll--b_simple_nn--20261218-184826.md`, so the folder stays flat and sorts by data.
 This package imports `tuning/` and `evaluation/`, and nothing imports it.
 """
 
@@ -50,8 +50,7 @@ def reports_dir() -> Path:
 def write_report(final_runs: list[Path], study: Path | None = None, directory: Path | None = None) -> Path:
     """Writes the report of a variant as `<name>.md` and `<name>.json` and returns the path of the `.md`.
 
-    The name is `<data>--<network>--<variant>--<time>`, the variant being the output form of the
-    SimpleNN-Surrogate or the name of the other variants.
+    The name is `<data>--<network>--<variant>--<time>`.
 
     Args:
         final_runs: The runs of the chosen setting with fresh seeds, which `evaluate` has evaluated.
@@ -66,8 +65,7 @@ def write_report(final_runs: list[Path], study: Path | None = None, directory: P
     first = json.loads((final_runs[0] / "run.json").read_text())
     evaluation = json.loads((final_runs[0] / "metrics.json").read_text())["evaluation"]
     created = datetime.now().astimezone()
-    kind = first["output"] if first["variant"] == "simple_nn" else first["variant"]
-    name = "--".join((first["data"], first["network"], kind, f"{created:%Y%m%d-%H%M%S}"))
+    name = "--".join((first["data"], first["network"], first["variant"], f"{created:%Y%m%d-%H%M%S}"))
     directory = reports_dir() if directory is None else directory
     directory.mkdir(parents=True, exist_ok=True)
     if any((directory / f"{name}{suffix}").exists() for suffix in (".md", ".json")):
@@ -78,7 +76,6 @@ def write_report(final_runs: list[Path], study: Path | None = None, directory: P
         "data": first["data"],
         "network": first["network"],
         "variant": first["variant"],
-        "output": first.get("output"),
         "commit": first["commit"],
         "uncommitted_changes": first["uncommitted_changes"],
         "device": first["device"],
@@ -138,10 +135,10 @@ def combine_reports(reports: dict[str, Path]) -> Path:
         raise FileExistsError(f"the report {name} exists in {directory}")
     observables = list(first["summary"]["observables"])
     lines = [
-        f"# All forms on {first['data']}, network {first['network']}",
+        f"# All variants on {first['data']}, network {first['network']}",
         "",
-        f"- created {created.isoformat(timespec='seconds')}; one report per form follows the table",
-        "- every form was tuned in its own study, so this is an overview and not the final comparison, "
+        f"- created {created.isoformat(timespec='seconds')}; one report per variant follows the table",
+        "- every variant was tuned in its own study, so this is an overview and not the final comparison, "
         "which needs the same budget for every model and the mechanistic baseline",
         "",
         "## Overview, normalized RMSE against the truth on the test patients",
@@ -275,9 +272,8 @@ def _spread(entry: dict | None, spec: str) -> str:
 
 
 def _head(overview: dict, summary: dict) -> list[str]:
-    variant = overview["variant"] + (f" ({overview['output']})" if overview["output"] else "")
     return [
-        f"# Summary of {variant} on {overview['data']}, network {overview['network']}",
+        f"# Summary of {overview['variant']} on {overview['data']}, network {overview['network']}",
         "",
         f"- created {overview['created']}, commit `{overview['commit'][:7]}`"
         + (", with uncommitted changes" if overview["uncommitted_changes"] else ""),

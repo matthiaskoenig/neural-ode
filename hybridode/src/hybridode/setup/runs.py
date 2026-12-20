@@ -16,7 +16,7 @@ from pathlib import Path
 
 from hybridode.data.config import DataConfig
 from hybridode.data.io import dataset_path, runs_dir
-from hybridode.setup.config import LearningConfig
+from hybridode.setup.config import LearningConfig, check_variant
 
 
 def commit() -> tuple[str, bool]:
@@ -61,26 +61,23 @@ def update_record(directory: Path, **fields: object) -> None:
 def new_run(
     data: DataConfig,
     learning: LearningConfig,
-    variant: str = "simple_nn",
-    output: str = "pointwise",
+    variant: str = "b_simple_nn",
     directory: Path | None = None,
 ) -> Path:
     """Creates the directory of a new run with `data.toml`, `network.toml` and `run.json`.
 
-    The directory is `<runs>/<data>/<network>/<output>/<time>-<commit>` for the
-    SimpleNN-Surrogate and `<runs>/<data>/<network>/<variant>/<time>-<commit>` for
-    the other variants, which have no output form. `run.json` holds what produced
-    the run: the names of the data and the network, the variant, the output form
-    (SimpleNN-Surrogate only), commit, the seeds of the data and the training,
-    dataset, versions of the packages and the device. A study gives the `directory`
+    The directory is `<runs>/<data>/<network>/<variant>/<time>-<commit>`. `run.json`
+    holds what produced the run: the names of the data and the network, the variant,
+    commit, the seeds of the data and the training, dataset, versions of the packages
+    and the device. A study gives the `directory`
     of its trials itself, which must not exist.
     """
     import jax
 
     head, dirty = commit()
     started = datetime.now().astimezone()
-    kind = output if variant == "simple_nn" else variant
     if directory is None:
+        kind = check_variant(variant)
         directory = runs_dir() / data.name / learning.name / kind / f"{started:%Y%m%d-%H%M%S}-{head[:7]}"
     directory.mkdir(parents=True, exist_ok=False)
     (directory / "data.toml").write_text(data.text)
@@ -89,7 +86,6 @@ def new_run(
         "data": data.name,
         "network": learning.name,
         "variant": variant,
-        **({"output": output} if variant == "simple_nn" else {}),
         "started": started.isoformat(timespec="seconds"),
         "commit": head,
         "uncommitted_changes": dirty,

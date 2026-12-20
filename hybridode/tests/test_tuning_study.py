@@ -156,7 +156,7 @@ def test_study(
     """A study of the SimpleNN-Surrogate: trials, files, figures, repetition and record."""
     tuning = _study(tmp_path, time_limit=600)
     directory = run_study(small_config, tiny, tuning)
-    assert directory.parent.name == "pointwise" and directory.parent.parent.name == "studies"
+    assert directory.parent.name == "b_simple_nn" and directory.parent.parent.name == "studies"
     assert {"data.toml", "network.toml", "tuning.toml", "study.json"} <= {
         path.name for path in directory.iterdir()
     }
@@ -243,7 +243,7 @@ def test_a_loss_which_diverges_is_a_nan_failure(
     assert read_study(directory)["trials"][0]["failure"] == "nan"
 
 
-@pytest.mark.parametrize("variant", ["neural_ode", "latent_ode"])
+@pytest.mark.parametrize("variant", ["d_neural_ode", "e_latent_ode"])
 def test_study_of_a_variant_with_a_solver(
     small_config: DataConfig, tiny: LearningConfig, tmp_path: Path, variant: str
 ) -> None:
@@ -278,7 +278,7 @@ def test_the_tolerances_of_a_trial_are_a_quantity_of_the_data_file(
         '[fixed]\n"training.select" = "mse"\n"numerics.max_steps" = 8192\n'
     )
     directory = run_study(
-        small_config, tiny, read_tuning_config(_write(tmp_path / "numerics.toml", text)), "neural_ode"
+        small_config, tiny, read_tuning_config(_write(tmp_path / "numerics.toml", text)), "d_neural_ode"
     )
     for trial in read_study(directory)["trials"]:
         run = directory / f"trial-{trial['trial']:03d}"

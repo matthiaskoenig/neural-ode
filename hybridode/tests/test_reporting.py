@@ -68,7 +68,7 @@ def test_reports_folder_is_ignored_by_git(monkeypatch: pytest.MonkeyPatch) -> No
     folder = reports_dir()
     if shutil.which("git") is None or folder.name != ".reports":
         pytest.skip("needs git and the source tree of the module")
-    probe = folder / "absorption--mlp--pointwise--20260101-000000.md"
+    probe = folder / "absorption--mlp--b_simple_nn--20260101-000000.md"
     status = subprocess.run(
         ["git", "-C", str(folder.parent), "check-ignore", "-q", str(probe)],
         capture_output=True,
@@ -87,7 +87,7 @@ def test_report_without_a_study(
     monkeypatch.setattr(summary_report, "datetime", _clock())
     runs = _final_runs(small_config, tiny)
     report = write_report(runs)
-    name = f"{small_config.name}--{tiny.name}--pointwise--20260101-120000"
+    name = f"{small_config.name}--{tiny.name}--b_simple_nn--20260101-120000"
     assert report == tmp_path / "reports" / f"{name}.md"
     # the files are flat, named after the report: both documents and the figures of the evaluation
     expected = {f"{name}.json", f"{name}.md"} | {
@@ -125,7 +125,7 @@ def test_report_without_a_study(
     with pytest.raises(FileExistsError):
         write_report(runs)
 
-    # several reports in one: a table of the forms, every report in full with its headings one level lower
+    # several reports in one: a table of the variants, every report in full with its headings one level lower
     monkeypatch.setattr(summary_report, "datetime", _clock(5))
     other = write_report(runs)
     combined = combine_reports({"form one": report, "form two": other})
@@ -133,7 +133,7 @@ def test_report_without_a_study(
     whole = combined.read_text()
     assert "## Overview, normalized RMSE against the truth on the test patients" in whole
     assert "| form one | 2 |" in whole and "| form two | 2 |" in whole
-    assert whole.count("## Summary of simple_nn") == 2
+    assert whole.count("## Summary of b_simple_nn") == 2
     assert f"]({report.stem}--splits.png)" in whole and f"]({other.stem}--splits.png)" in whole
     with pytest.raises(FileExistsError):
         monkeypatch.setattr(summary_report, "datetime", _clock(5))

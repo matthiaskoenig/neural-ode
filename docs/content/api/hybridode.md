@@ -48,11 +48,11 @@ What a model is made of: the configuration of the learning, the building blocks 
 
 ### hybridode.setup.variants
 
-::: hybridode.setup.variants.simple_nn_surrogate
+::: hybridode.setup.variants.b_simple_nn
 
-::: hybridode.setup.variants.neural_ode_surrogate
+::: hybridode.setup.variants.d_neural_ode
 
-::: hybridode.setup.variants.latent_ode_surrogate
+::: hybridode.setup.variants.e_latent_ode
 
 ## hybridode.tuning
 

@@ -2,23 +2,18 @@
 
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.setup.config import LearningConfig, check_variant
-from hybridode.setup.variants import latent_ode_surrogate, neural_ode_surrogate, simple_nn_surrogate
+from hybridode.setup.config import LearningConfig, check_trained
+from hybridode.setup.variants import b_simple_nn, d_neural_ode, e_latent_ode
 
 #: the model of any variant: a network with `predict` and `scale_out`, and the error model
-Surrogate = (
-    simple_nn_surrogate.SimpleNNSurrogate
-    | neural_ode_surrogate.NeuralODESurrogate
-    | latent_ode_surrogate.LatentODESurrogate
-)
+Surrogate = b_simple_nn.SimpleNNSurrogate | d_neural_ode.NeuralODESurrogate | e_latent_ode.LatentODESurrogate
 
 
 def build(
     data: DataConfig,
     learning: LearningConfig,
     panel: Panel,
-    variant: str = "simple_nn",
-    output: str = "pointwise",
+    variant: str = "b_simple_nn",
 ) -> Surrogate:
     """The untrained model of a run, with the initial weights of the training seed.
 
@@ -29,15 +24,14 @@ def build(
         data: What is learned.
         learning: The network and its training.
         panel: The data, which the scaling of the network is fitted to.
-        variant: How the network is used, one of `config.VARIANTS`.
-        output: The output form of the SimpleNN-Surrogate; the other variants have none.
+        variant: How the network is used, one of `config.TRAINED`.
 
     Raises:
-        ConfigError: The variant does not exist.
+        ConfigError: The variant does not exist or has no network (`a_mechanistic`).
     """
-    checked = check_variant(variant)
-    if checked == "neural_ode":
-        return neural_ode_surrogate.build(data, learning, panel)
-    if checked == "latent_ode":
-        return latent_ode_surrogate.build(data, learning, panel)
-    return simple_nn_surrogate.build(data, learning, panel, output)
+    checked = check_trained(variant)
+    if checked == "d_neural_ode":
+        return d_neural_ode.build(data, learning, panel)
+    if checked == "e_latent_ode":
+        return e_latent_ode.build(data, learning, panel)
+    return b_simple_nn.build(data, learning, panel, checked)

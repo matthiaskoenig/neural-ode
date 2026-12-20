@@ -25,7 +25,6 @@ def plot_fits(
     network_times: np.ndarray,
     network_prediction: np.ndarray,
     title: str,
-    markers: bool = False,
     band: tuple[np.ndarray, np.ndarray] | None = None,
     column_titles: tuple[str, ...] = (),
 ) -> None:
@@ -38,8 +37,6 @@ def plot_fits(
         network_times: Times of the predictions of the network.
         network_prediction: Predictions `(len(rows), len(network_times), n_observables)`.
         title: Title of the figure.
-        markers: Mark the predicted values; the line between them is a linear
-            interpolation, for a network which only predicts on a time grid.
         band: Lower and upper edge of an interval around the prediction, of its shape.
         column_titles: A word above each patient, such as `best`.
     """
@@ -69,9 +66,6 @@ def plot_fits(
                 network_prediction[j, :, k],
                 color=NETWORK,
                 linewidth=1.8,
-                marker="D" if markers else None,
-                markersize=4,
-                markerfacecolor="white",
             )
             data = axis.scatter(
                 panel.times[mask],

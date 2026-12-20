@@ -72,53 +72,18 @@ def test_scaling_is_not_trained(small_panel: Panel) -> None:
     assert params.network.layers[0].weight is not None
 
 
-def test_grid_network(small_panel: Panel) -> None:
-    """The `grid` form: the whole curve of a patient at once, with the same hidden layers."""
-    config = NetworkConfig(width=8, depth=2, activation="tanh")
-    network = SimpleNN.create(small_panel, config, jax.random.PRNGKey(0), "grid")
-    pointwise = SimpleNN.create(small_panel, config, jax.random.PRNGKey(0))
-    times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:5])
-    assert network.output == "grid" and pointwise.output == "pointwise"
-    prediction = network.predict(times, x)
-    assert prediction.shape == (5, len(times), len(small_panel.y_names))
-    np.testing.assert_allclose(jax.jit(lambda t, x: network.predict(t, x))(times, x), prediction, rtol=1e-12)
-    # only the first and the last layer differ
-    assert network.network.layers[0].weight.shape == (8, small_panel.x.shape[1])
-    assert network.network.layers[-1].weight.shape == (len(times) * len(small_panel.y_names), 8)
-    assert network.network.layers[1].weight.shape == pointwise.network.layers[1].weight.shape
-    # scaled per observable over all times, as in the pointwise form
-    np.testing.assert_allclose(network.scale_out.shift, pointwise.scale_out.shift, rtol=1e-12)
-    np.testing.assert_allclose(network.scale_out.scale, pointwise.scale_out.scale, rtol=1e-12)
-    train = small_panel.subset("train")
-    np.testing.assert_allclose(network.scale_in.shift, np.log(train.x).mean(axis=0), rtol=1e-12)
-
-
-@pytest.mark.parametrize("jit", [False, True])
-def test_grid_network_rejects_another_grid(small_panel: Panel, jit: bool) -> None:
-    network = SimpleNN.create(
-        small_panel, NetworkConfig(width=8, depth=2, activation="tanh"), jax.random.PRNGKey(0), "grid"
-    )
-    predict = jax.jit(lambda t, x: network.predict(t, x)) if jit else network.predict
-    times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:2])
-    with pytest.raises(ValueError, match="time grid"):
-        predict(jnp.linspace(times[0], times[-1], 201), x)
-    # the same number of times, other values
-    with pytest.raises(Exception, match="time grid"):
-        jax.block_until_ready(predict(times + 1.0, x))
-
-
-def test_unknown_output_form(small_panel: Panel) -> None:
-    with pytest.raises(ConfigError, match="output must be one of"):
+def test_unknown_variant(small_panel: Panel) -> None:
+    with pytest.raises(ConfigError, match="one of the variants"):
         SimpleNN.create(
             small_panel, NetworkConfig(width=8, depth=2, activation="tanh"), jax.random.PRNGKey(0), "curve"
         )
 
 
 def test_spline_network(small_panel: Panel) -> None:
-    """The `grid_interpol` form: coefficients of cubic B-splines, any time within the data."""
+    """Variant C: coefficients of cubic B-splines, any time within the data."""
     config = NetworkConfig(width=8, depth=2, activation="tanh", basis_functions=6)
-    network = SimpleNN.create(small_panel, config, jax.random.PRNGKey(0), "grid_interpol")
-    assert network.output == "grid_interpol"
+    network = SimpleNN.create(small_panel, config, jax.random.PRNGKey(0), "c_spline")
+    assert network.output == "c_spline"
     assert network.network.layers[-1].weight.shape == (6 * len(small_panel.y_names), 8)
     times, x = jnp.linspace(0.0, 240.0, 977), jnp.asarray(small_panel.x[:3])
     basis = network.basis_values(times)
@@ -139,7 +104,7 @@ def test_spline_network_rejects_times_outside(small_panel: Panel, jit: bool) -> 
         small_panel,
         NetworkConfig(width=8, depth=2, activation="tanh"),
         jax.random.PRNGKey(0),
-        "grid_interpol",
+        "c_spline",
     )
     predict = jax.jit(lambda t, x: network.predict(t, x)) if jit else network.predict
     with pytest.raises(Exception, match="only times from 0 to 240"):

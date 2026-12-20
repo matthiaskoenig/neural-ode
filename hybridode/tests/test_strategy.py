@@ -14,6 +14,7 @@ from hybridode.data.fitdata import from_panel
 from hybridode.data.simulate import panel_model
 from hybridode.data.studies import StudiesConfig, load_studies
 from hybridode.mechanistic.predict import Predictor
+from hybridode.mechanistic.report import write_fit_report
 from hybridode.mechanistic.stages import ALL_STAGE, stages_of_panel, stages_of_studies
 from hybridode.mechanistic.strategy import (
     Validation,
@@ -183,3 +184,26 @@ def test_the_decision_is_recorded(tmp_path: Path) -> None:
     assert record["holds"] == "sequential" and record["accepted"] is True
     assert [d["strategy"] for d in record["decisions"]] == ["sequential", "global"]
     assert record["decisions"][1]["ratio"] == 3.0 and record["decisions"][1]["accepted"] is False
+
+
+def test_the_report_of_a_fit_holds_the_estimates_the_decision_and_the_test_measures(
+    both, data, small_config: DataConfig, tmp_path: Path
+) -> None:
+    settings = SolverSettings(rtol=small_config.rtol, atol=small_config.atol)
+    fits = both["sequential"]
+    decision = validate(final_model(fits), data, settings, "sequential")
+    test = fit_tables(data, np.asarray(Predictor(final_model(fits), data, settings)()))
+    budget = {"starts": 2, "iterations": 40, "ratio": 2.0}
+    text = write_fit_report(
+        tmp_path / "report.md", "absorption", "simulated", budget, fits, [decision], decision, test
+    ).read_text()
+    assert "strategy which holds: `sequential`" in text
+    for stage_fit in fits:
+        for name in stage_fit.objective.names:
+            assert f"| {stage_fit.stage.name} | {name} |" in text
+    assert f"| sequential | {decision.training:.4g}" in text
+    assert "| training |" in text and "| validation |" in text
+    without = write_fit_report(
+        tmp_path / "none.md", "absorption", "simulated", budget, fits, [decision], decision, None
+    ).read_text()
+    assert "Not evaluated" in without

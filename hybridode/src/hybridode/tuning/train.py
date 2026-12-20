@@ -14,7 +14,7 @@ from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import TEST, TRAIN, VALID, Panel
 from hybridode.data.io import dataset, reference_scale
 from hybridode.setup.checkpoint import save_weights
-from hybridode.setup.config import LearningConfig, check_output, check_variant
+from hybridode.setup.config import LearningConfig, check_trained
 from hybridode.setup.runs import new_run, update_record
 from hybridode.setup.variants import build
 from hybridode.tuning.diagnostics import diagnose
@@ -29,8 +29,7 @@ def train(
     data: DataConfig,
     learning: LearningConfig,
     regenerate: bool = False,
-    variant: str = "simple_nn",
-    output: str = "pointwise",
+    variant: str = "b_simple_nn",
 ) -> Path:
     """Trains a network on the data and evaluates it.
 
@@ -38,22 +37,18 @@ def train(
         data: What is learned.
         learning: The network and its training.
         regenerate: Simulate the panel again even if its file exists.
-        variant: How the network is used, one of `config.VARIANTS`.
-        output: The output form of the SimpleNN-Surrogate, one of `config.OUTPUT_FORMS`;
-            the variants which solve an ODE have none.
+        variant: Which model is trained, one of `config.TRAINED`.
 
     Returns:
         The directory of the run with `data.toml`, `network.toml`, `run.json`,
         `weights.eqx`, `log.csv`, `metrics.json` (training and validation patients) and
         `learning.png`. The test patients are not used.
     """
-    check_output(output)
-    if check_variant(variant) != "simple_nn" and output != "pointwise":
-        raise ConfigError(f"the output form is for the variant simple_nn, not {variant}")
+    check_trained(variant)
     _weights(data, learning)
     panel = dataset(data, regenerate)
-    directory = new_run(data, learning, variant, output)
-    return train_run(directory, data, learning, panel, variant, output)
+    directory = new_run(data, learning, variant)
+    return train_run(directory, data, learning, panel, variant)
 
 
 def train_run(
@@ -61,8 +56,7 @@ def train_run(
     data: DataConfig,
     learning: LearningConfig,
     panel: Panel,
-    variant: str = "simple_nn",
-    output: str = "pointwise",
+    variant: str = "b_simple_nn",
     time_limit: float | None = None,
 ) -> Path:
     """Trains in the directory of a run which `new_run` made, and diagnoses it.
@@ -75,8 +69,7 @@ def train_run(
         data: What is learned.
         learning: The network and its training.
         panel: The panel of the data.
-        variant: How the network is used, one of `config.VARIANTS`.
-        output: The output form of the SimpleNN-Surrogate.
+        variant: Which model is trained, one of `config.TRAINED`.
         time_limit: Seconds after which the training stops at its next evaluation, `None` for no limit.
 
     Raises:
@@ -95,13 +88,13 @@ def train_run(
             raise TrialTimeout(f"the time limit of {time_limit:g} s has passed")
 
     parts = [panel.subset(TRAIN), panel.subset(VALID)]
-    model = build(data, learning, panel, variant, output)
+    model = build(data, learning, panel, variant)
     rng = training_rng(data, learning)
     log: list[dict[str, float | int | str]] = []
     offset = 0
     # the horizon grows stage by stage; L-BFGS runs on the last, which is the whole curve.
-    # Only the variants which solve an ODE use it, the SimpleNN-Surrogate trains on the whole curve
-    horizons = (1.0,) if variant == "simple_nn" else learning.training.horizons
+    # Only the variants which solve an ODE use it, B and C train on the whole curve
+    horizons = learning.training.horizons if variant in ("d_neural_ode", "e_latent_ode") else (1.0,)
     for stage, horizon in enumerate(horizons):
         last = stage == len(horizons) - 1
         n_times = (

@@ -1,4 +1,4 @@
-"""The LatentODE-Surrogate (B2): the networks, the fixed initial value, runs and files.
+"""The LatentODE-Surrogate (variant E): the networks, the fixed initial value, runs and files.
 
 The network file is the same as the one of the other variants: it describes the network and its
 training, and the variant says how the network is used. Only `latent_size` is read by this variant
@@ -22,8 +22,8 @@ from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.load import load
 from hybridode.setup.nn.latent_ode import DECODER_SCALE
 from hybridode.setup.variants import build
-from hybridode.setup.variants.latent_ode_surrogate import LatentODESurrogate
-from hybridode.setup.variants.neural_ode_surrogate import NeuralODESurrogate
+from hybridode.setup.variants.d_neural_ode import NeuralODESurrogate
+from hybridode.setup.variants.e_latent_ode import LatentODESurrogate
 from hybridode.tuning.diagnostics import diagnose
 from hybridode.tuning.fit import is_trainable
 from hybridode.tuning.objective import objective
@@ -58,16 +58,16 @@ def latent_learning(latent_network: Path) -> LearningConfig:
 def latent_model(
     small_config: DataConfig, latent_learning: LearningConfig, small_panel: Panel
 ) -> LatentODESurrogate:
-    return build(small_config, latent_learning, small_panel, "latent_ode")
+    return build(small_config, latent_learning, small_panel, "e_latent_ode")
 
 
 def test_the_variant_chooses_the_model_not_the_network_file(
     small_config: DataConfig, small_learning: LearningConfig, small_panel: Panel
 ) -> None:
     """One network file serves every variant, and the hidden layers are the same in all of them."""
-    latent = build(small_config, small_learning, small_panel, "latent_ode")
-    ode = build(small_config, small_learning, small_panel, "neural_ode")
-    assert isinstance(latent, LatentODESurrogate) and latent.network.output == "latent_ode"
+    latent = build(small_config, small_learning, small_panel, "e_latent_ode")
+    ode = build(small_config, small_learning, small_panel, "d_neural_ode")
+    assert isinstance(latent, LatentODESurrogate) and latent.network.output == "e_latent_ode"
     assert isinstance(ode, NeuralODESurrogate)
     hidden = [layer.out_features for layer in ode.network.network.layers[:-1]]
     for part in (latent.network.network, latent.network.decoder):
@@ -154,10 +154,10 @@ def test_latent_size_must_be_at_least_one(latent_network: Path, tmp_path: Path) 
 
 def test_latent_run(small_config: DataConfig, latent_learning: LearningConfig, runs: Path) -> None:
     """Training, saving, loading and evaluating a run: the files, the folder and the accuracy."""
-    run = train(small_config, latent_learning, variant="latent_ode")
-    assert run.parent == runs / small_config.name / latent_learning.name / "latent_ode"
+    run = train(small_config, latent_learning, variant="e_latent_ode")
+    assert run.parent == runs / small_config.name / latent_learning.name / "e_latent_ode"
     record = json.loads((run / "run.json").read_text())
-    assert record["variant"] == "latent_ode" and "output" not in record
+    assert record["variant"] == "e_latent_ode" and "output" not in record
     assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "learning.png"}
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
@@ -174,8 +174,8 @@ def test_latent_run(small_config: DataConfig, latent_learning: LearningConfig, r
 def test_command_line(
     small_data: Path, latent_network: Path, runs: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    main(["train", str(small_data), str(latent_network), "--variant", "latent_ode"])
+    main(["train", str(small_data), str(latent_network), "--variant", "e_latent_ode"])
     assert "r2_truth" in capsys.readouterr().out
-    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "latent_ode").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "e_latent_ode").iterdir()
     main(["evaluate", str(run)])
     assert "r2_truth" in capsys.readouterr().out

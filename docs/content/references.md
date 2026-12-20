@@ -32,21 +32,21 @@ The publications behind the models, standards and tools of the project. Cite the
 > *arXiv.* 2020;2001.04385.
 > [arXiv:2001.04385](https://arxiv.org/abs/2001.04385)
 
-**Neural ordinary differential equations.** A neural network as the right-hand side of an ODE, with the gradient running through the solver; the form of variant B1, whose state are the observables themselves.
+**Neural ordinary differential equations.** A neural network as the right-hand side of an ODE, with the gradient running through the solver; the form of variant D, whose state are the observables themselves.
 
 > Chen RTQ, Rubanova Y, Bettencourt J, Duvenaud D.
 > **Neural ordinary differential equations.**
 > *Advances in Neural Information Processing Systems.* 2018;31.
 > [arXiv:1806.07366](https://arxiv.org/abs/1806.07366)
 
-**Latent ODEs.** An ODE on a hidden state with an encoder and a decoder, for time series which are observed at irregular times; variant B2 uses the deterministic form of it, with a fixed start (an encoder of the inputs of a patient only where an observable is an input).
+**Latent ODEs.** An ODE on a hidden state with an encoder and a decoder, for time series which are observed at irregular times; variant E uses the deterministic form of it, with a fixed start (an encoder of the inputs of a patient only where an observable is an input).
 
 > Rubanova Y, Chen RTQ, Duvenaud D.
 > **Latent ordinary differential equations for irregularly-sampled time series.**
 > *Advances in Neural Information Processing Systems.* 2019;32.
 > [arXiv:1907.03907](https://arxiv.org/abs/1907.03907)
 
-**Augmented neural ODEs.** There are simple functions a neural ODE cannot represent on the space of the observables alone, because its trajectories may not cross; more dimensions remove the obstacle. This is the argument for variant B2 over B1.
+**Augmented neural ODEs.** There are simple functions a neural ODE cannot represent on the space of the observables alone, because its trajectories may not cross; more dimensions remove the obstacle. This is the argument for variant E over D.
 
 > Dupont E, Doucet A, Teh YW.
 > **Augmented neural ODEs.**
@@ -74,7 +74,7 @@ The publications behind the models, standards and tools of the project. Cite the
 > *iScience.* 2021;24(7):102804.
 > [doi:10.1016/j.isci.2021.102804](https://doi.org/10.1016/j.isci.2021.102804)
 
-**Networks on concentration-time data.** A network trained on simulated concentration-time curves, then applied to clinical data and extrapolated to other dosing schemes; the closest published counterpart to variant A.
+**Networks on concentration-time data.** A network trained on simulated concentration-time curves, then applied to clinical data and extrapolated to other dosing schemes; the closest published counterpart to variant B.
 
 > Bräm DS, Parrott N, Hutchinson L, Steiert B.
 > **Introduction of an artificial neural network-based method for concentration-time predictions.**
@@ -115,7 +115,7 @@ The publications behind the models, standards and tools of the project. Cite the
 > *Bioinformatics.* 2023;39(1):btac770.
 > [doi:10.1093/bioinformatics/btac770](https://doi.org/10.1093/bioinformatics/btac770)
 
-**Tsit5.** The explicit Runge-Kutta pair of order 5(4) with which the learned ODEs of variants B1 and B2 are solved.
+**Tsit5.** The explicit Runge-Kutta pair of order 5(4) with which the learned ODEs of variants D and E are solved.
 
 > Tsitouras C.
 > **Runge-Kutta pairs of order 5(4) satisfying only the first column simplifying assumption.**

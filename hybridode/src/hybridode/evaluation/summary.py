@@ -68,7 +68,7 @@ def summarize(directories: list[Path]) -> dict:
     if len(directories) < 2:
         raise ValueError("a spread over seeds needs at least two runs")
     records = [json.loads((directory / "run.json").read_text()) for directory in directories]
-    for key in ("data", "network", "variant", "output", "dataset"):
+    for key in ("data", "network", "variant", "dataset"):
         if len({record.get(key) for record in records}) != 1:
             raise ValueError(f"the runs differ in {key}")
     seeds = [record["training_seed"] for record in records]

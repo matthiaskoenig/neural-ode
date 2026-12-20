@@ -1,4 +1,4 @@
-"""The network of the NeuralODE-Surrogate (B1): a neural ODE on the observables.
+"""The network of the NeuralODE-Surrogate (variant D): a neural ODE on the observables.
 
 The state of the ODE are the observables themselves, standardized. A multilayer
 perceptron is the right-hand side `do/dt = f(o, x)`, autonomous: the time is no input,
@@ -83,8 +83,8 @@ class NeuralODE(eqx.Module):
 
     @property
     def output(self) -> str:
-        """The variant, in the place of the output form of the SimpleNN-Surrogate."""
-        return "neural_ode"
+        """The variant which this network is."""
+        return "d_neural_ode"
 
     def _field(self, _tau: jax.Array, state: jax.Array, scaled_x: jax.Array) -> jax.Array:
         """The right-hand side, which does not depend on the time `_tau`."""

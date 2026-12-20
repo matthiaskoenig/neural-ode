@@ -1,4 +1,4 @@
-"""The NeuralODE-Surrogate (B1): a neural ODE on the observables learns the panel.
+"""The NeuralODE-Surrogate (variant D): a neural ODE on the observables learns the panel.
 
 No hybrid model: the network and the error model of the measurements, as in the
 SimpleNN-Surrogate. The curve comes from the solver, so any time can be asked for.

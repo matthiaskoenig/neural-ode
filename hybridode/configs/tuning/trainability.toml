@@ -7,7 +7,7 @@
 # kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole numbers and
 # "choice" one of `values`. The sampler is a scrambled Sobol sequence: the same seed gives the same
 # trials, and a study with more trials extends one with fewer.
-# Round: trainability. For B1 and B2 add `training.horizons` as a choice, e.g. values = [[1.0], [0.5, 1.0]].
+# Round: trainability. For D and E add `training.horizons` as a choice, e.g. values = [[1.0], [0.5, 1.0]].
 
 name = "trainability"
 goal = "range of the learning rate, the warmup and the scale of the last layer in which the training works"

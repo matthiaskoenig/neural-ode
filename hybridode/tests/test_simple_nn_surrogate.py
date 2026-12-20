@@ -16,7 +16,7 @@ from hybridode.evaluation.evaluate import evaluate
 from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.load import load
 from hybridode.setup.runs import commit
-from hybridode.setup.variants.simple_nn_surrogate import build
+from hybridode.setup.variants.b_simple_nn import build
 from hybridode.tuning.diagnostics import diagnose
 from hybridode.tuning.seeds import training_seed
 from hybridode.tuning.train import train
@@ -52,8 +52,8 @@ def test_dataset_is_generated_once(small_config: DataConfig, caplog: pytest.LogC
 
 def test_run(run: Path, runs: Path, small_config: DataConfig, small_learning: LearningConfig) -> None:
     """A run holds everything which produced it and what it produced."""
-    assert run.parent == runs / small_config.name / small_learning.name / "pointwise"
-    assert json.loads((run / "run.json").read_text())["output"] == "pointwise"
+    assert run.parent == runs / small_config.name / small_learning.name / "b_simple_nn"
+    assert json.loads((run / "run.json").read_text())["variant"] == "b_simple_nn"
     files = {path.name for path in run.iterdir()}
     assert files == {
         "data.toml",
@@ -225,7 +225,7 @@ def test_command_line(
     assert len(list((runs / "datasets").glob("*/dataset.npz"))) == 1
     main(["train", str(small_data), str(small_network)])
     assert "r2_truth" in capsys.readouterr().out
-    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "pointwise").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "b_simple_nn").iterdir()
     main(["evaluate", str(run)])
     assert "r2_truth" in capsys.readouterr().out
 
@@ -253,12 +253,12 @@ def test_mean_squared_error_loss(small_config: DataConfig, tmp_path: Path) -> No
         assert metrics["error_model"][name]["proportional"] == pytest.approx(0.05)
 
 
-@pytest.mark.parametrize("output", ["grid", "grid_interpol"])
-def test_curve_run(small_config: DataConfig, small_learning: LearningConfig, runs: Path, output: str) -> None:
-    """Training, saving, loading and evaluating a run of the forms which give a whole curve."""
-    run = train(small_config, small_learning, output=output)
+def test_curve_run(small_config: DataConfig, small_learning: LearningConfig, runs: Path) -> None:
+    """Training, saving, loading and evaluating a run of variant C, which gives a whole curve."""
+    output = "c_spline"
+    run = train(small_config, small_learning, variant=output)
     assert run.parent == runs / small_config.name / small_learning.name / output
-    assert json.loads((run / "run.json").read_text())["output"] == output
+    assert json.loads((run / "run.json").read_text())["variant"] == output
     metrics = json.loads((run / "metrics.json").read_text())
     for name in ("C", "E"):
         assert metrics["valid"]["observables"][name]["r2_truth"] > 0.9, name
@@ -268,25 +268,27 @@ def test_curve_run(small_config: DataConfig, small_learning: LearningConfig, run
     assert evaluate(run)["n_subjects"] == 10
 
 
-def test_run_without_output_form_is_pointwise(run: Path) -> None:
-    """Runs of earlier versions have no output form in `run.json`."""
-    first = json.loads((run / "metrics.json").read_text())
-    record = json.loads((run / "run.json").read_text())
-    del record["output"]
-    (run / "run.json").write_text(json.dumps(record))
-    assert load(run)[3].network.output == "pointwise"
-    assert diagnose(run) == first
+def test_run_of_an_old_variant_is_not_loaded(run: Path) -> None:
+    """A run of an earlier version has a variant which no longer exists, or none: it stays below the runs."""
+    for old in ("simple_nn", None):
+        record = json.loads((run / "run.json").read_text())
+        record.pop("variant", None)
+        if old is not None:
+            record["variant"] = old
+        (run / "run.json").write_text(json.dumps(record))
+        with pytest.raises(ConfigError, match="variant must be one of"):
+            load(run)
 
 
-def test_command_line_output_form(
+def test_command_line_variant(
     small_data: Path, small_network: Path, runs: Path, capsys: pytest.CaptureFixture
 ) -> None:
-    main(["train", str(small_data), str(small_network), "--output", "grid"])
-    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "grid").iterdir()
-    assert json.loads((run / "run.json").read_text())["output"] == "grid"
+    main(["train", str(small_data), str(small_network), "--variant", "c_spline"])
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "c_spline").iterdir()
+    assert json.loads((run / "run.json").read_text())["variant"] == "c_spline"
     capsys.readouterr()
     with pytest.raises(SystemExit):
-        main(["train", str(small_data), str(small_network), "--output", "curve"])
+        main(["train", str(small_data), str(small_network), "--variant", "curve"])
     assert "invalid choice: 'curve'" in capsys.readouterr().err
 
 

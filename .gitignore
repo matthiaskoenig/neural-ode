@@ -10,14 +10,16 @@ __pycache__/
 # pages generated from the walk-through notebooks by docs/walkthroughs.sh
 docs/content/sbml2jax/walkthrough.md
 docs/content/sbml2jax/walkthrough_files/
-docs/content/models/walkthrough-mechanistic-ode.md
-docs/content/models/walkthrough-mechanistic-ode_files/
-docs/content/models/walkthrough-simple-nn-surrogate.md
-docs/content/models/walkthrough-simple-nn-surrogate_files/
-docs/content/models/walkthrough-neural-ode-surrogate.md
-docs/content/models/walkthrough-neural-ode-surrogate_files/
-docs/content/models/walkthrough-latent-ode-surrogate.md
-docs/content/models/walkthrough-latent-ode-surrogate_files/
+docs/content/models/walkthrough-a-mechanistic.md
+docs/content/models/walkthrough-a-mechanistic_files/
+docs/content/models/walkthrough-b-simple-nn.md
+docs/content/models/walkthrough-b-simple-nn_files/
+docs/content/models/walkthrough-c-spline.md
+docs/content/models/walkthrough-c-spline_files/
+docs/content/models/walkthrough-d-neural-ode.md
+docs/content/models/walkthrough-d-neural-ode_files/
+docs/content/models/walkthrough-e-latent-ode.md
+docs/content/models/walkthrough-e-latent-ode_files/
 docs/content/models/walkthrough-lotka-volterra.md
 docs/content/models/walkthrough-lotka-volterra_files/
 

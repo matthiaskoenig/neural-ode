@@ -17,7 +17,6 @@ def load(directory: Path) -> tuple[DataConfig, LearningConfig, Panel, Surrogate]
     learning = read_learning_config(directory / "network.toml")
     record = json.loads((directory / "run.json").read_text())
     panel = load_panel(runs_dir() / record["dataset"])
-    # runs of earlier versions have no variant and no output form: they are the pointwise SimpleNN-Surrogate
-    variant, output = record.get("variant", "simple_nn"), record.get("output", "pointwise")
-    model = build(data, learning, panel, variant, output)
+    # a run of an earlier version has no variant or an old one, which no longer exists: it is not loaded
+    model = build(data, learning, panel, record.get("variant", ""))
     return data, learning, panel, load_weights(directory / "weights.eqx", model)

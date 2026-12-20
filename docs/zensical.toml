@@ -44,30 +44,34 @@ nav = [
   ] },
   { "Models" = [
     "models/index.md",
-    { "Mechanistic model" = [
-      { "Description" = "models/mechanistic-model.md" },
-      { "Walk-through" = "models/walkthrough-mechanistic-ode.md" },
+    { "A, mechanistic model" = [
+      { "Description" = "models/a-mechanistic.md" },
+      { "Walk-through" = "models/walkthrough-a-mechanistic.md" },
     ] },
-    { "A, SimpleNN-Surrogate" = [
-      { "Description" = "models/simple-nn-surrogate.md" },
-      { "Walk-through" = "models/walkthrough-simple-nn-surrogate.md" },
+    { "B, SimpleNN" = [
+      { "Description" = "models/b-simple-nn.md" },
+      { "Walk-through" = "models/walkthrough-b-simple-nn.md" },
     ] },
-    { "B1, NeuralODE-Surrogate" = [
-      { "Description" = "models/neural-ode-surrogate.md" },
-      { "Walk-through" = "models/walkthrough-neural-ode-surrogate.md" },
+    { "C, SimpleNN, spline" = [
+      { "Description" = "models/c-spline.md" },
+      { "Walk-through" = "models/walkthrough-c-spline.md" },
     ] },
-    { "B2, LatentODE-Surrogate" = [
-      { "Description" = "models/latent-ode-surrogate.md" },
-      { "Walk-through" = "models/walkthrough-latent-ode-surrogate.md" },
+    { "D, NeuralODE" = [
+      { "Description" = "models/d-neural-ode.md" },
+      { "Walk-through" = "models/walkthrough-d-neural-ode.md" },
     ] },
-    { "C, Pharmacodynamics" = [
-      { "Description" = "models/pharmacodynamics.md" },
+    { "E, LatentODE" = [
+      { "Description" = "models/e-latent-ode.md" },
+      { "Walk-through" = "models/walkthrough-e-latent-ode.md" },
     ] },
-    { "D, Parts of the ODE system" = [
-      { "Description" = "models/ode-terms.md" },
+    { "F, PD observation" = [
+      { "Description" = "models/f-pd-observation.md" },
     ] },
-    { "E, Coupled networks" = [
-      { "Description" = "models/coupled-networks.md" },
+    { "G, PK dynamics" = [
+      { "Description" = "models/g-pk-dynamics.md" },
+    ] },
+    { "H, coupled networks" = [
+      { "Description" = "models/h-coupled-networks.md" },
     ] },
     { "Lotka-Volterra bench" = [
       { "Walk-through" = "models/walkthrough-lotka-volterra.md" },

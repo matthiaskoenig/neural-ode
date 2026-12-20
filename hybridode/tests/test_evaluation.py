@@ -208,7 +208,7 @@ def test_layer1_is_one_file_for_every_variant(
     layer1 = read_layer1()
     assert [measure.key for measure in layer1.measures][:3] == ["rmse_data", "mae_data", "fold.gmfe"]
     keys = {}
-    for variant in ("simple_nn", "neural_ode"):
+    for variant in ("b_simple_nn", "d_neural_ode"):
         seeds = [
             train(
                 small_config,
@@ -224,7 +224,7 @@ def test_layer1_is_one_file_for_every_variant(
         for name, measures in summary["observables"].items():
             for measure in (*layer1.measures, *layer1.checks):
                 assert measure.key in measures, (variant, name, measure.key)
-    assert keys["simple_nn"] == keys["neural_ode"]
+    assert keys["b_simple_nn"] == keys["d_neural_ode"]
     # the thresholds of the computation are those of the file: a changed file changes the measures
     other = tmp_path / "layer1.toml"
     other.write_text(

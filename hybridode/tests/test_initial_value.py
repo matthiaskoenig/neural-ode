@@ -33,7 +33,7 @@ def test_the_input_column_of_an_observable_comes_from_the_ids(
     assert lotka_config.initial_columns == lotka_panel.initial_columns == (0, 1)
 
 
-@pytest.mark.parametrize("variant", ["neural_ode", "latent_ode"])
+@pytest.mark.parametrize("variant", ["d_neural_ode", "e_latent_ode"])
 def test_two_trajectories_with_different_initial_values_start_at_different_points(
     lotka_config: DataConfig, small_learning: LearningConfig, lotka_panel: Panel, variant: str
 ) -> None:
@@ -41,7 +41,7 @@ def test_two_trajectories_with_different_initial_values_start_at_different_point
     x = jnp.asarray(lotka_panel.x[:2])
     assert not np.allclose(x[0], x[1])
     start = np.asarray(network.predict(jnp.asarray(lotka_panel.times[:1]), x))[:, 0, :]
-    if variant == "neural_ode":
+    if variant == "d_neural_ode":
         # the ODE starts exactly at the input vector
         np.testing.assert_allclose(start, np.asarray(x), rtol=1e-5)
     assert not np.allclose(start[0], start[1])
@@ -50,7 +50,7 @@ def test_two_trajectories_with_different_initial_values_start_at_different_point
 def test_a_start_which_is_the_mean_of_the_measurements_stays_the_rule_on_absorption(
     small_config: DataConfig, small_learning: LearningConfig, small_panel: Panel
 ) -> None:
-    network = build(small_config, small_learning, small_panel, "neural_ode").network
+    network = build(small_config, small_learning, small_panel, "d_neural_ode").network
     train = small_panel.subset("train")
     first = np.nanmean(np.where(train.mask[:, 0], train.y[:, 0], np.nan), axis=0)
     start = np.asarray(network.predict(jnp.asarray(small_panel.times[:1]), jnp.asarray(small_panel.x[:6])))
@@ -65,7 +65,7 @@ def test_the_latent_start_has_an_encoder_only_where_the_inputs_hold_the_initial_
     lotka_config: DataConfig,
     lotka_panel: Panel,
 ) -> None:
-    plain = build(small_config, small_learning, small_panel, "latent_ode").network
+    plain = build(small_config, small_learning, small_panel, "e_latent_ode").network
     assert (
         plain.encoder is None
         and is_trainable(plain.z0)
@@ -74,7 +74,7 @@ def test_the_latent_start_has_an_encoder_only_where_the_inputs_hold_the_initial_
     starts = jax.vmap(plain.latent_start)(jnp.asarray(small_panel.x[:6]))
     np.testing.assert_allclose(np.asarray(starts), np.asarray(starts[:1]).repeat(6, axis=0))
 
-    read = build(lotka_config, small_learning, lotka_panel, "latent_ode").network
+    read = build(lotka_config, small_learning, lotka_panel, "e_latent_ode").network
     assert read.z0 is None and is_trainable(read.encoder.layers[0].weight)
     starts = jax.vmap(read.latent_start)(jnp.asarray(lotka_panel.x[:6]))
     assert starts.shape == (6, small_learning.network.latent_size)
@@ -84,7 +84,7 @@ def test_the_latent_start_has_an_encoder_only_where_the_inputs_hold_the_initial_
 def test_the_encoder_costs_parameters_which_absorption_does_not_have(
     small_config: DataConfig, small_learning: LearningConfig, small_panel: Panel
 ) -> None:
-    network = build(small_config, small_learning, small_panel, "latent_ode").network
+    network = build(small_config, small_learning, small_panel, "e_latent_ode").network
     count = sum(leaf.size for leaf in jax.tree.leaves(eqx.filter(network, is_trainable)))
     n_latent = small_learning.network.latent_size
     parts = (network.network, network.decoder)
@@ -103,7 +103,7 @@ def test_the_residual_holds_the_decoded_start_at_the_initial_value(
     lotka_panel: Panel,
 ) -> None:
     config, panel = (small_config, small_panel) if case == "small" else (lotka_config, lotka_panel)
-    model = build(config, small_learning, panel, "latent_ode")
+    model = build(config, small_learning, panel, "e_latent_ode")
     x = jnp.asarray(panel.subset("train").x)
     before = float(model.network.start_error(x))
     assert np.isfinite(before) and before > 0

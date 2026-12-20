@@ -1,4 +1,4 @@
-"""The NeuralODE-Surrogate (B1): the variant switch, the initial value, the solver, runs and files.
+"""The NeuralODE-Surrogate (variant D): the variant switch, the initial value, the solver, runs and files.
 
 The network file is the same as the one of the SimpleNN-Surrogate: it describes the network and its
 training, and the variant says how the network is used.
@@ -20,8 +20,8 @@ from hybridode.data.dataset import Panel
 from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.load import load
 from hybridode.setup.variants import build
-from hybridode.setup.variants.neural_ode_surrogate import NeuralODESurrogate
-from hybridode.setup.variants.simple_nn_surrogate import SimpleNNSurrogate
+from hybridode.setup.variants.b_simple_nn import SimpleNNSurrogate
+from hybridode.setup.variants.d_neural_ode import NeuralODESurrogate
 from hybridode.tuning.diagnostics import diagnose
 from hybridode.tuning.fit import is_trainable
 from hybridode.tuning.objective import objective
@@ -56,7 +56,7 @@ def ode_learning(ode_network: Path) -> LearningConfig:
 def ode_model(
     small_config: DataConfig, ode_learning: LearningConfig, small_panel: Panel
 ) -> NeuralODESurrogate:
-    return build(small_config, ode_learning, small_panel, "neural_ode")
+    return build(small_config, ode_learning, small_panel, "d_neural_ode")
 
 
 def test_the_variant_chooses_the_model_not_the_network_file(
@@ -64,11 +64,11 @@ def test_the_variant_chooses_the_model_not_the_network_file(
     small_learning: LearningConfig,
     small_panel: Panel,
 ) -> None:
-    """One network file serves every variant; `simple_nn` is the default, as before."""
+    """One network file serves every variant; `b_simple_nn` is the default."""
     simple = build(small_config, small_learning, small_panel)
-    ode = build(small_config, small_learning, small_panel, "neural_ode")
-    assert isinstance(simple, SimpleNNSurrogate) and simple.network.output == "pointwise"
-    assert isinstance(ode, NeuralODESurrogate) and ode.network.output == "neural_ode"
+    ode = build(small_config, small_learning, small_panel, "d_neural_ode")
+    assert isinstance(simple, SimpleNNSurrogate) and simple.network.output == "b_simple_nn"
+    assert isinstance(ode, NeuralODESurrogate) and ode.network.output == "d_neural_ode"
     # the same hidden layers, only the number of inputs and outputs differs
     assert [layer.out_features for layer in ode.network.network.layers[:-1]] == [
         layer.out_features for layer in simple.network.network.layers[:-1]
@@ -150,10 +150,10 @@ def test_invalid_settings_are_errors(ode_network: Path, tmp_path: Path, text: st
 
 def test_ode_run(small_config: DataConfig, ode_learning: LearningConfig, runs: Path) -> None:
     """Training, saving, loading and evaluating a run: the files, the folder and the accuracy."""
-    run = train(small_config, ode_learning, variant="neural_ode")
-    assert run.parent == runs / small_config.name / ode_learning.name / "neural_ode"
+    run = train(small_config, ode_learning, variant="d_neural_ode")
+    assert run.parent == runs / small_config.name / ode_learning.name / "d_neural_ode"
     record = json.loads((run / "run.json").read_text())
-    assert record["variant"] == "neural_ode" and "output" not in record
+    assert record["variant"] == "d_neural_ode" and "output" not in record
     assert {path.name for path in run.iterdir()} >= {"weights.eqx", "log.csv", "metrics.json", "learning.png"}
     metrics = json.loads((run / "metrics.json").read_text())
     # the amount eliminated is the monotone state which makes the autonomous field representable
@@ -168,17 +168,17 @@ def test_ode_run(small_config: DataConfig, ode_learning: LearningConfig, runs: P
     assert (run / "log.csv").read_text().splitlines()[-1].split(",")[1] == "lbfgs"
 
 
-def test_output_form_is_for_the_simple_nn_surrogate(
+def test_the_mechanistic_variant_is_fitted_not_trained(
     small_config: DataConfig, ode_learning: LearningConfig
 ) -> None:
-    with pytest.raises(ConfigError, match="output form"):
-        train(small_config, ode_learning, variant="neural_ode", output="grid")
+    with pytest.raises(ConfigError, match="is fitted"):
+        train(small_config, ode_learning, variant="a_mechanistic")
 
 
 def test_command_line(small_data: Path, ode_network: Path, runs: Path, capsys: pytest.CaptureFixture) -> None:
-    main(["train", str(small_data), str(ode_network), "--variant", "neural_ode"])
+    main(["train", str(small_data), str(ode_network), "--variant", "d_neural_ode"])
     assert "r2_truth" in capsys.readouterr().out
-    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "neural_ode").iterdir()
+    (run,) = (runs / "absorption" / "mlp_32x2_nll" / "d_neural_ode").iterdir()
     main(["evaluate", str(run)])
     assert "r2_truth" in capsys.readouterr().out
     with pytest.raises(SystemExit):

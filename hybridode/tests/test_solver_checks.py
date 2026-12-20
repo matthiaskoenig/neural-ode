@@ -25,7 +25,7 @@ def short(small_learning: LearningConfig) -> LearningConfig:
     return override_learning_config(small_learning, {**values, "training.batch_size": 16})
 
 
-@pytest.mark.parametrize("variant", ["neural_ode", "latent_ode"])
+@pytest.mark.parametrize("variant", ["d_neural_ode", "e_latent_ode"])
 def test_solver_checks_of_a_trained_model(
     small_config: DataConfig, short: LearningConfig, small_panel: Panel, variant: str
 ) -> None:
@@ -78,7 +78,7 @@ def test_runtime(small_config: DataConfig, short: LearningConfig, small_panel: P
 def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     small_config: DataConfig, short: LearningConfig, small_panel: Panel, drawn: dict[str, Figure]
 ) -> None:
-    run = train(small_config, short, variant="neural_ode")
+    run = train(small_config, short, variant="d_neural_ode")
     evaluate(run)
     evaluation = json.loads((run / "metrics.json").read_text())["evaluation"]
     assert set(evaluation["solver"]) == {"evaluations", "numerical_error", "solver_swap"}
@@ -121,7 +121,7 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
 def test_evaluate_draws_no_latent_start_where_no_observable_is_an_input(
     small_config: DataConfig, short: LearningConfig
 ) -> None:
-    run = train(small_config, short, variant="latent_ode")
+    run = train(small_config, short, variant="e_latent_ode")
     evaluate(run)
     names = {path.name for path in run.iterdir()}
     # no observable of the absorption model is an input: the start is one vector, no figure of it
@@ -131,7 +131,7 @@ def test_evaluate_draws_no_latent_start_where_no_observable_is_an_input(
 def test_evaluate_draws_the_latent_start_where_the_inputs_are_initial_values(
     lotka_config: DataConfig, short: LearningConfig, lotka_panel: Panel, drawn: dict[str, Figure]
 ) -> None:
-    run = train(lotka_config, short, variant="latent_ode")
+    run = train(lotka_config, short, variant="e_latent_ode")
     evaluate(run)
     assert {"solver_steps.png", "latent_inputs.png"} <= {path.name for path in run.iterdir()}
     # a row for every component of the latent state, a column for every input of the patient

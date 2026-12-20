@@ -35,9 +35,16 @@ do not. One sentence each:
 | G | PK dynamics | a network replaces single rate terms inside the mechanistic ODE system |
 | H | coupled networks | several networks of the kinds of F and G in one model |
 
-These letters are the numbering of the thesis and of every document. The code
-still calls B to E `simple_nn`, `neural_ode` and `latent_ode`, and A is the
-package `mechanistic/` behind the variant of the same letter.
+These letters are the numbering of the thesis and of every document, and the code
+uses them: the variant ids are `a_mechanistic`, `b_simple_nn`, `c_spline`,
+`d_neural_ode` and `e_latent_ode` (`setup.config.VARIANTS`), the run directory and
+the `variant` of `run.json` are the id, and `hybridode train --variant` takes it. A is
+the package `mechanistic/` behind its variant: it is fitted and not trained, so it has
+no run of `tuning/`; `hybridode train --variant a_mechanistic` (`mechanistic/run.py`)
+fits it and writes its run directory with the same record as the others (the network
+file is read for its name only), and `evaluate` of a run of A is the step Model
+evaluation of its walk-through. The old output form `grid` of the SimpleNN is deleted;
+runs of the old variant names stay below `HYBRIDODE_RUNS` and are not loaded.
 
 ## The process
 
@@ -46,12 +53,17 @@ built along them, in this order and with these headings:
 
 | step | what happens |
 | --- | --- |
-| 1 configuration | model, data, split, numerics, tuning, evaluation, display, in this order in the cell tagged `parameters`, every group read from a file of `configs/` |
+| 1 configuration | model, data, split, numerics, tuning, evaluation, display, in this order in the cell tagged `parameters`, every group read from a file of `configs/` (a group which is a table of the data file, split and numerics, has a comment and no key) |
 | 2 model setup | the ODE model and, for B to E, the network are loaded and initialized: what the model is, before anything is fitted |
 | 3 model data | Simulated Data or Study Data by `SOURCE`, outliers marked, the split, and for B to E the scaling |
 | 4 model tuning | the parameters or the weights are determined on the training part, the setting is decided on the validation part |
 | 5 model evaluation | the chosen model against the measured points of the test part, which is touched here and in no other step |
 | 6 report | the summary report of the variant |
+
+The headings of a walk-through are `Configuration`, `Model setup`, `Model data`, `Model tuning`,
+`Model evaluation` and `Report`. The source layout is not renamed for this: `data/`, `setup/`,
+`tuning/`, `evaluation/` are the data and the three parts of a model, `reporting/` the report, and
+the six steps are the course of a walk-through through them; do not tidy it up.
 
 Step 4 is the one place where the two model classes keep their own words. For A
 it is **model fitting**, a multistart on the cost of the training curves, and then
@@ -60,7 +72,8 @@ simulated on the validation curves, which decides whether the fit is accepted an
 which fit strategy holds. For B to E it is **training**, one trial, and then
 **selection**: the checkpoint, the loss and the hyperparameters on the validation
 patients, over the trials of a study. Both are model tuning, and the sub-headings
-of a walk-through say which of the two it is.
+of a walk-through (`Model fitting` and `Model validation`, `Training` and `Selection`) say
+which of the two it is.
 
 The split is `train`, `valid` and `test` in both columns, with the same fractions
 and the same seed, so that A and the networks of one case are fitted on the same
@@ -117,7 +130,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   on the validation patients), `noise` (`free` default or `fixed`: the error model is the noise
   of the data and not trained), `[training.weights]` (weight of an observable in the loss by
   name) and `output_scale` in `[network]` (factor on the last layer at initialization; without it
-  each variant keeps its own start), `basis_functions` of `grid_interpol` (12 default), `seed` (default the seed of the data),
+  each variant keeps its own start), `basis_functions` of C (12 default), `seed` (default the seed of the data),
   and for the variants which solve an ODE `latent_size` of E (8 default) in
   `[network]` and `horizons` in `[training]` (the former `time_input` is an error: the time is never an input of a network); the tolerances of the solver are not in the network file, a
   file which has them is an error).
@@ -151,7 +164,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
 - The source is the data and the three parts of a model, and the parts import in one
   direction only: `data/` knows nothing of the rest, `setup/` imports `data/`, and
   `tuning/` and `evaluation/` import `setup/` and `data/` but not each other, `mechanistic/` imports `data/` and
-  `shared/` only, and `reporting/` imports all of them and is imported by none. What both
+  `shared/` and, for its run directory, `setup/runs.py` and `setup/config.py` (`run.py`), and `reporting/` imports all of them and is imported by none. What both
   need lives in `src/hybridode/shared/`, which imports at most `data/`: `metrics.py` (`rmse`,
   `nrmse`, `r2` and `panel_metrics`, which names the part of the split it was computed on)
   and `plotting.py` (colors, style, saving), and the measures and figures of the fit of the data of a `FitData`,
@@ -160,7 +173,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   columns for simulated data) and `fit_plots.py` (goodness of fit, Bland-Altman, residual boxplot, time courses). Only what
   several parts use goes there. Their tests are `tests/test_fit_metrics.py`.
   - `src/hybridode/setup/`: what a model is made of, `config.py` (`LearningConfig`,
-    `read_learning_config`, `VARIANTS`, `OUTPUT_FORMS`), `mlp.py` (`mlp`, `ACTIVATIONS`),
+    `read_learning_config`, `VARIANTS`, `TRAINED`), `mlp.py` (`mlp`, `ACTIVATIONS`),
     `scaling.py` (`Scaler`, numpy constants which are saved but not trained),
     `error_model.py` (`ErrorModel`, the noise of the measurements), `checkpoint.py`
     (`save_weights`, `load_weights`), `ode.py` (`integrate`: solves
@@ -248,7 +261,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   waterfall, profiles, cost bar, recovery). The fitted inputs are `[fit.parameters.<id>]` of the data file (`FitParameter`: bounds,
   start, `log`, `stage`), `stages_of_panel` (the same stages for Simulated Data: an observable names its
   stage in `fit` of `[observables.<id>]`) and `strategy.py` (`fit_stages`, `validate`, `choose`: model validation, see
-  below). `[fit] strategy` of the data file is `sequential` (default: the stages in order, as 0.7.0) or `global` (all
+  below), `run.py` (`fit_run`: the run directory and record of variant A, which `hybridode train --variant a_mechanistic` writes) and `report.py` (`write_fit_report`: step 6 of A). `[fit] strategy` of the data file is `sequential` (default: the stages in order, as 0.7.0) or `global` (all
   parameters against all curves, `stage` and `fit` ignored); it belongs to the definition of the fit and is not part
   of the dataset hash. Its tests are `tests/test_mechanistic.py` (absorption, a fit of three parameters),
   `tests/test_stages.py` and `tests/test_strategy.py`.
@@ -268,20 +281,16 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   studies with the conditions of their treatment groups, from a local copy of the
   model repository which `HYBRIDODE_STUDIES` points at; never in this repository).
 - `src/hybridode/setup/nn/simple_nn.py`: `SimpleNN`, built from `setup.mlp` and
-  `setup.scaling`, with three output forms (`setup.config.OUTPUT_FORMS`) and the same
-  hidden layers: `pointwise` (default; time, dose and covariates to the
-  observables at that time) and `grid` (dose and covariates to the observables
-  at all sampling times of the data; `predict` raises for other times, also
-  under `jax.jit`; between the times nothing is predicted, figures mark the
-  values and join them linearly) and `grid_interpol` (dose and covariates to the
-  coefficients of `basis_functions` cubic B-splines per observable, knots equally
-  spaced in `log1p(t / time_step)`; smooth, any time within the sampling times,
-  an error outside). Outputs are scaled per observable in all forms.
-  The form is a switch, not part of the network file: `--output` of
-  `hybridode train`, `OUTPUT` in the walk-through, `output` in `run.json`
-  (runs without it are `pointwise`). The building blocks (networks, scaling,
-  checkpoints) are in `src/hybridode/setup/`; change them there.
-- `src/hybridode/setup/nn/neural_ode.py`: `NeuralODE` of variant B1, the same `setup.mlp`
+  `setup.scaling`, for the two variants B and C with the same hidden layers: B
+  (`b_simple_nn`; time, dose and covariates to the observables at that time) and C
+  (`c_spline`; dose and covariates to the coefficients of `basis_functions` cubic B-splines
+  per observable, knots equally spaced in `log1p(t / time_step)`; smooth, any time within
+  the sampling times, an error outside). Outputs are scaled per observable in both. The
+  network knows its variant (`output` property); the variant is chosen with `--variant` of
+  `hybridode train` and `VARIANT` in the walk-through and is not part of the network file.
+  The building blocks (networks, scaling, checkpoints) are in `src/hybridode/setup/`; change
+  them there.
+- `src/hybridode/setup/nn/neural_ode.py`: `NeuralODE` of variant D, the same `setup.mlp`
   as the right-hand side `do/dtau = f(o, x)` of the observables, solved with
   `setup.ode.integrate`. The field is autonomous: the time is never an input of a network
   (`time_input` was removed), so a dataset needs a monotone or a second independent state in the
@@ -292,7 +301,7 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   whose id is also an input column of the case (`Panel.initial_columns`, derived from the ids and never
   from the variant): there the start is that input, as for the two populations of Lotka-Volterra;
   `predict` takes any time from the first sampling time on.
-- `src/hybridode/setup/nn/latent_ode.py`: `LatentODE` of variant B2, two networks from the same
+- `src/hybridode/setup/nn/latent_ode.py`: `LatentODE` of variant E, two networks from the same
   `setup.mlp` on a latent state of `latent_size` components: the right-hand side
   `dz/dtau = f(z, x)` (autonomous) and a decoder to the standardized observables, and a trained
   start vector `z0`. The loss holds the decoded start at the initial value of D (`start_error`, weight
@@ -300,23 +309,20 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   observable is an input column does an encoder from the scaled inputs replace `z0`, so that the
   start depends on the patient; `latent_inputs.png` exists only then. Scaled time, scaling and
   `predict` are those of `NeuralODE`. The networks get the `width` and `depth` of the network
-  file, so the same file serves A, B1 and B2; `latent_size` says what the state carries, not how
+  file, so the same file serves B, C, D and E; `latent_size` says what the state carries, not how
   large the networks are (for apixaban it changes the parameter count by 11 percent between 4 and
   16, because the hidden layers dominate). The last decoder layer starts at `DECODER_SCALE`
   (0.01) times its weights, so the first curves are flat. Not zero, which would make the
   prediction independent of the latent state and cut the gradient to the start and the
   right-hand side in the first step.
-- `src/hybridode/setup/variants/`: the model of each variant and `build`, which dispatches
-  on the variant (`setup.config.VARIANTS`): `simple_nn_surrogate.py` (`SimpleNNSurrogate`),
-  `neural_ode_surrogate.py` (`NeuralODESurrogate`) and `latent_ode_surrogate.py`
-  (`LatentODESurrogate`). The hybrid models come here.
-  The variant is a switch like the output form: `--variant` of `hybridode train`,
-  `VARIANT` in the walk-through, `variant` in `run.json` (runs without it are
-  `simple_nn`). `tuning/train.py` runs the variants which solve an ODE on growing
+- `src/hybridode/setup/variants/`: the model of each trained variant and `build`, which dispatches
+  on the variant (`setup.config.TRAINED`): `b_simple_nn.py` (`SimpleNNSurrogate`, B and C),
+  `d_neural_ode.py` (`NeuralODESurrogate`) and `e_latent_ode.py` (`LatentODESurrogate`). The hybrid
+  models come here. `tuning/train.py` runs the variants which solve an ODE on growing
   fractions of the sampling times (`horizons`, the time axis is cut), L-BFGS only on
-  the last stage.
+  the last stage; `check_trained` turns `a_mechanistic` away, which is fitted.
 - `src/hybridode/setup/runs.py`: the run directories
-  `<data>/<network>/<output form or variant>/<time>-<commit>` with `data.toml`,
+  `<data>/<network>/<variant>/<time>-<commit>` with `data.toml`,
   `network.toml` and `run.json` (`HYBRIDODE_RUNS` and the dataset files by hash are in
   `data/io.py`). `cli.py`: the command `hybridode`.
 - Every walk-through is built along the six steps of `## The process` and uses their headings. What
@@ -329,24 +335,25 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   patients and the evaluation step with the structure checks and the solver and cost of the chosen
   setting; numbers on the training and validation patients are marked optimistic everywhere, because
   the setting is chosen on them. A new variant brings its walk-through in this layout.
-- `notebooks/walkthrough_simple_nn_surrogate.ipynb`: variants B and C, with the code
-  (`inspect.getsource`) and the result of each step; `OUTPUT` picks the form, default `absorption`
-  with `mlp_32x2_nll` and `pointwise`. Nothing in it is specific to the data. The notebooks are the
-  only source of the documentation pages (`docs/walkthroughs.sh` executes them with their defaults);
-  `tests/test_walkthrough.py` runs them for the pairs of `tests/conftest.py` (`WALKTHROUGHS`).
-  Committed without outputs. A change of an interface a notebook uses updates the notebook, and a new
-  variant gets its own `walkthrough_<variant>.ipynb`.
-- `notebooks/walkthrough_neural_ode_surrogate.ipynb`: variant D, with the right-hand side, the
-  untrained initial value, the solver and the training with growing horizons.
-- `notebooks/walkthrough_latent_ode_surrogate.ipynb`: variant E, with the two networks, the
-  fixed initial value of the latent state and its residual, the small start of the decoder and the latent trajectory next
-  to the decoded observables.
+- `notebooks/walkthrough_<variant id>.ipynb`, one per variant (`a_mechanistic`, `b_simple_nn`, `c_spline`,
+  `d_neural_ode`, `e_latent_ode`), with the code (`inspect.getsource`) and the result of each step. Their
+  parameter cells have the seven groups of the process, and the data and network default to `absorption` with
+  `mlp_32x2_nll`. The notebooks are the only source of the documentation pages (`docs/walkthroughs.sh`
+  executes them with their defaults); `tests/test_walkthrough.py` runs them, B to E for the pairs of
+  `tests/conftest.py` (`WALKTHROUGHS`), and replaces only the assignments it names in the cell tagged
+  `parameters`. Committed without outputs. A change of an interface a notebook uses updates the notebook, and a
+  new variant gets its own notebook. What B and C share is explained in the notebook of B, which C refers to;
+  C spells out the spline only.
+- `walkthrough_d_neural_ode.ipynb`: the right-hand side, the untrained initial value, the solver and the
+  training with growing horizons.
+- `walkthrough_e_latent_ode.ipynb`: the two networks, the fixed initial value of the latent state and its
+  residual, the small start of the decoder and the latent trajectory next to the decoded observables.
 - `notebooks/walkthrough_lotka_volterra.ipynb`: the Lotka-Volterra bench, which runs several
   variants side by side in one notebook, each with its own study, and puts A beside them through the
   same `split_metrics`. The input of a trajectory is its initial values
   (`configs/data/lotka_volterra.toml`, the model `docs/content/examples/lotka_volterra.xml`), which is
   why this case is the one where the initial value of D and E may come from the input vector.
-- `notebooks/walkthrough_mechanistic_ode.ipynb`: variant A, the baseline. Its setup step shows what
+- `notebooks/walkthrough_a_mechanistic.ipynb`: variant A, the baseline. Its setup step shows what
   the model does before it is fitted (one patient, the states behind the observables, dose dependence,
   covariate scans, sensitivities with `jax.jacrev`, observables by inputs, time per simulated patient), which has no counterpart
   in the report of 0.7.0. Its tuning step is model fitting (multistart, traces, waterfall, cost per
