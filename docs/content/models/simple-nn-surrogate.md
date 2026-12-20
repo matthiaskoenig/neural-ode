@@ -72,7 +72,7 @@ $HYBRIDODE_RUNS/
     ├── weights.eqx        the trained network and error model
     ├── log.csv            training and validation loss
     ├── metrics.json       errors per observable on the training and validation patients, trained error model
-    └── learning.png       (`hybridode evaluate` adds `test` and `evaluation` to the metrics and writes report.md, test_fits.png, test_parity.png, test_residuals.png)
+    └── learning.png       (`hybridode evaluate` adds `test` and `evaluation` to the metrics and writes report.md, the tables metrics.tsv, metrics_observables.tsv, metrics_mappings.tsv and the figures goodness_of_fit.png, bland_altman.png, residual_boxplot.png, curves.png, test_fits.png, curve_parity.png)
 ```
 
 The simulated data and the split are the same on every machine. The trained weights can differ in the last digits between a CPU and a GPU.

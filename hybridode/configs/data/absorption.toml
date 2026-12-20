@@ -40,3 +40,20 @@ n_subjects = 128
 validation_fraction = 0.2
 test_fraction = 0.2
 missing_fraction = 0.1
+
+# the inputs of the model which a fit of the model to these data adjusts (the covariates above differ
+# between the patients and are no parameters of the fit); the bounds are those of the search
+[fit.parameters.Vplasma]  # volume of distribution
+lower = 1.0
+upper = 25.0
+start = 12.0
+
+[fit.parameters.Emax]  # maximal effect
+lower = 0.1
+upper = 5.0
+start = 2.5
+
+[fit.parameters.EC50]  # concentration of the half maximal effect
+lower = 0.05
+upper = 5.0
+start = 2.0

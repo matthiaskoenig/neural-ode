@@ -29,10 +29,30 @@ def test_panel_metrics(small_panel: Panel) -> None:
         assert values["rmse_truth"] == 0 and values["r2_truth"] == 1
         noise = (valid.y - valid.y_clean)[..., k][valid.mask[..., k]]
         np.testing.assert_allclose(values["rmse_data"], np.sqrt(np.mean(noise**2)), rtol=1e-12)
-    # predicting the mean of every observable explains nothing
-    mean = np.broadcast_to(valid.y_clean.mean(axis=(0, 1)), valid.y.shape)
+    # predicting the mean of every observable over the measured points explains nothing there
+    means = [valid.y_clean[..., k][valid.mask[..., k]].mean() for k in range(2)]
+    mean = np.broadcast_to(np.asarray(means), valid.y.shape)
     for values in panel_metrics(mean, valid)["observables"].values():
         np.testing.assert_allclose([values["r2_truth"], values["nrmse_truth"]], [0.0, 1.0], atol=1e-12)
+
+
+def test_the_truth_is_scored_at_the_measured_points_and_the_curve_apart(small_panel: Panel) -> None:
+    """A wrong prediction where nothing was measured costs the curve error and not the measured one."""
+    valid = small_panel.subset("valid")
+    missing = ~valid.mask
+    assert missing.any(), "the small panel has missing measurements"
+    prediction = valid.y_clean.copy()
+    prediction[missing] += 5.0
+    for name, k in (("C", 0), ("E", 1)):
+        values = panel_metrics(prediction, valid)["observables"][name]
+        assert values["rmse_truth"] == 0 and values["mae_truth"] == 0 and values["r2_truth"] == 1
+        assert values["rmse_curve"] > 0 and values["r2_curve"] < 1
+        np.testing.assert_allclose(
+            values["rmse_curve"], np.sqrt(np.mean((prediction[..., k] - valid.y_clean[..., k]) ** 2))
+        )
+    # a prediction which is exact everywhere has no curve error either
+    perfect = panel_metrics(valid.y_clean, valid)["observables"]["C"]
+    assert perfect["rmse_curve"] == 0 and perfect["r2_curve"] == 1
 
 
 def test_panel_metrics_name_the_part_of_the_split(small_panel: Panel) -> None:

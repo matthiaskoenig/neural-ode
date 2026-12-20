@@ -7,34 +7,39 @@ printed beside them, and states which parts of the evaluation protocol it does n
 
 from hybridode.data.dataset import SPLITS
 
-#: label, key path in the metrics of an observable, format
-ROWS: tuple[tuple[str, tuple[str, ...], str], ...] = (
-    ("RMSE against the data", ("rmse_data",), ".4g"),
-    ("RMSE against the data, generating model (noise floor)", ("rmse_data_oracle",), ".4g"),
-    ("skill against the generating model, on the data error", ("skill_data",), ".3f"),
-    ("RMSE against the truth", ("rmse_truth",), ".4g"),
-    ("standard deviation of the truth in the population", ("truth_std",), ".4g"),
-    ("normalized RMSE against the truth", ("nrmse_truth",), ".4g"),
-    ("R2 against the truth", ("r2_truth",), ".5f"),
-    ("MAE against the data", ("mae_data",), ".4g"),
-    ("MAE against the truth", ("mae_truth",), ".4g"),
-    ("geometric mean fold error", ("fold", "gmfe"), ".3f"),
-    ("average fold error", ("fold", "afe"), ".3f"),
-    ("share within 1.25-fold", ("fold", "within_1.25"), ".3f"),
-    ("share within 1.5-fold", ("fold", "within_1.5"), ".3f"),
-    ("share within 2-fold", ("fold", "within_2"), ".3f"),
-    ("RMSE of the logarithms", ("fold", "log_rmse"), ".4g"),
-    ("normalized absolute error", ("fold", "nae"), ".4g"),
-    ("measurements in the fold errors", ("fold", "n"), "d"),
-    ("share within 1 standard deviation", ("coverage_1sd",), ".3f"),
-    ("share within 2 standard deviations", ("coverage_2sd",), ".3f"),
-    ("relative error of the AUC", ("auc_rel_error",), ".4g"),
-    ("relative error of Cmax", ("cmax_rel_error",), ".4g"),
-    ("error of tmax, in the units of the time", ("tmax_error",), ".4g"),
-    ("share of negative predictions", ("negative_share",), ".4g"),
-    ("share of patients with a prediction above the floor at the dose", ("before_dose_share",), ".4g"),
-    ("share of patients whose cumulative amount decreases", ("decrease_share",), ".4g"),
-    ("negative log-likelihood per measurement", ("nll",), ".4f"),
+#: layer of the protocol, label, key path in the metrics of an observable, format. Layer 1 is the classical
+#: PK/PD layer against the measured points, layer 2 the truth of simulated data, layer 3 the add-ons
+ROWS: tuple[tuple[int, str, tuple[str, ...], str], ...] = (
+    (1, "RMSE against the data", ("rmse_data",), ".4g"),
+    (1, "MAE against the data", ("mae_data",), ".4g"),
+    (1, "geometric mean fold error", ("fold", "gmfe"), ".3f"),
+    (1, "average fold error", ("fold", "afe"), ".3f"),
+    (1, "share within 1.25-fold", ("fold", "within_1.25"), ".3f"),
+    (1, "share within 1.5-fold", ("fold", "within_1.5"), ".3f"),
+    (1, "share within 2-fold", ("fold", "within_2"), ".3f"),
+    (1, "RMSE of the logarithms", ("fold", "log_rmse"), ".4g"),
+    (1, "normalized absolute error", ("fold", "nae"), ".4g"),
+    (1, "measurements in the fold errors", ("fold", "n"), "d"),
+    (1, "share within 1 standard deviation", ("coverage_1sd",), ".3f"),
+    (1, "share within 2 standard deviations", ("coverage_2sd",), ".3f"),
+    (1, "relative error of the AUC", ("auc_rel_error",), ".4g"),
+    (1, "relative error of Cmax", ("cmax_rel_error",), ".4g"),
+    (1, "error of tmax, in the units of the time", ("tmax_error",), ".4g"),
+    (2, "RMSE against the data, generating model (noise floor)", ("rmse_data_oracle",), ".4g"),
+    (2, "skill against the generating model, on the data error", ("skill_data",), ".3f"),
+    (2, "RMSE against the truth, measured points", ("rmse_truth",), ".4g"),
+    (2, "standard deviation of the truth in the population", ("truth_std",), ".4g"),
+    (2, "normalized RMSE against the truth, measured points", ("nrmse_truth",), ".4g"),
+    (2, "R2 against the truth, measured points", ("r2_truth",), ".5f"),
+    (2, "MAE against the truth, measured points", ("mae_truth",), ".4g"),
+    (2, "RMSE of the curve against the truth, all sampling times", ("rmse_curve",), ".4g"),
+    (2, "normalized RMSE of the curve against the truth", ("nrmse_curve",), ".4g"),
+    (2, "R2 of the curve against the truth", ("r2_curve",), ".5f"),
+    (2, "MAE of the curve against the truth", ("mae_curve",), ".4g"),
+    (3, "negative log-likelihood per measurement", ("nll",), ".4f"),
+    (3, "share of negative predictions", ("negative_share",), ".4g"),
+    (3, "share of patients with a prediction above the floor at the dose", ("before_dose_share",), ".4g"),
+    (3, "share of patients whose cumulative amount decreases", ("decrease_share",), ".4g"),
 )
 
 SOLVER_DEFINITIONS = (
@@ -50,8 +55,12 @@ SOLVER_DEFINITIONS = (
 )
 
 DEFINITIONS = (
-    "RMSE and MAE against the data use the measurements which exist; against the truth, the simulated values "
-    "without noise at all sampling times. The noise is a lower bound of the error against the data.",
+    "Only measured points are evaluated: RMSE and MAE against the data, and against the truth (the simulated "
+    "values without noise) of layer 2, use the measurements which exist. The error of the curve against the "
+    "truth is the one exception and is named as such: it uses all sampling times of the panel, also those "
+    "where nothing was measured, and checks the curve between the measurements. The noise is a lower bound "
+    "of the error against the data. Layer 1 is the classical PK/PD measures against the measured points, "
+    "layer 2 the truth of simulated data, layer 3 the add-ons of the model class.",
     "Normalized RMSE is the RMSE against the truth divided by the standard deviation of the simulated values "
     "of the observable in the population (patients and sampling times), the same number for every part of "
     "the split and every model; R2 is one minus its square. The population value comes from a reference "
@@ -70,12 +79,16 @@ DEFINITIONS = (
     "AUC is the trapezoidal area over the sampling window, Cmax the largest value and tmax its time, on the "
     "sampling times, for the prediction and for the truth; the errors are means over the patients, relative "
     "for AUC and Cmax and absolute for tmax. The resolution of tmax is the grid.",
-    "The negative log-likelihood per measurement and AIC and BIC use the error model fitted to the training "
-    "residuals with the predictions held fixed, for every model the same kind of likelihood whatever the "
-    "loss was. The parameter count is the trainable weights plus two parameters of the error model per "
-    "observable. The number of data points `n_fit` is the number of measurements; the points of a curve are "
-    "correlated, so it overstates the information in the data and the BIC penalty with it. AIC and BIC are "
-    "reported and never used to choose.",
+    "The negative log-likelihood per measurement and AIC_nll and BIC_nll use the error model fitted to "
+    "the training residuals with the predictions held fixed, for every model the same kind of likelihood "
+    "whatever the loss was; their parameter count is the trainable weights plus two parameters of the "
+    "error model per observable. AIC_fit and BIC_fit are the formula of the published fit of the "
+    "mechanistic model, `n ln(MSE) + 2 k` and `n ln(MSE) + k ln(n)`, and AIC_sd and BIC_sd the common "
+    "formula, the squared residuals over the known standard deviation of the measurements plus the same "
+    "penalty; both count the trainable weights only. The three need not agree. The number of data points "
+    "`n_fit` is the number of measurements; the points of a curve are correlated, so it overstates the "
+    "information in the data and the BIC penalty with it. AIC and BIC are reported and never used to "
+    "choose.",
 )
 
 STRUCTURE = (
@@ -125,6 +138,20 @@ def _empty(value: float | None) -> bool:
 
 def _cell(value: float | None, spec: str) -> str:
     return "" if _empty(value) else format(value, spec)
+
+
+def _information_lines(information: dict) -> list[str]:
+    """The rows of the three versions of AIC and BIC."""
+    versions = (
+        ("AIC_fit, BIC_fit: `n ln(MSE) + penalty`, as in the published fit", "aic_fit", "bic_fit"),
+        ("AIC_nll, BIC_nll: likelihood under the fitted error model", "aic", "bic"),
+        ("AIC_sd, BIC_sd: squared residuals over the known standard deviation", "aic_sd", "bic_sd"),
+    )
+    return [
+        f"| {label} | {information[aic]:.1f} | {information[bic]:.1f} |"
+        for label, aic, bic in versions
+        if aic in information
+    ]
 
 
 def _solver_lines(solver: dict) -> list[str]:
@@ -193,22 +220,28 @@ def render_report(
         lines += [
             f"## {name}",
             "",
-            "| measure | " + " | ".join(heads) + " |",
-            "| --- |" + " --- |" * len(parts),
+            "| layer | measure | " + " | ".join(heads) + " |",
+            "| --- | --- |" + " --- |" * len(parts),
         ]
-        for label, path, spec in ROWS:
+        for layer, label, path, spec in ROWS:
             values = [_get(splits[part]["observables"][name], path) for part in parts]
             if all(_empty(value) for value in values):
                 continue
-            lines.append(f"| {label} | " + " | ".join(_cell(value, spec) for value in values) + " |")
+            lines.append(
+                f"| {layer} | {label} | " + " | ".join(_cell(value, spec) for value in values) + " |"
+            )
         lines.append("")
     lines += [
         "## Information criteria, training patients",
         "",
-        "| parameters k | data points n_fit | patients | log-likelihood | AIC | BIC |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| parameters k | data points n_fit | patients | log-likelihood |",
+        "| --- | --- | --- | --- |",
         f"| {information['k']} | {information['n_fit']} | {information['n_subjects']} | "
-        f"{information['log_likelihood']:.1f} | {information['aic']:.1f} | {information['bic']:.1f} |",
+        f"{information['log_likelihood']:.1f} |",
+        "",
+        "| version | AIC | BIC |",
+        "| --- | --- | --- |",
+        *_information_lines(information),
         "",
         *(
             [

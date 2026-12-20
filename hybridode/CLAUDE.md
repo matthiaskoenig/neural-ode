@@ -84,11 +84,15 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   describes a dataset of clinical studies in a local copy of a model repository.
 - The source is the data and the three parts of a model, and the parts import in one
   direction only: `data/` knows nothing of the rest, `setup/` imports `data/`, and
-  `tuning/` and `evaluation/` import `setup/` and `data/` but not each other, and `reporting/` imports all
-  of them and is imported by none. What both
+  `tuning/` and `evaluation/` import `setup/` and `data/` but not each other, `mechanistic/` imports `data/` and
+  `shared/` only, and `reporting/` imports all of them and is imported by none. What both
   need lives in `src/hybridode/shared/`, which imports at most `data/`: `metrics.py` (`rmse`,
   `nrmse`, `r2` and `panel_metrics`, which names the part of the split it was computed on)
-  and `plotting.py` (colors, style, saving). Only what both parts use goes there.
+  and `plotting.py` (colors, style, saving), and the measures and figures of the fit of the data of a `FitData`,
+  `fit_metrics.py` (`residuals`, `objective`, `fit_tables`: the three tables of 0.7.0 per kind, observable and mapping, with
+  the weights, `RMSE_w`, AIC and BIC, `GMFE` and `AFE` named as in 0.7.0, which is the opposite of `fold_errors`, and the truth
+  columns for simulated data) and `fit_plots.py` (goodness of fit, Bland-Altman, residual boxplot, time courses). Only what
+  several parts use goes there. Their tests are `tests/test_fit_metrics.py`.
   - `src/hybridode/setup/`: what a model is made of, `config.py` (`LearningConfig`,
     `read_learning_config`, `VARIANTS`, `OUTPUT_FORMS`), `mlp.py` (`mlp`, `ACTIVATIONS`),
     `scaling.py` (`Scaler`, numpy constants which are saved but not trained),
@@ -132,10 +136,14 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     of the rounds of the protocol are the files of `configs/tuning/`. Its tests are
     `tests/test_tuning_study.py`.
   - `src/hybridode/evaluation/`: `evaluate.py` (`evaluate`, the only place which predicts the
-    test patients: adds `test` and `evaluation` to `metrics.json`, writes `report.md`,
-    `test_fits.png`, `test_parity.png` and `test_residuals.png`; `split_metrics` is the one set of
-    measures for every part of the split: RMSE, MAE, fold errors, coverage, AUC, Cmax, tmax, the
-    noise floor of the generating model with the skill against it), `pkpd_metrics.py` (AUC,
+    test patients: adds `test` and `evaluation` to `metrics.json`, writes `report.md`, the three
+    tables `metrics.tsv`, `metrics_observables.tsv` and `metrics_mappings.tsv` of `shared/fit_metrics.py` per
+    kind (training, validation, test) and the figures `goodness_of_fit.png`, `bland_altman.png`,
+    `residual_boxplot.png`, `curves.png`, `test_fits.png` and `curve_parity.png`; `split_metrics` is the one
+    set of measures for every part of the split, and only measured points are evaluated: RMSE, MAE, fold
+    errors, coverage, AUC, Cmax, tmax, the noise floor of the generating model with the skill against it, and
+    for simulated data the error against the truth at the measured points and, apart, the curve error
+    `rmse_curve` and its relatives on all sampling times), `figures.py` (where and how a model is wrong, from the test patients: error over time and over each input, calibration of the error model, AUC/Cmax/tmax parity, best, median and worst patient, scans of the inputs against the mechanistic model, the spread over seeds; for models which solve an ODE the solver steps, for the latent ODE the initial latent state against the inputs, for the Neural ODE the learned field against the derivative of the simulated curve; written by `evaluate`, the scans only where the model file is found), `pkpd_metrics.py` (AUC,
     Cmax, tmax, share of negative predictions: the measures of the curve which PK and PD read;
     `structure_checks`: share of patients with a drug before the dose and, for observables with
     `cumulative = true` in the data file, with a decreasing cumulative amount), `solver_checks.py`
@@ -143,7 +151,8 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     tenth of the tolerances, the swap of the solver to `Dopri5`, and `runtime`: time per
     prediction and per gradient, memory only where the device reports it),
     `information.py` (the error model fitted afterwards to the training residuals, the same kind
-    of likelihood for every model; AIC and BIC, reported and never used to choose), `report.py`
+    of likelihood for every model; AIC and BIC in three versions, `_nll` (the likelihood of that error model),
+    `_fit` (0.7.0: n ln MSE + 2k) and `_sd` (squared residuals over the known sd + 2k), reported and never used to choose), `report.py`
     (the markdown report, with the definitions beside the numbers and what it does not hold),
     `summary.py` (`summarize`: mean and spread over the runs of fresh seeds, which the walk-through
     trains, because `evaluation/` does not import `tuning/`) and `plots.py`. The general formulas
@@ -160,9 +169,22 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
     installed package writes below `HYBRIDODE_RUNS`),
     and a report is never overwritten. `summarize` in `evaluation/` gives the numbers; the report
     of a single run stays `report.md` of `evaluation/`. Its tests are `tests/test_reporting.py`.
+- `src/hybridode/mechanistic/`: the mechanistic model as a model to fit, not trained or tuned: `predict.py`
+  (`Predictor`: the prediction of every point of a `FitData`, one compiled `vmap` per group of runs, differentiable),
+  `objective.py` (`Objective`: the cost of the training curves, half the sum of the squared weighted residuals, on the
+  logarithm of the parameters between their bounds, with `value_and_grad`), `optimize.py` (`fit`: multistart L-BFGS-B,
+  `FitResult.write` gives `optimization_result.tsv`), `identifiability.py` (profiles, `classify`, `profile_table`,
+  `fisher_table` with `adjoint="ForwardMode"`, `recovery_table` for simulated data), `stages.py` (`Stage`,
+  `stages_of_studies`: the fits of the published model, `PK` then `PD`, from `stage` of `[fit.parameters.<id>]`;
+  `reproduction`: our simulation against the prediction the authors published; `read_published_fit`) and `plots.py` (traces,
+  waterfall, profiles, cost bar, recovery). The fitted inputs are `[fit.parameters.<id>]` of the data file (`FitParameter`: bounds,
+  start, `log`, `stage`). Its tests are `tests/test_mechanistic.py` (absorption, a fit of three parameters) and
+  `tests/test_stages.py`.
 - `src/hybridode/data/`: `config.py` (`DataConfig`, `read_data_config`, `ConfigError`), `population.py` (sampling), `simulate.py` (batched panel,
   noise), `dataset.py` (`Panel`, split by patient into `train`, `valid` and `test`), `io.py` (the panel file and `HYBRIDODE_RUNS`; `reference_scale`: the spread of the population per observable from a reference sample of 5000 simulated patients, kept next to the dataset, the denominator of the normalized error and R2 in `diagnose` and `evaluate`;
-  `dataset()` loads or generates it), `studies.py` (`load_studies`: measurements of
+  `dataset()` loads or generates it), `fitdata.py` (`FitData`: the data of a fit as points, curves, mappings and runs, with the role `kind` of a curve, from the
+  panel with `from_panel` (truth known) or from the studies with `from_studies`; its tests are `tests/test_fitdata.py`),
+  `studies.py` (`load_studies`: measurements of
   studies with the conditions of their treatment groups, from a local copy of the
   model repository which `HYBRIDODE_STUDIES` points at; never in this repository).
 - `src/hybridode/setup/nn/simple_nn.py`: `SimpleNN`, built from `setup.mlp` and
@@ -246,14 +268,19 @@ uv run python examples/simple_nn_surrogate.py configs/data/apixaban.toml configs
   `split_metrics`). The input of a trajectory is its initial values (`configs/data/lotka_volterra.toml`,
   the model `docs/content/examples/lotka_volterra.xml`). The mechanistic model is the comparison. The defaults are a quick demonstration;
   `STEPS = None` and more trials and seeds are the real run.
-- `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline
-  (`DATA`, `OBSERVABLE`, `STUDY_LIMIT`, `SCAN_POINTS`), with setup, data and evaluation and no tuning, as
-  nothing is trained: one patient, the states behind the observables, dose dependence, covariate scans,
-  sensitivities with `jax.grad`, the time per simulated patient as the reference of the speed comparison,
-  the panel of the data file, and the measures on the training, validation and test patients in the format
-  of every other model (`split_metrics`, AIC and BIC, parity and residuals) and the treatment groups of the
-  studies against their measurements. The comparison with the studies skips itself where the local copy of
-  the data is missing, the rest runs anyway.
+- `notebooks/walkthrough_mechanistic_ode.ipynb`: the mechanistic model as the baseline (`DATA`, `OBSERVABLE`, `SOURCE`,
+  `STUDY_LIMIT`, `SCAN_POINTS`, `PATIENTS`, `FIT_STARTS`, `FIT_ITERATIONS`, `PROFILE_POINTS`, `CURVES`). The model is 0.7.0
+  with its given parameters, nothing is trained or tuned, so the parts are setup (one patient, states, dose dependence,
+  covariate scans, sensitivities with `jax.grad`, time per simulated patient), data (the panel, and the `FitData` of
+  `SOURCE`: `simulated`, the virtual patients with known truth, or `studies`, the published measurements), fitting (multistart,
+  traces, waterfall, cost per mapping, profiles, identifiability, Fisher information, and for simulated data the recovery of
+  the true parameters) and evaluation (the three tables and four figures of 0.7.0 with the classical PK/PD measures, per study
+  for measurements, and the prediction of the authors beside ours). Both sources run the same
+  code, only the truth columns and the recovery exist for simulated data. `SOURCE = "studies"` needs the local copy of the
+  data and a case with `[fit.parameters]`, so the test runs `simulated` on absorption only; the fit of the 24 parameters of
+  apixaban is run by the user. Fitting and evaluation run per stage: one stage with all parameters for simulated data, `PK`
+  and then `PD` for the studies as in the published fit (the second with the estimates of the first), with a check against
+  the published prediction before the fit and the estimates beside those of 0.7.0 after it.
 - `notebooks/walkthrough_dataloading.ipynb`: the study data of `configs/studies/` before any
   model is fitted (`CASE`, `OBSERVABLE`): coverage per study and observable, the
   conditions of the treatment groups next to the ranges of the simulated panel, the

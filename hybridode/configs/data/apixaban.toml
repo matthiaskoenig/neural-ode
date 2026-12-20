@@ -122,3 +122,153 @@ n_subjects = 256
 validation_fraction = 0.2  # of the patients: the model is chosen on them
 test_fraction = 0.2  # of the patients: only the final evaluation uses them
 missing_fraction = 0.0  # of the measurements, dropped at random
+
+# the inputs of the model which a fit of the model to these data adjusts, with the bounds and the first
+# start of the fit of the published model (apixaban model 0.7.0, which fitted the pharmacokinetic and
+# the pharmacodynamic parameters in two fits, both on log10); the covariates above differ between the
+# patients and are no parameters of the fit; `stage` names the fit of the published model of a parameter,
+# which is also the name of its measurements in `configs/studies/apixaban.toml`
+
+[fit.parameters.ftissue_api]  # PK: tissue flow [l/min]
+stage = "PK"
+lower = 0.02
+upper = 5
+start = 0.85
+
+[fit.parameters.Kp_api]  # PK: partition coefficient
+stage = "PK"
+lower = 0.3
+upper = 15
+start = 2.43
+
+[fit.parameters.LI__API2M_k]  # PK: hepatic metabolism, 1/min
+stage = "PK"
+lower = 0.005
+upper = 1
+start = 0.094
+
+[fit.parameters.KI__APIEX_f]  # PK: renal excretion, factor
+stage = "PK"
+lower = 0.3
+upper = 3
+start = 1.04
+
+[fit.parameters.GU__APISEC_k]  # PK: intestinal secretion [l/min]
+stage = "PK"
+lower = 0.001
+upper = 10
+start = 0.55
+
+[fit.parameters.GU__APIABS_k]  # PK: absorption [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 1
+start = 0.0139
+
+[fit.parameters.GU__SITRANS_k]  # PK: small intestine transit [1/min]
+stage = "PK"
+lower = 0.0020833333333333333
+upper = 0.016666666666666666
+start = 0.004761904761904762
+
+[fit.parameters.GU__Ka_dis_api]  # PK: dissolution rate [1/hr]
+stage = "PK"
+lower = 0.05
+upper = 10
+start = 1.0
+
+[fit.parameters.GU__Ka_sol_api]  # PK: solubility rate [1/hr]
+stage = "PK"
+lower = 0.1
+upper = 20
+start = 2.0
+
+[fit.parameters.GU__PODOSE_50]  # PK: dose of half dissolution [mg]
+stage = "PK"
+lower = 1
+upper = 500
+start = 50
+
+[fit.parameters.KI__M1EX_f]  # PK: renal excretion of M1, factor
+stage = "PK"
+lower = 0.01
+upper = 10
+start = 0.21
+
+[fit.parameters.KI__M7EX_f]  # PK: renal excretion of M7, factor
+stage = "PK"
+lower = 0.01
+upper = 10
+start = 0.064
+
+[fit.parameters.LI__MXEXBI_k]  # PK: biliary excretion [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 1
+start = 0.0107
+
+[fit.parameters.LI__M22M1_k]  # PK: M2 to M1 [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 0.1
+start = 0.002
+
+[fit.parameters.Emax_INR]  # PD: maximal effect on INR
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 1.04
+
+[fit.parameters.Emax_PT]  # PD: maximal effect on PT
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 1.66
+
+[fit.parameters.Emax_mPT]  # PD: maximal effect on mPT
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 2.02
+
+[fit.parameters.Emax_aPTT]  # PD: maximal effect on aPTT
+stage = "PD"
+lower = 0.05
+upper = 5
+start = 0.58
+
+[fit.parameters.EC50_api_INR]  # PD: EC50 for INR [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00148
+
+[fit.parameters.EC50_api_PT]  # PD: EC50 for PT [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00141
+
+[fit.parameters.EC50_api_mPT]  # PD: EC50 for mPT [mM]
+stage = "PD"
+lower = 1e-05
+upper = 0.01
+start = 0.000427
+
+[fit.parameters.EC50_api_aPTT]  # PD: EC50 for aPTT [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00117
+
+[fit.parameters.antiXa_slope]  # PD: anti-Xa activity per concentration [1/ml/mM]
+stage = "PD"
+lower = 500
+upper = 50000
+start = 5341
+
+[fit.parameters.antiXa_gram_slope]  # PD: anti-Xa in ng/ml per concentration
+stage = "PD"
+lower = 200000
+upper = 1000000
+start = 339800

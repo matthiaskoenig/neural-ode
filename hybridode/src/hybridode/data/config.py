@@ -10,7 +10,7 @@ import hashlib
 import itertools
 import json
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -95,6 +95,27 @@ class Observable:
 
 
 @dataclass(frozen=True)
+class FitParameter:
+    """An input of the model which is fitted, with its bounds.
+
+    Attributes:
+        lower: Lower bound.
+        upper: Upper bound.
+        start: Value of the first start of the fit; the other starts are drawn between the bounds.
+        log: Whether the fit works on the logarithm of the value, as a parameter which is positive and
+            spans orders of magnitude does (the fit of the published model works on log10).
+        stage: The fit of the published model this parameter belongs to (`PK` or `PD`), which is the name of
+            its measurements in the studies; empty if all parameters are fitted at once.
+    """
+
+    lower: float
+    upper: float
+    start: float | None = None
+    log: bool = True
+    stage: str = ""
+
+
+@dataclass(frozen=True)
 class DataConfig:
     """The data of a run, read from a file of `configs/data/` with `read_data_config`.
 
@@ -119,6 +140,7 @@ class DataConfig:
             decision uses them.
         missing_fraction: Fraction of the measurements dropped at random.
         text: The text of the file, copied into every run.
+        fit_parameters: The inputs of the model which a fit of the model to these data adjusts, by id.
     """
 
     name: str
@@ -137,6 +159,7 @@ class DataConfig:
     test_fraction: float
     missing_fraction: float
     text: str
+    fit_parameters: dict[str, FitParameter] = field(default_factory=dict)
 
     @property
     def subject_inputs(self) -> tuple[str, ...]:
@@ -180,6 +203,29 @@ def _distribution(table: dict[str, Any], where: str) -> Distribution:
     if kind == "loguniform" and low <= 0:
         raise ConfigError(f"[{where}] loguniform needs a positive `low`")
     return Distribution(kind=kind, low=low, high=high)
+
+
+def _fit_parameters(tables: dict[str, Any]) -> dict[str, FitParameter]:
+    """The `[fit.parameters.<id>]` tables: bounds, the first start and the scale of each fitted input."""
+    parameters = {}
+    for name, table in tables.items():
+        where = f"fit.parameters.{name}"
+        try:
+            lower, upper = float(table["lower"]), float(table["upper"])
+        except KeyError as error:
+            raise ConfigError(f"[{where}] needs `lower` and `upper`") from error
+        log = bool(table.get("log", True))
+        start = float(table["start"]) if "start" in table else None
+        if not lower < upper:
+            raise ConfigError(f"[{where}] lower must be below upper")
+        if log and lower <= 0:
+            raise ConfigError(f"[{where}] a logarithmic parameter needs a positive `lower`")
+        if start is not None and not lower <= start <= upper:
+            raise ConfigError(f"[{where}] start must be between lower and upper")
+        parameters[name] = FitParameter(
+            lower=lower, upper=upper, start=start, log=log, stage=str(table.get("stage", ""))
+        )
+    return parameters
 
 
 def _model(table: dict[str, Any], name: str, directory: Path) -> ModelConfig:
@@ -267,6 +313,7 @@ def read_data_config(path: Path) -> DataConfig:
                 population.get("missing_fraction", 0.0), "[population] missing_fraction"
             ),
             text=text,
+            fit_parameters=_fit_parameters(raw.get("fit", {}).get("parameters", {})),
         )
     except KeyError as error:
         raise ConfigError(f"{path.name}: missing {error}") from error

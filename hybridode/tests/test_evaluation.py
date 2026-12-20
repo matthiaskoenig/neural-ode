@@ -12,7 +12,7 @@ from hybridode.data.dataset import Panel
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.evaluation.information import fit_error_model, information_criteria, mean_nll, sigma_of
 from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics, structure_checks
-from hybridode.evaluation.plots import plot_fits, plot_parity, plot_residuals, spread_subjects
+from hybridode.evaluation.plots import plot_fits, plot_parity, spread_subjects
 from hybridode.evaluation.summary import summarize
 from hybridode.setup.config import LearningConfig
 from hybridode.tuning.train import train
@@ -35,8 +35,7 @@ def test_figures(tmp_path: Path, small_panel: Panel) -> None:
     dense = np.linspace(small_panel.times[0], small_panel.times[-1], 20)
     plot_fits(tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, 2)), "fits")
     plot_parity(tmp_path / "parity.png", small_panel, small_panel.y, "parity")
-    plot_residuals(tmp_path / "residuals.png", small_panel, small_panel.y_clean, "residuals")
-    for name in ("fits.png", "parity.png", "residuals.png"):
+    for name in ("fits.png", "parity.png"):
         assert (tmp_path / name).stat().st_size > 5000
 
 
@@ -123,6 +122,26 @@ def test_error_model_and_information_criteria(small_panel: Panel) -> None:
     # a worse prediction has a lower likelihood under the same error model
     worse = information_criteria(truth * 1.5, noisy, additive, proportional, 100)
     assert worse["aic"] > info["aic"]
+
+
+def test_the_three_versions_of_the_information_criteria(small_panel: Panel) -> None:
+    """AIC_fit is n ln(MSE) plus the penalty, AIC_sd the squared residuals over the known sd plus it."""
+    truth = small_panel.y_clean
+    sd = 0.02 + 0.1 * np.abs(truth)
+    rng = np.random.default_rng(1)
+    noisy = replace(small_panel, y=truth + sd * rng.standard_normal(truth.shape))
+    additive, proportional = fit_error_model(truth, noisy)
+    info = information_criteria(truth, noisy, additive, proportional, n_weights=50, sd=sd)
+    mask = noisy.mask
+    n, residual = int(mask.sum()), (noisy.y - truth)[mask]
+    np.testing.assert_allclose(info["aic_fit"], n * np.log(np.mean(residual**2)) + 100)
+    np.testing.assert_allclose(info["bic_fit"], n * np.log(np.mean(residual**2)) + 50 * np.log(n))
+    chi2 = float(np.sum((residual / sd[mask]) ** 2))
+    np.testing.assert_allclose(info["aic_sd"], chi2 + 100)
+    np.testing.assert_allclose(info["bic_sd"], chi2 + 50 * np.log(n))
+    # for the true error model the squared residuals over the sd are about one per measurement
+    assert chi2 / n == pytest.approx(1.0, rel=0.1)
+    assert "aic_sd" not in information_criteria(truth, noisy, additive, proportional, 50)
 
 
 def _seed_runs(

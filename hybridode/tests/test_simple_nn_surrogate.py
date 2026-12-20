@@ -114,9 +114,29 @@ def test_evaluate_on_the_test_patients(run: Path) -> None:
     # compared as text, because a measure which does not apply is nan, which is not equal to itself
     assert json.dumps(metrics["test"], sort_keys=True) == json.dumps(test, sort_keys=True)
     assert {part: metrics[part] for part in ("train", "valid", "error_model", "gap")} == first
-    assert {"test_fits.png", "test_parity.png", "test_residuals.png", "report.md"} <= {
-        path.name for path in run.iterdir()
-    }
+    # the tables are the format of the mechanistic baseline: a row per part of the split, measured points
+    table = (run / "metrics.tsv").read_text(encoding="utf-8").splitlines()
+    assert [row.split("\t")[0] for row in table] == ["kind", "training", "validation", "test"]
+    assert {"RMSE", "RMSE_w", "GMFE", "AIC", "AIC_sd", "RMSE_truth"} <= set(table[0].split("\t"))
+    assert {"aic", "aic_fit", "aic_sd", "bic_sd"} <= set(metrics["evaluation"]["information"])
+    assert {
+        "test_fits.png",
+        "curve_parity.png",
+        "goodness_of_fit.png",
+        "bland_altman.png",
+        "residual_boxplot.png",
+        "curves.png",
+        "error_over_time.png",
+        "error_by_input.png",
+        "calibration.png",
+        "pkpd_parity.png",
+        "extremes.png",
+        "scans.png",
+        "metrics.tsv",
+        "metrics_observables.tsv",
+        "metrics_mappings.tsv",
+        "report.md",
+    } <= {path.name for path in run.iterdir()}
 
 
 def test_evaluation_report(run: Path) -> None:
@@ -137,6 +157,7 @@ def test_evaluation_report(run: Path) -> None:
                 "tmax_error",
             } <= set(values)
             assert {"negative_share", "nll", "rmse_data_oracle", "skill_data"} <= set(values)
+            assert {"rmse_curve", "r2_curve", "nrmse_curve", "mae_curve"} <= set(values)
             # nothing beats the model which generated the data on the data, up to the noise of the sample
             assert values["skill_data"] < 0.05
     # the normalized error relates to the spread of the population, the same number in every part of the split
@@ -328,3 +349,11 @@ def test_diagnosis_and_evaluation_do_not_need_the_model_file(
     run = train(read_data_config(path), small_learning)
     assert diagnose(run)["valid"]["split"] == "valid"
     assert evaluate(run)["split"] == "test"
+    # the scans against the mechanistic model find the file where the run recorded it
+    assert (run / "scans.png").is_file()
+    # without that record the evaluation goes on and leaves the scans out
+    record = json.loads((run / "run.json").read_text())
+    del record["model_path"]
+    (run / "run.json").write_text(json.dumps(record))
+    (run / "scans.png").unlink()
+    assert evaluate(run)["split"] == "test" and not (run / "scans.png").exists()

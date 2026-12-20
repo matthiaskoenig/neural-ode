@@ -26,6 +26,8 @@ def plot_fits(
     network_prediction: np.ndarray,
     title: str,
     markers: bool = False,
+    band: tuple[np.ndarray, np.ndarray] | None = None,
+    column_titles: tuple[str, ...] = (),
 ) -> None:
     """Time courses of single patients: measurements, mechanistic model and network.
 
@@ -38,6 +40,8 @@ def plot_fits(
         title: Title of the figure.
         markers: Mark the predicted values; the line between them is a linear
             interpolation, for a network which only predicts on a time grid.
+        band: Lower and upper edge of an interval around the prediction, of its shape.
+        column_titles: A word above each patient, such as `best`.
     """
     n_rows, n_columns = len(panel.y_names), len(rows)
     many = len(panel.times) > MANY_TIMES
@@ -47,7 +51,8 @@ def plot_fits(
         inputs = ", ".join(
             f"{name} {value:.3g}" for name, value in zip(panel.x_names, panel.x[row], strict=True)
         )
-        axes[0, j].set_title(inputs.replace(", ", "\n"), fontsize=7, color=INK, loc="left")
+        head = f"{column_titles[j]}\n" if column_titles else ""
+        axes[0, j].set_title(head + inputs.replace(", ", "\n"), fontsize=7, color=INK, loc="left")
         for k in range(n_rows):
             axis = axes[k, j]
             style_axis(axis)
@@ -55,6 +60,10 @@ def plot_fits(
             (truth,) = axis.plot(
                 panel.times, panel.y_clean[row, :, k], color=MECHANISTIC, linewidth=1.5, linestyle="--"
             )
+            if band is not None:
+                axis.fill_between(
+                    network_times, band[0][j, :, k], band[1][j, :, k], color=NETWORK, alpha=0.15, lw=0
+                )
             (network,) = axis.plot(
                 network_times,
                 network_prediction[j, :, k],
@@ -92,7 +101,10 @@ def plot_fits(
 
 
 def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
-    """Predictions of the network against the simulated values without noise, one panel per observable."""
+    """Predictions against the simulated values without noise on all sampling times, one panel per observable.
+
+    This is the check of the curve: it includes the times where nothing was measured.
+    """
     n = len(panel.y_names)
     n_columns = min(n, 5)
     n_rows = -(-n // n_columns)
@@ -111,25 +123,5 @@ def plot_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) ->
         axis.set_aspect("equal", adjustable="datalim")
     for axis in axes[:, 0]:
         axis.set_ylabel("network", fontsize=8, color=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    save_figure(figure, path)
-
-
-def plot_residuals(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
-    """The residuals `prediction - measurement` over the time, one panel per observable."""
-    n = len(panel.y_names)
-    figure = Figure(figsize=(3.4 * n + 0.4, 2.8), layout="constrained")
-    axes = figure.subplots(1, n, squeeze=False)[0]
-    for k, (axis, name) in enumerate(zip(axes, panel.y_names, strict=True)):
-        style_axis(axis)
-        mask = panel.mask[..., k]
-        time = np.broadcast_to(panel.times, mask.shape)[mask]
-        axis.axhline(0.0, color=MUTED, linewidth=1.0)
-        axis.scatter(
-            time, (prediction[..., k] - panel.y[..., k])[mask], s=4, color=NETWORK, alpha=0.5, linewidths=0
-        )
-        axis.set_title(name, fontsize=8, color=INK, loc="left")
-        axis.set_xlabel("time", fontsize=8, color=INK)
-    axes[0].set_ylabel("prediction - measurement", fontsize=8, color=INK)
     figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
     save_figure(figure, path)

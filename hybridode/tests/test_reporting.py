@@ -91,7 +91,23 @@ def test_report_without_a_study(
     assert report == tmp_path / "reports" / f"{name}.md"
     # the files are flat, named after the report: both documents and the figures of the evaluation
     expected = {f"{name}.json", f"{name}.md"} | {
-        f"{name}--{label}.png" for label in ("splits", "test-fits", "test-parity", "test-residuals")
+        f"{name}--{label}.png"
+        for label in (
+            "splits",
+            "goodness-of-fit",
+            "bland-altman",
+            "residual-boxplot",
+            "curves",
+            "test-fits",
+            "curve-parity",
+            "error-over-time",
+            "error-by-input",
+            "calibration",
+            "pkpd-parity",
+            "extremes",
+            "scans",
+            "seed-spread",
+        )
     }
     assert {path.name for path in report.parent.iterdir()} == expected
     text = report.read_text()
@@ -165,5 +181,9 @@ def test_report_with_a_study(small_config: DataConfig, tiny: LearningConfig, tmp
         assert (report.parent / f"{stem}--{label}.png").is_file(), label
         assert f"]({stem}--{label}.png)" in text, label
     # the table of a measure reads mean +- std for the three parts of the split
-    row = next(line for line in text.splitlines() if line.startswith("| RMSE against the truth |"))
+    row = next(
+        line
+        for line in text.splitlines()
+        if line.startswith("| 2 | RMSE against the truth, measured points |")
+    )
     assert row.count("+-") == 3

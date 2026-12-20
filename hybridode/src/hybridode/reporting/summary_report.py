@@ -21,6 +21,7 @@ from pathlib import Path
 
 from hybridode.data.dataset import TRAIN, VALID
 from hybridode.data.io import runs_dir
+from hybridode.evaluation.figures import plot_seed_spread
 from hybridode.evaluation.report import DEFINITIONS, NOT_PRODUCED, ROWS, SOLVER_DEFINITIONS, STRUCTURE
 from hybridode.evaluation.summary import summarize
 from hybridode.reporting.summary_plots import plot_splits
@@ -198,11 +199,26 @@ def _figures(
     )
     seed = summary["seeds"][0]
     for label, caption in (
-        ("test_fits", f"Test patients, predicted and measured (seed {seed})"),
-        ("test_parity", f"Observed against predicted on the test patients (seed {seed})"),
-        ("test_residuals", f"Residuals on the test patients (seed {seed})"),
+        ("goodness_of_fit", f"Prediction against measurement at the measured points (seed {seed})"),
+        ("bland_altman", f"Ratio of prediction and measurement, Bland-Altman (seed {seed})"),
+        ("residual_boxplot", f"Squared weighted residuals per mapping (seed {seed})"),
+        ("curves", f"Test curves at the measured points (seed {seed})"),
+        ("test_fits", f"Test patients, curve between the sampling times (seed {seed})"),
+        ("curve_parity", f"Curve against the truth on all sampling times (seed {seed})"),
+        ("error_over_time", f"Error at each sampling time against the noise (seed {seed})"),
+        ("error_by_input", f"Error of each patient over each input (seed {seed})"),
+        ("calibration", f"Share of the measurements inside the interval of the error model (seed {seed})"),
+        ("pkpd_parity", f"AUC, Cmax and tmax of the prediction against the simulated curve (seed {seed})"),
+        ("extremes", f"Best, median and worst test patient (seed {seed})"),
+        ("scans", f"Scans of the inputs, model and network (seed {seed})"),
+        ("solver_steps", f"Solver steps of the test patients (seed {seed})"),
+        ("latent_inputs", f"The initial latent state and the inputs (seed {seed})"),
+        ("field_check", f"The learned field against the derivative of the simulated curve (seed {seed})"),
     ):
         copy(final_runs[0] / f"{label}.png", "evaluation", label.replace("_", "-"), caption)
+    file = f"{name}--seed-spread.png"
+    plot_seed_spread(directory / file, final_runs, "error on the test patients over the seeds")
+    figures["evaluation"].append((file, "The error on the test patients of every final run"))
     return figures
 
 
@@ -354,9 +370,9 @@ def _evaluation_lines(summary: dict, evaluation: dict, figures: list[tuple[str, 
     numbers = summary["evaluation"]
     lines = ["## Evaluation, mean over the final runs", ""]
     for name, measures in summary["observables"].items():
-        lines += [f"### {name}", "", "| measure | " + " | ".join(head for _, head in parts) + " |"]
-        lines.append("| --- |" + " --- |" * len(parts))
-        for label, path, spec in ROWS:
+        lines += [f"### {name}", "", "| layer | measure | " + " | ".join(head for _, head in parts) + " |"]
+        lines.append("| --- | --- |" + " --- |" * len(parts))
+        for layer, label, path, spec in ROWS:
             key = ".".join(path)
             cells = [
                 _spread(
@@ -366,13 +382,14 @@ def _evaluation_lines(summary: dict, evaluation: dict, figures: list[tuple[str, 
                 for part, _ in parts
             ]
             if any(cells):
-                lines.append(f"| {label} | " + " | ".join(cells) + " |")
+                lines.append(f"| {layer} | {label} | " + " | ".join(cells) + " |")
         lines.append("")
     lines += [
         "### Information criteria, training patients",
         "",
-        "| parameters k | data points n_fit | patients | log-likelihood | AIC | BIC |",
-        "| --- | --- | --- | --- | --- | --- |",
+        "| parameters k | data points n_fit | patients | log-likelihood | AIC_nll | BIC_nll "
+        "| AIC_fit | BIC_fit | AIC_sd | BIC_sd |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         "| "
         + " | ".join(
             _spread(numbers.get(f"information.{key}"), spec)
@@ -383,6 +400,10 @@ def _evaluation_lines(summary: dict, evaluation: dict, figures: list[tuple[str, 
                 ("log_likelihood", ".1f"),
                 ("aic", ".1f"),
                 ("bic", ".1f"),
+                ("aic_fit", ".1f"),
+                ("bic_fit", ".1f"),
+                ("aic_sd", ".1f"),
+                ("bic_sd", ".1f"),
             )
         )
         + " |",

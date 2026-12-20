@@ -69,10 +69,16 @@ def test_dataloading_walkthrough_runs() -> None:
     _run(DATALOADING, "CASE = 'apixaban'\nOBSERVABLE = ''")
 
 
-@pytest.mark.parametrize("data", [data for data, _ in PAIRS])
-def test_mechanistic_walkthrough_runs(data: str) -> None:
-    """The mechanistic baseline. Its section on the studies skips itself without the local data."""
-    _run(MECHANISTIC, f"DATA = {data!r}\nOBSERVABLE = ''\nSTUDY_LIMIT = 2\nSCAN_POINTS = 5")
+def test_mechanistic_walkthrough_runs() -> None:
+    """The mechanistic baseline on the small model: fit of virtual patients and its evaluation.
+
+    The fit of the 24 parameters of apixaban is the user's to run, as the study data are local.
+    """
+    _run(
+        MECHANISTIC,
+        "DATA = 'absorption'\nOBSERVABLE = ''\nSOURCE = 'simulated'\nSCAN_POINTS = 5\nPATIENTS = 8\n"
+        "FIT_STARTS = 2\nFIT_ITERATIONS = 30\nPROFILE_POINTS = 5\nCURVES = 4",
+    )
 
 
 def test_lotka_volterra_walkthrough_runs() -> None:

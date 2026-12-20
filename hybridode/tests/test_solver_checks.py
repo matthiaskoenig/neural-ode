@@ -89,6 +89,9 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     ):
         assert part in text
     assert "evaluations of the right-hand side are counted" in text  # the definition is beside the numbers
+    # the figures of the class: the steps of the solver and the field of a Neural ODE, no latent start
+    assert {"solver_steps.png", "field_check.png"} <= {path.name for path in run.iterdir()}
+    assert not (run / "latent_inputs.png").exists()
 
     # a network without a solver has a cost and no solver section
     plain = train(small_config, short)
@@ -97,3 +100,15 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     assert evaluation["solver"] is None and evaluation["runtime"]["gradient_seconds_per_batch"] > 0
     text = (plain / "report.md").read_text()
     assert "## Cost, on the test patients" in text and "## Solver, on the test patients" not in text
+    assert not {"solver_steps.png", "field_check.png", "latent_inputs.png"} & {
+        p.name for p in plain.iterdir()
+    }
+
+
+def test_evaluate_draws_the_latent_start_of_a_latent_ode(
+    small_config: DataConfig, short: LearningConfig
+) -> None:
+    run = train(small_config, short, variant="latent_ode")
+    evaluate(run)
+    names = {path.name for path in run.iterdir()}
+    assert {"solver_steps.png", "latent_inputs.png"} <= names and "field_check.png" not in names

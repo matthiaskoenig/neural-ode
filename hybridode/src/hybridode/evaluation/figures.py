@@ -1,0 +1,424 @@
+"""Figures which show where and how a model is wrong, for every model, and what is particular to a class.
+
+All of them use the test patients and the measured points, as the measures do. The curve between the
+measurements appears only where the truth of simulated data is drawn beside it (the extremes, the scans).
+`MAX_OBSERVABLES` observables are drawn at most, the first ones of the configuration, so a model with
+many observables stays readable; the tables have all of them.
+"""
+
+import json
+from collections.abc import Sequence
+from pathlib import Path
+
+import jax
+import jax.numpy as jnp
+import numpy as np
+from matplotlib.figure import Figure
+from scipy.stats import norm
+
+from hybridode.data.dataset import TEST, Panel
+from hybridode.evaluation.pkpd_metrics import auc
+from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
+
+#: at most this many observables are drawn in a figure with one row or panel per observable
+MAX_OBSERVABLES = 6
+#: the palette of the lines of several observables
+COLORS = ("#2a78d6", "#eb6834", "#2e9d6a", "#8a5cc2", "#c9a227", "#d6477d")
+
+
+def _shown(panel: Panel) -> list[int]:
+    """The columns of the observables which are drawn."""
+    return list(range(min(MAX_OBSERVABLES, len(panel.y_names))))
+
+
+def _grid(n: int, columns: int = 3) -> tuple[Figure, np.ndarray]:
+    """A figure with `n` axes in rows of at most `columns`, the unused ones hidden."""
+    n_columns = min(n, columns)
+    n_rows = -(-n // n_columns)
+    figure = Figure(figsize=(3.0 * n_columns + 0.4, 2.5 * n_rows + 0.6), layout="constrained")
+    axes = figure.subplots(n_rows, n_columns, squeeze=False)
+    for axis in axes.flat[n:]:
+        axis.set_visible(False)
+    return figure, axes
+
+
+def patient_errors(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """The error of every patient against the truth at the measured points, `(n_subjects, n_observables)`.
+
+    The root mean squared difference of the prediction and the values without noise over the measured
+    points of the patient, relative to the spread of the population (`nan` where nothing was measured).
+    """
+    squared = np.where(panel.mask, (prediction - panel.y_clean) ** 2, np.nan)
+    with np.errstate(invalid="ignore"):
+        return np.sqrt(np.nanmean(squared, axis=1)) / scale
+
+
+def extreme_rows(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
+    """The rows of the patients with the smallest, the median and the largest error, in this order."""
+    with np.errstate(invalid="ignore"):
+        error = np.nanmean(patient_errors(panel, prediction, scale), axis=1)
+    order = np.argsort(np.where(np.isfinite(error), error, np.inf))
+    n = int(np.isfinite(error).sum())
+    return order[[0, (n - 1) // 2, n - 1]]
+
+
+def plot_error_over_time(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
+    """The error at each sampling time, from the measured points of the patients, with the noise.
+
+    The line of the noise is the error of the measurements themselves against the truth, which is what a
+    model without error would show at that time. A model is bad where its line leaves that one.
+    """
+    shown = _shown(panel)
+    figure, axes = _grid(len(shown))
+    for axis, k in zip(axes.flat, shown, strict=False):
+        style_axis(axis)
+        mask = panel.mask[..., k]
+        with np.errstate(invalid="ignore"):
+            model = np.sqrt(
+                np.nanmean(np.where(mask, (prediction[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+            )
+            noise = np.sqrt(
+                np.nanmean(np.where(mask, (panel.y_clean[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+            )
+        axis.plot(
+            panel.times,
+            noise,
+            color=MECHANISTIC,
+            linestyle="--",
+            linewidth=1.4,
+            label="noise (generating model)",
+        )
+        axis.plot(panel.times, model, color=NETWORK, linewidth=1.6, label="model")
+        axis.set_title(panel.y_names[k], fontsize=8, color=INK, loc="left")
+        axis.set_xlabel("time", fontsize=8, color=INK)
+    axes[0, 0].set_ylabel("RMSE against the data", fontsize=8, color=INK)
+    axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+
+
+def plot_error_by_input(
+    path: Path, panel: Panel, prediction: np.ndarray, scale: np.ndarray, title: str
+) -> None:
+    """The error of every patient against the truth over each input: where in the inputs the model is wrong.
+
+    A point is a patient, the line the median in four groups of equal size; the error is relative to the
+    spread of the population. A rise at the edge of an input is a model which does not reach its extremes.
+    """
+    shown = _shown(panel)
+    errors = patient_errors(panel, prediction, scale)
+    n_inputs = len(panel.x_names)
+    figure = Figure(figsize=(2.3 * n_inputs + 0.8, 1.9 * len(shown) + 1.0), layout="constrained")
+    axes = figure.subplots(len(shown), n_inputs, squeeze=False)
+    for i, k in enumerate(shown):
+        for j in range(n_inputs):
+            axis = axes[i, j]
+            style_axis(axis)
+            x, y = panel.x[:, j], errors[:, k]
+            good = np.isfinite(y)
+            axis.scatter(x[good], y[good], s=7, color=NETWORK, alpha=0.5, linewidths=0)
+            order = np.argsort(x[good])
+            for part in np.array_split(order, 4):
+                if len(part):
+                    axis.plot(
+                        [x[good][part].min(), x[good][part].max()],
+                        [np.median(y[good][part])] * 2,
+                        color=MECHANISTIC,
+                        linewidth=2,
+                    )
+            if panel.log_x[j]:
+                axis.set_xscale("log")
+            if i == len(shown) - 1:
+                axis.set_xlabel(panel.x_names[j], fontsize=8, color=INK)
+        axes[i, 0].set_ylabel(f"{panel.y_names[k]}\nerror / spread", fontsize=8, color=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+
+
+def plot_calibration(
+    path: Path, panel: Panel, prediction: np.ndarray, sigma: np.ndarray, title: str, levels: int = 20
+) -> dict[str, float]:
+    """The share of the measurements inside an interval of the error model against the nominal share.
+
+    For a model which has found the noise, the share inside the central interval of a given probability
+    is that probability, so the lines lie on the diagonal. Above it the model claims more noise than there
+    is, below it less. The two points of the coverage in the tables (68 % and 95 %) are two points of it.
+
+    Args:
+        path: File of the figure.
+        panel: The patients.
+        prediction: Predictions of the shape of `panel.y`.
+        sigma: The standard deviation of the error model of every prediction, of its shape.
+        title: Title of the figure.
+        levels: How many probabilities are checked.
+
+    Returns:
+        For every drawn observable the mean absolute distance from the diagonal.
+    """
+    nominal = np.linspace(0.05, 0.99, levels)
+    z = norm.ppf(0.5 + nominal / 2)
+    figure = Figure(figsize=(4.2, 4.2), layout="constrained")
+    axis = figure.subplots()
+    style_axis(axis)
+    axis.plot([0, 1], [0, 1], color=MUTED, linewidth=1.0)
+    distance = {}
+    for color, k in zip(COLORS, _shown(panel), strict=False):
+        mask = panel.mask[..., k]
+        ratio = np.abs(panel.y[..., k] - prediction[..., k])[mask] / sigma[..., k][mask]
+        empirical = np.asarray([np.mean(ratio <= level) for level in z])
+        axis.plot(nominal, empirical, color=color, linewidth=1.5, label=panel.y_names[k])
+        distance[panel.y_names[k]] = float(np.mean(np.abs(empirical - nominal)))
+    axis.set_xlabel("probability of the interval", fontsize=8, color=INK)
+    axis.set_ylabel("share of the measurements inside", fontsize=8, color=INK)
+    axis.set_aspect("equal")
+    axis.legend(fontsize=7, frameon=False, labelcolor=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+    return distance
+
+
+def plot_pkpd_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
+    """AUC, Cmax and tmax of the predicted curve against those of the simulated one, one point per patient."""
+    shown = _shown(panel)
+    figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
+    axes = figure.subplots(len(shown), 3, squeeze=False)
+    for i, k in enumerate(shown):
+        predicted, truth = prediction[..., k], panel.y_clean[..., k]
+        pairs = (
+            ("AUC", auc(panel.times, truth), auc(panel.times, predicted)),
+            ("Cmax", truth.max(axis=-1), predicted.max(axis=-1)),
+            ("tmax", panel.times[truth.argmax(axis=-1)], panel.times[predicted.argmax(axis=-1)]),
+        )
+        for j, (label, true, hat) in enumerate(pairs):
+            axis = axes[i, j]
+            style_axis(axis)
+            low, high = min(true.min(), hat.min()), max(true.max(), hat.max())
+            axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
+            axis.scatter(true, hat, s=8, color=NETWORK, alpha=0.6, linewidths=0)
+            axis.set_title(f"{panel.y_names[k]}: {label}", fontsize=8, color=INK, loc="left")
+            if i == len(shown) - 1:
+                axis.set_xlabel("simulated", fontsize=8, color=INK)
+            if j == 0:
+                axis.set_ylabel("network", fontsize=8, color=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+
+
+def scan_inputs(train: np.ndarray, quantiles: Sequence[float] = (0.1, 0.5, 0.9)) -> np.ndarray:
+    """The inputs of the scans, `(n_inputs, n_levels, n_inputs)`.
+
+    Scan `j` varies input `j` over the quantiles of the training patients and keeps the others at their
+    median.
+    """
+    levels = np.quantile(train, quantiles, axis=0)
+    x = np.tile(np.median(train, axis=0), (train.shape[1], len(quantiles), 1))
+    for j in range(train.shape[1]):
+        x[j, :, j] = levels[:, j]
+    return x
+
+
+def plot_scans(
+    path: Path,
+    times: np.ndarray,
+    inputs: np.ndarray,
+    truth: np.ndarray,
+    prediction: np.ndarray,
+    x_names: tuple[str, ...],
+    y_names: tuple[str, ...],
+    title: str,
+) -> None:
+    """The effect of each input on the time courses, in the model and in the network.
+
+    Every column is a scan of one input over its low, middle and high value (the darker, the higher), the
+    others at their median. This is the dose dependence and the covariate effect, which a surrogate has to
+    reproduce and the mechanistic model has by construction.
+
+    Args:
+        path: File of the figure.
+        times: Times of the curves.
+        inputs: Inputs of the scans `(n_inputs, n_levels, n_inputs)`, as `scan_inputs`.
+        truth: Simulated curves `(n_inputs, n_levels, n_times, n_observables)`.
+        prediction: Predicted curves, of the same shape.
+        x_names: Names of the inputs.
+        y_names: Names of the observables.
+        title: Title of the figure.
+    """
+    n_levels = inputs.shape[1]
+    shown = list(range(min(MAX_OBSERVABLES, len(y_names))))
+    figure = Figure(figsize=(2.5 * len(x_names) + 0.8, 1.8 * len(shown) + 1.2), layout="constrained")
+    axes = figure.subplots(len(shown), len(x_names), sharex=True, squeeze=False)
+    alphas = np.linspace(0.35, 1.0, n_levels)
+    for i, k in enumerate(shown):
+        for j in range(len(x_names)):
+            axis = axes[i, j]
+            style_axis(axis)
+            for level in range(n_levels):
+                (mechanistic,) = axis.plot(
+                    times, truth[j, level, :, k], color=MECHANISTIC, linestyle="--", alpha=alphas[level]
+                )
+                (network,) = axis.plot(times, prediction[j, level, :, k], color=NETWORK, alpha=alphas[level])
+            if i == 0:
+                values = " / ".join(f"{v:.3g}" for v in inputs[j, :, j])
+                axis.set_title(f"{x_names[j]}: {values}", fontsize=7, color=INK, loc="left")
+            if i == len(shown) - 1:
+                axis.set_xlabel("time", fontsize=8, color=INK)
+        axes[i, 0].set_ylabel(y_names[k], fontsize=8, color=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    figure.legend(
+        [mechanistic, network],
+        ["mechanistic model", "network"],
+        loc="outside lower center",
+        ncols=2,
+        frameon=False,
+        fontsize=8,
+        labelcolor=INK,
+    )
+    save_figure(figure, path)
+
+
+def plot_solver_steps(path: Path, steps: np.ndarray, title: str) -> None:
+    """How many solver steps the solve of each test patient takes: the stiffness the learned field has."""
+    figure = Figure(figsize=(4.4, 3.0), layout="constrained")
+    axis = figure.subplots()
+    style_axis(axis)
+    axis.hist(steps, bins=min(20, max(len(np.unique(steps)), 3)), color=NETWORK, alpha=0.8)
+    axis.set_xlabel("solver steps of a patient", fontsize=8, color=INK)
+    axis.set_ylabel("patients", fontsize=8, color=INK)
+    figure.suptitle(
+        f"{title}, mean {steps.mean():.0f}, largest {steps.max():.0f}",
+        fontsize=9,
+        color=INK,
+        x=0.01,
+        ha="left",
+    )
+    save_figure(figure, path)
+
+
+def plot_latent_inputs(
+    path: Path, z0: np.ndarray, x: np.ndarray, x_names: tuple[str, ...], title: str
+) -> np.ndarray:
+    """What the encoder of a latent ODE has put into the initial latent state: its relation to the inputs.
+
+    The cell is the correlation of a component of the initial state with an input over the patients; the
+    column on the right is the share of its variance which the inputs explain linearly (R2). A component
+    which no input explains is constant or built from the inputs in a nonlinear way, which this does not show.
+
+    Returns:
+        The R2 of every component.
+    """
+    n_latent = z0.shape[1]
+    with np.errstate(invalid="ignore"):
+        corr = np.asarray(
+            [
+                [
+                    np.corrcoef(z0[:, a], x[:, b])[0, 1] if z0[:, a].std() > 0 and x[:, b].std() > 0 else 0.0
+                    for b in range(x.shape[1])
+                ]
+                for a in range(n_latent)
+            ]
+        )
+    design = np.column_stack([x, np.ones(len(x))])
+    r2 = np.zeros(n_latent)
+    for a in range(n_latent):
+        if z0[:, a].var() > 0:
+            beta, *_ = np.linalg.lstsq(design, z0[:, a], rcond=None)
+            r2[a] = 1 - np.var(z0[:, a] - design @ beta) / z0[:, a].var()
+    figure = Figure(figsize=(0.9 * x.shape[1] + 3.0, 0.5 * n_latent + 1.6), layout="constrained")
+    axis = figure.subplots()
+    image = axis.imshow(corr, vmin=-1, vmax=1, cmap="RdBu_r", aspect="auto")
+    axis.set_xticks(range(x.shape[1]), x_names, fontsize=7)
+    axis.set_yticks(range(n_latent), [f"z{a}  R2 {r2[a]:.2f}" for a in range(n_latent)], fontsize=7)
+    for a in range(n_latent):
+        for b in range(x.shape[1]):
+            axis.text(b, a, f"{corr[a, b]:.2f}", ha="center", va="center", fontsize=6, color=INK)
+    figure.colorbar(image, ax=axis, label="correlation", shrink=0.8)
+    figure.suptitle(title, fontsize=9, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+    return r2
+
+
+def field_values(network, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
+    """The derivative of the simulated curves and the field of a Neural ODE at their values, in its own units.
+
+    The units are those of the network: observables standardized with its scaling, time scaled to the data
+    window. The first and the last sampling time are left out, where the finite difference is one-sided.
+
+    Args:
+        network: A `NeuralODE`, whose state is the observables.
+        panel: The patients.
+
+    Returns:
+        Both as `(n_points, n_observables)`, `true` and `learned`.
+    """
+    start, end = network.time_range
+    tau = jnp.asarray((panel.times - start) / (end - start))
+    states = jax.vmap(jax.vmap(network.scale_out))(jnp.asarray(panel.y_clean))
+    scaled_x = jax.vmap(network.scale_in)(jnp.asarray(panel.x))
+    true = np.gradient(np.asarray(states), np.asarray(tau), axis=1)
+    learned = jax.vmap(lambda s, x: jax.vmap(lambda t, y: network._field(t, y, x))(tau, s))(states, scaled_x)
+    n = states.shape[-1]
+    return true[:, 1:-1].reshape(-1, n), np.asarray(learned)[:, 1:-1].reshape(-1, n)
+
+
+def plot_field_check(
+    path: Path, true: np.ndarray, learned: np.ndarray, y_names: tuple[str, ...], title: str
+) -> None:
+    """The learned right-hand side against the derivative of the true curve, on the true states.
+
+    Both are in the units of the network (standardized observables, time scaled to the data window): the
+    derivative of the simulated values by finite differences, and the field evaluated at the simulated
+    value, which is what a Neural ODE has to learn. A point is a patient at a sampling time inside the window.
+
+    Args:
+        path: File of the figure.
+        true: Derivatives of the simulated values `(n_points, n_observables)`.
+        learned: The field at the simulated values, of the same shape.
+        y_names: Names of the observables.
+        title: Title of the figure.
+    """
+    shown = list(range(min(MAX_OBSERVABLES, len(y_names))))
+    figure, axes = _grid(len(shown))
+    for axis, k in zip(axes.flat, shown, strict=False):
+        style_axis(axis)
+        low, high = min(true[:, k].min(), learned[:, k].min()), max(true[:, k].max(), learned[:, k].max())
+        axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
+        axis.scatter(true[:, k], learned[:, k], s=4, color=NETWORK, alpha=0.4, linewidths=0)
+        axis.set_title(y_names[k], fontsize=8, color=INK, loc="left")
+        axis.set_xlabel("derivative of the simulated curve", fontsize=7, color=INK)
+    axes[0, 0].set_ylabel("learned field", fontsize=8, color=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+
+
+MEASURES = (
+    ("nrmse_truth", "RMSE / spread, measured points"),
+    ("nrmse_curve", "RMSE / spread, curve"),
+    ("skill_data", "skill against the noise floor"),
+)
+
+
+def plot_seed_spread(path: Path, runs: Sequence[Path], title: str) -> None:
+    """A measure on the test patients for every final run: how much of a number is the seed.
+
+    Args:
+        path: File of the figure.
+        runs: Evaluated runs of one setting with different seeds (`metrics.json` with the test patients).
+        title: Title of the figure.
+    """
+    records = [json.loads((run / "metrics.json").read_text())[TEST]["observables"] for run in runs]
+    names = list(records[0])
+    chosen = MEASURES
+    figure = Figure(figsize=(3.2 * len(chosen) + 0.4, 2.8), layout="constrained")
+    axes = figure.subplots(1, len(chosen), squeeze=False)[0]
+    for axis, (key, label) in zip(axes, chosen, strict=True):
+        style_axis(axis)
+        for position, name in enumerate(names):
+            values = np.asarray([record[name].get(key, np.nan) for record in records], dtype=float)
+            axis.scatter(np.full(len(values), position), values, s=14, color=NETWORK, alpha=0.7, linewidths=0)
+            axis.plot(
+                [position - 0.25, position + 0.25], [np.nanmean(values)] * 2, color=MECHANISTIC, linewidth=2
+            )
+        axis.set_xticks(range(len(names)), names, fontsize=7, rotation=45, ha="right")
+        axis.set_title(label, fontsize=8, color=INK, loc="left")
+    figure.suptitle(f"{title}, {len(runs)} runs", fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)

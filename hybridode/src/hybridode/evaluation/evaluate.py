@@ -1,5 +1,6 @@
 """The final evaluation of a run: its quality on the test patients, which no decision has used."""
 
+import dataclasses
 import json
 from pathlib import Path
 
@@ -8,8 +9,24 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.data.dataset import SPLITS, TEST, TRAIN, Panel
+from hybridode.data.config import ConfigError
+from hybridode.data.dataset import SPLITS, TEST, TRAIN, VALID, Panel
+from hybridode.data.fitdata import from_panel, panel_points
 from hybridode.data.io import reference_scale
+from hybridode.data.simulate import panel_model, simulate_panel
+from hybridode.evaluation.figures import (
+    extreme_rows,
+    field_values,
+    plot_calibration,
+    plot_error_by_input,
+    plot_error_over_time,
+    plot_field_check,
+    plot_latent_inputs,
+    plot_pkpd_parity,
+    plot_scans,
+    plot_solver_steps,
+    scan_inputs,
+)
 from hybridode.evaluation.information import (
     fit_error_model,
     information_criteria,
@@ -17,14 +34,25 @@ from hybridode.evaluation.information import (
     sigma_of,
 )
 from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics, structure_checks
-from hybridode.evaluation.plots import MANY_TIMES, plot_fits, plot_parity, plot_residuals, spread_subjects
+from hybridode.evaluation.plots import MANY_TIMES, plot_fits, plot_parity, spread_subjects
 from hybridode.evaluation.report import render_report
 from hybridode.evaluation.solver_checks import runtime, solver_checks
 from hybridode.setup.load import load
+from hybridode.shared.fit_metrics import fit_tables
+from hybridode.shared.fit_plots import (
+    plot_bland_altman,
+    plot_curves,
+    plot_goodness_of_fit,
+    plot_residual_boxplot,
+)
 from hybridode.shared.metrics import panel_metrics, skill_score
 
 #: a measurement below this many times the additive noise is noise, and enters no ratio
 FLOOR_FACTOR = 3.0
+#: the kind of the curves of every part of the split in the tables and figures of the fit
+KINDS = {TRAIN: "training", VALID: "validation", TEST: "test"}
+#: how many test curves the figure of time courses draws
+N_CURVES = 12
 
 
 def split_metrics(
@@ -56,13 +84,33 @@ def split_metrics(
     return metrics
 
 
+def _mechanistic_model(data, run: dict):
+    """The mechanistic model of a run, or `None` if its file is not found.
+
+    The copy of the data file in a run can lie where its path to the model does not lead, so the place where
+    the model was found when the run was made (`model_path` of `run.json`) is tried second.
+    """
+    try:
+        return panel_model(data)
+    except ConfigError:
+        path = run.get("model_path")
+        if path is None or not Path(path).is_file():
+            return None
+        return panel_model(dataclasses.replace(data, model=dataclasses.replace(data.model, path=Path(path))))
+
+
 def evaluate(directory: Path) -> dict:
     """Evaluates a trained run on the test patients, from its saved weights.
 
     Adds `test` and `evaluation` to `metrics.json` (`evaluation`: the same measures on the training
     and validation patients, the error model fitted to the training patients, the information
-    criteria) and writes `report.md`, `test_fits.png`, `test_parity.png` and `test_residuals.png`.
-    Run it once the model and its setting are chosen: the test patients are for no decision.
+    criteria) and writes `report.md`, the three tables of the classical measures (`metrics.tsv`,
+    `metrics_observables.tsv`, `metrics_mappings.tsv`, per part of the split and at the measured points,
+    the format of the mechanistic baseline) and the figures `goodness_of_fit.png`, `bland_altman.png`,
+    `residual_boxplot.png` and `curves.png` of them, and the two figures of the curve against the truth,
+    `test_fits.png` (a few test patients between the sampling times) and `curve_parity.png` (all sampling
+    times). Run it once the model and its setting are
+    chosen: the test patients are for no decision.
 
     Returns:
         The measures per observable on the test patients, with the part of the split and the
@@ -84,8 +132,15 @@ def evaluate(directory: Path) -> dict:
         for name in SPLITS
     }
     n_weights = sum(leaf.size for leaf in jax.tree.leaves(eqx.filter(model.network, eqx.is_inexact_array)))
+    true_additive = np.asarray([observable.additive for observable in data.observables.values()])
+    true_proportional = np.asarray([observable.proportional for observable in data.observables.values()])
     information = information_criteria(
-        predictions[TRAIN], parts[TRAIN], additive, proportional, n_weights
+        predictions[TRAIN],
+        parts[TRAIN],
+        additive,
+        proportional,
+        n_weights,
+        sd=sigma_of(parts[TRAIN].y_clean, true_additive, true_proportional),
     ) | {
         "error_model": {
             name: {"additive": float(additive[k]), "proportional": float(proportional[k])}
@@ -114,7 +169,13 @@ def evaluate(directory: Path) -> dict:
         f"- patients: {', '.join(f'{name} {len(part.x)}' for name, part in parts.items())}",
         f"- trained with loss `{learning.training.loss}`, checkpoint chosen by `{learning.training.select}`, "
         f"noise `{learning.training.noise}`; the measures below are not the loss it optimized",
-        "- figures of the test patients: `test_fits.png`, `test_parity.png`, `test_residuals.png`",
+        "- tables of the measures at the measured points: `metrics.tsv`, `metrics_observables.tsv`, "
+        "`metrics_mappings.tsv`",
+        "- figures: `goodness_of_fit.png`, `bland_altman.png`, `residual_boxplot.png`, `curves.png` (the "
+        "measured points), `test_fits.png` and `curve_parity.png` (the curve against the truth)",
+        "- where and how the model is wrong: `error_over_time.png`, `error_by_input.png`, `calibration.png`, "
+        "`pkpd_parity.png`, `extremes.png`, `scans.png` (with the model file); models which solve an ODE add "
+        "`solver_steps.png`, the latent ODE `latent_inputs.png` and the Neural ODE `field_check.png`",
     ]
     (directory / "report.md").write_text(
         render_report(
@@ -136,6 +197,73 @@ def evaluate(directory: Path) -> dict:
         title,
         markers=on_grid and len(panel.times) <= MANY_TIMES,
     )
-    plot_parity(directory / "test_parity.png", test, predictions[TEST], f"{title}, all sampling times")
-    plot_residuals(directory / "test_residuals.png", test, predictions[TEST], f"{title}, residuals")
+    # the classical measures and figures at the measured points: the format of the mechanistic baseline
+    fit = from_panel(panel, data, KINDS)
+    points = panel_points(panel, predict(times, jnp.asarray(panel.x)), KINDS)
+    tables = fit_tables(fit, points, n_parameters=n_weights)
+    tables.write(directory)
+    plot_goodness_of_fit(directory / "goodness_of_fit.png", fit, points, tables, title)
+    plot_bland_altman(directory / "bland_altman.png", fit, points, tables, title)
+    plot_residual_boxplot(directory / "residual_boxplot.png", fit, points, title)
+    test_curves = np.flatnonzero(fit.curve_kind == fit.kinds.index(KINDS[TEST]))
+    chosen = np.linspace(0, len(test_curves) - 1, min(N_CURVES, len(test_curves))).astype(int)
+    plot_curves(directory / "curves.png", fit, points, test_curves[chosen], title)
+    plot_parity(directory / "curve_parity.png", test, predictions[TEST], f"{title}, curve against the truth")
+
+    # where and how the model is wrong, for every model
+    prediction = predictions[TEST]
+    plot_error_over_time(directory / "error_over_time.png", test, prediction, title)
+    plot_error_by_input(directory / "error_by_input.png", test, prediction, scale, title)
+    plot_calibration(
+        directory / "calibration.png", test, prediction, sigma_of(prediction, additive, proportional), title
+    )
+    plot_pkpd_parity(directory / "pkpd_parity.png", test, prediction, title)
+    extremes = extreme_rows(test, prediction, scale)
+    dense = np.asarray(predict(jnp.asarray(shown), jnp.asarray(test.x[extremes])))
+    margin = 2 * sigma_of(dense, additive, proportional)
+    plot_fits(
+        directory / "extremes.png",
+        test,
+        extremes,
+        shown,
+        dense,
+        f"{title}: best, median and worst patient, with two standard deviations of the error model",
+        markers=on_grid and len(panel.times) <= MANY_TIMES,
+        band=(dense - margin, dense + margin),
+        column_titles=("best", "median", "worst"),
+    )
+    # the dose dependence and the covariate effects, against the mechanistic model, which needs its file
+    mechanistic = _mechanistic_model(data, run)
+    if mechanistic is not None:
+        inputs = scan_inputs(parts[TRAIN].x)
+        flat = inputs.reshape(-1, inputs.shape[-1])
+        at_shown = dataclasses.replace(data, times=tuple(float(t) for t in shown))
+        truth = simulate_panel(mechanistic, at_shown, flat)
+        hat = np.asarray(predict(jnp.asarray(shown), jnp.asarray(flat)))
+        shape = (*inputs.shape[:2], len(shown), -1)
+        plot_scans(
+            directory / "scans.png",
+            shown,
+            inputs,
+            truth.reshape(shape),
+            hat.reshape(shape),
+            panel.x_names,
+            panel.y_names,
+            f"{title}: scans of the inputs",
+        )
+    # what is particular to the class of the model
+    network = model.network
+    if hasattr(network, "steps"):
+        steps = np.asarray(eqx.filter_jit(network.steps)(times, jnp.asarray(test.x)))
+        plot_solver_steps(directory / "solver_steps.png", steps, f"{title}: solver steps")
+    if hasattr(network, "encoder"):
+        z0 = np.asarray(jax.vmap(lambda row: network.encoder(network.scale_in(row)))(jnp.asarray(test.x)))
+        plot_latent_inputs(
+            directory / "latent_inputs.png", z0, test.x, panel.x_names, f"{title}: latent start"
+        )
+    elif hasattr(network, "initial"):
+        true, learned = field_values(network, test)
+        plot_field_check(
+            directory / "field_check.png", true, learned, panel.y_names, f"{title}: learned field"
+        )
     return metrics

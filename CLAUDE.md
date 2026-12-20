@@ -13,7 +13,8 @@ commands of a module from its directory.
   training (work package 2), see `hybridode/CLAUDE.md`. Its source follows the
   data and the three parts of a model: `data/`, then `setup/` (configuration,
   networks, variants, the saved model), `tuning/` (loss, training, choice of the
-  setting) and `evaluation/` (the final assessment on the test patients).
+  setting) and `evaluation/` (the final assessment on the test patients). The mechanistic baseline, which is fitted
+  and not trained, is `mechanistic/` (prediction, cost, multistart, profiles).
 - `docs/`: the documentation site, not a module: pages in `docs/content/`,
   `zensical.toml` and the build tools (`pyproject.toml`, `uv.lock`); run
   `uv sync`, `sh walkthroughs.sh` (pages from the walk-through notebooks of

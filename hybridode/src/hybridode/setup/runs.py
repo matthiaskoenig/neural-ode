@@ -96,6 +96,8 @@ def new_run(
         "seed": data.seed,
         "training_seed": data.seed if learning.training.seed is None else learning.training.seed,
         "dataset": str(dataset_path(data).relative_to(runs_dir())),
+        # where the model file was found, which the copy of the data file in the run may not lead to
+        **({"model_path": str(data.model.path.resolve())} if data.model.path is not None else {}),
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "device": jax.default_backend(),

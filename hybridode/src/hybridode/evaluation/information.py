@@ -61,26 +61,46 @@ def mean_nll(
 
 
 def information_criteria(
-    prediction: np.ndarray, panel: Panel, additive: np.ndarray, proportional: np.ndarray, n_weights: int
+    prediction: np.ndarray,
+    panel: Panel,
+    additive: np.ndarray,
+    proportional: np.ndarray,
+    n_weights: int,
+    sd: np.ndarray | None = None,
 ) -> dict[str, float]:
-    """AIC and BIC of a model on its training patients.
+    """AIC and BIC of a model on its training patients, in the three versions of the protocol.
 
-    The number of parameters `k` is the trainable weights plus the two parameters of the error model
-    of every observable, whatever the loss was. The number of data points `n_fit` is the number of
-    measurements; the points of one curve are strongly correlated, so it overstates the information in the
-    data and the BIC penalty with it. The effective number lies between `n_subjects` and `n_fit`.
+    The versions need not agree, and they are all reported. `aic` and `bic` (`AIC_nll`) use the likelihood
+    under the error model fitted to the residuals; their parameter count `k` is the trainable weights plus
+    the two parameters of the error model of every observable, whatever the loss was. `aic_fit` and
+    `bic_fit` are the formula of the published fit, `n ln(MSE) + 2 k` and `n ln(MSE) + k ln(n)`, with `k` the
+    trainable weights. `aic_sd` and `bic_sd` are the common formula, the squared residuals over the known
+    standard deviation `sd` of the measurements plus `2 k` or `k ln(n)` with the same `k`, without the
+    constant which every model has alike; they need `sd`. The number of data points `n_fit` is the number
+    of measurements; the points of one curve are strongly correlated, so it overstates the information in
+    the data and the BIC penalty with it. The effective number lies between `n_subjects` and `n_fit`.
 
     Returns:
-        `log_likelihood`, `k`, `n_fit`, `n_subjects`, `aic` and `bic`.
+        `log_likelihood`, `k`, `n_fit`, `n_subjects`, `aic` and `bic`, `aic_fit` and `bic_fit`, and with
+        `sd` `aic_sd` and `bic_sd`.
     """
     sigma = sigma_of(prediction, additive, proportional)
     log_likelihood = -float(np.sum(_terms(panel.y - prediction, sigma)[panel.mask]))
     k, n_fit = n_weights + 2 * len(panel.y_names), int(panel.mask.sum())
-    return {
+    residual = (panel.y - prediction)[panel.mask]
+    with np.errstate(divide="ignore"):
+        log_mse = float(np.log(np.mean(residual**2)))
+    result = {
         "log_likelihood": log_likelihood,
         "k": k,
         "n_fit": n_fit,
         "n_subjects": len(panel.x),
         "aic": 2 * k - 2 * log_likelihood,
         "bic": k * float(np.log(n_fit)) - 2 * log_likelihood,
+        "aic_fit": n_fit * log_mse + 2 * n_weights,
+        "bic_fit": n_fit * log_mse + n_weights * float(np.log(n_fit)),
     }
+    if sd is not None:
+        chi2 = float(np.sum((residual / sd[panel.mask]) ** 2))
+        result |= {"aic_sd": chi2 + 2 * n_weights, "bic_sd": chi2 + n_weights * float(np.log(n_fit))}
+    return result

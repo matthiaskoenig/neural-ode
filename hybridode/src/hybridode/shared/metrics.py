@@ -137,9 +137,11 @@ def panel_metrics(
         `split` and `n_subjects` of the patients, `optimistic` (true for every part but the test patients:
         the weights were fitted to the training patients and the setting was chosen on the validation
         patients, so the numbers are better than on new patients), and for every observable in `observables`:
-        `rmse_data` and `mae_data` against the measurements which exist, `rmse_truth`, `mae_truth`,
-        `truth_std` (the standard deviation which is divided by), `nrmse_truth` (`rmse_truth` relative to
-        it) and `r2_truth` against the simulated values without noise; with `floors` also
+        `rmse_data` and `mae_data` against the measurements, `rmse_truth`, `mae_truth`, `truth_std` (the
+        standard deviation which is divided by), `nrmse_truth` (`rmse_truth` relative to it) and `r2_truth`
+        against the simulated values without noise at the measured points, and `rmse_curve`, `mae_curve`,
+        `nrmse_curve` and `r2_curve` against the same values on all sampling times, the check of the
+        curve between the measurements; with `floors` also
         `fold` (see `fold_errors`), with `sigma` also the shares within one and two standard deviations.
 
     Raises:
@@ -151,14 +153,22 @@ def panel_metrics(
     observables = {}
     for k, name in enumerate(panel.y_names):
         truth, mask = panel.y_clean[..., k], panel.mask[..., k]
+        spread = None if scale is None else scale[k]
         observables[name] = {
             "rmse_data": rmse(prediction[..., k], panel.y[..., k], mask),
             "mae_data": mae(prediction[..., k], panel.y[..., k], mask),
-            "rmse_truth": rmse(prediction[..., k], truth),
-            "mae_truth": mae(prediction[..., k], truth),
-            "truth_std": float(np.std(truth)) if scale is None else float(scale[k]),
-            "nrmse_truth": nrmse(prediction[..., k], truth, None if scale is None else scale[k]),
-            "r2_truth": r2(prediction[..., k], truth, None if scale is None else scale[k]),
+            "rmse_truth": rmse(prediction[..., k], truth, mask),
+            "mae_truth": mae(prediction[..., k], truth, mask),
+            "truth_std": float(np.std(truth[mask])) if scale is None else float(scale[k]),
+            "nrmse_truth": nrmse(prediction[..., k][mask], truth[mask], spread),
+            "r2_truth": r2(prediction[..., k][mask], truth[mask], spread),
+            # the curve against the truth on all sampling times, also where nothing was measured
+            "rmse_curve": rmse(prediction[..., k], truth),
+            "mae_curve": mae(prediction[..., k], truth),
+            "nrmse_curve": nrmse(
+                prediction[..., k], truth, spread if scale is not None else float(np.std(truth))
+            ),
+            "r2_curve": r2(prediction[..., k], truth, spread if scale is not None else float(np.std(truth))),
         }
         if floors is not None:
             observables[name]["fold"] = fold_errors(
