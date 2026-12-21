@@ -26,7 +26,7 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | [G, PK dynamics](g-pk-dynamics.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
 | [H, coupled networks](h-coupled-networks.md) | several terms at once | as in F and G | as in F and G | several networks in one model | planned |
 
-The same variants run on a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model (A) and B to E are tuned and evaluated side by side in minutes: see the [walk-through](walkthrough-lotka-volterra.md).
+The same variants run on a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model (A, which has no parameters to tune here) and B to E are evaluated side by side, B to E tuned, in minutes: see the [walk-through](walkthrough-lotka-volterra.md).
 
 The progression is deliberate: the mechanism alone (A), no mechanism at all (B and C), learned dynamics without mechanism (D and E), the mechanism kept and only the observation replaced (F), a network inside the ODE system (G), several of them at once (H). B to E are surrogates, which say how much a purely learned model can do and how fast it is; F, G and H are the hybrid models proper.
 

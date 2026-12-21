@@ -42,7 +42,7 @@ Variant A is fitted, not trained. `uv run hybridode train configs/data/absorptio
 
 ## Walk-through
 
-[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup), the panel of the data file (the data), and the measures on the training, validation and test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation). Nothing is trained, so it has no tuning. It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
+[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup, which has no counterpart in the report of the published fit), the panel of the data file and the data of the fit with the split (the data), the fit of the parameters on the training curves with its profiles and the model validation on the validation curves (the tuning: model fitting and model validation, no network is trained), the measures on the test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation), and the summary of the fit (the report). It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
 
 ## References
 

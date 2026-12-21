@@ -50,7 +50,7 @@ uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.
 
 ## Walk-through
 
-[Walk-through of the SimpleNN](walkthrough-b-simple-nn.md) follows the small run of `absorption` with `mlp_32x2_nll` through the four parts of a model, setup, data, tuning and evaluation, with the code of each step and its result. It is the notebook `hybridode/notebooks/walkthrough_b_simple_nn.ipynb`, executed when the documentation is built; to run it yourself, open it with the environment of `hybridode/` (`uv sync --extra dev`) and choose the data and the network, for example `apixaban` and `mlp_64x3_nll`, in its first code cell.
+[Walk-through of the SimpleNN](walkthrough-b-simple-nn.md) follows the small run of `absorption` with `mlp_32x2_nll` through the six steps of the process, configuration, model setup, model data, model tuning, model evaluation and report, with the code of each step and its result. It is the notebook `hybridode/notebooks/walkthrough_b_simple_nn.ipynb`, executed when the documentation is built; to run it yourself, open it with the environment of `hybridode/` (`uv sync --extra dev`) and choose the data and the network, for example `apixaban` and `mlp_64x3_nll`, in its first code cell.
 
 ## Generated files are not in the repository
 

@@ -61,7 +61,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "train":
         data, learning = read_data_config(args.data), read_learning_config(args.network)
         if args.variant == "a_mechanistic":
-            # fitted, not trained: the multistart and the model validation, with the budget of --starts and --iterations
+            # fitted, not trained: multistart and model validation, with the budget of --starts, --iterations
             directory = fit_run(
                 data, learning, args.regenerate, n_starts=args.starts, max_iterations=args.iterations
             )
