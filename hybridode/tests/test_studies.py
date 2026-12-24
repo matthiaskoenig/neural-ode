@@ -23,16 +23,16 @@ from .conftest import CONFIGS
 
 
 def test_loader_joins_measurements_and_groups(made_up: StudiesConfig) -> None:
-    data = load_studies(made_up)
-    assert len(data) == 5
-    assert data.series() == [("S1", "fm_D1"), ("S1", "fm_D10"), ("S1", "fm_R"), ("S1", "fm_late")]
+    studies = load_studies(made_up)
+    assert len(studies) == 5
+    assert studies.series() == [("S1", "fm_D1"), ("S1", "fm_D10"), ("S1", "fm_R"), ("S1", "fm_late")]
     # `D1` is not found in `fm_D10`; the table decides for `fm_late`; scans are no groups
-    assert list(data.columns["group"]) == ["D1", "D1", "D10", "R", "D10"]
-    assert set(data.groups) == {("S1", "D1"), ("S1", "D10"), ("S1", "R")}
-    assert list(data.columns["observable"]) == ["Cve"] * 5
-    assert data.columns["sd"][0] == 0.1 and np.isnan(data.columns["sd"][1])
-    assert data.columns["n"][0] == 6 and data.columns["fit"][0] == "PK"
-    assert data.group_of(0) is data.groups[("S1", "D1")]
+    assert list(studies.columns["group"]) == ["D1", "D1", "D10", "R", "D10"]
+    assert set(studies.groups) == {("S1", "D1"), ("S1", "D10"), ("S1", "R")}
+    assert list(studies.columns["observable"]) == ["Cve"] * 5
+    assert studies.columns["sd"][0] == 0.1 and np.isnan(studies.columns["sd"][1])
+    assert studies.columns["n"][0] == 6 and studies.columns["fit"][0] == "PK"
+    assert studies.group_of(0) is studies.groups[("S1", "D1")]
 
 
 def test_group_conditions_are_in_model_units_and_minutes(made_up: StudiesConfig) -> None:
@@ -48,13 +48,13 @@ def test_group_conditions_are_in_model_units_and_minutes(made_up: StudiesConfig)
 
 
 def test_select_filters_by_columns(made_up: StudiesConfig) -> None:
-    data = load_studies(made_up)
-    assert len(data.select(dosing="SINGLE")) == 4
-    assert len(data.select(dosing="SINGLE", group=("D1", "D10"))) == 4
-    assert len(data.select(dosing="MULTIPLE", kind="validation")) == 0
-    assert data.select(group="R").groups is data.groups
+    studies = load_studies(made_up)
+    assert len(studies.select(dosing="SINGLE")) == 4
+    assert len(studies.select(dosing="SINGLE", group=("D1", "D10"))) == 4
+    assert len(studies.select(dosing="MULTIPLE", kind="validation")) == 0
+    assert studies.select(group="R").groups is studies.groups
     with pytest.raises(KeyError, match="no column"):
-        data.select(colour="red")
+        studies.select(colour="red")
 
 
 def test_group_is_found_by_name() -> None:
