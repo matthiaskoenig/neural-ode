@@ -1,6 +1,7 @@
 """The figures of the goodness of fit, in the layout of the report of a fit of a published model.
 
-Four figures, for any model and any data (`FitData`): the prediction against the measurement, the
+Four figures, for any model and any data (`FitData`), and a fifth which needs no model, the time courses of
+the measurements themselves (`plot_time_courses`). The four are the prediction against the measurement, the
 agreement of the two as a ratio (Bland-Altman), the weighted residuals per mapping, and the time
 course of single curves. One panel per kind of curve, one colour per study or dose group. With many
 points a scatter figure shows a random subset, with a fixed seed and the number in the title.
@@ -34,6 +35,10 @@ MAX_SCATTER = 20_000
 MAX_LEGEND = 40
 TWOFOLD = "#8b1a1a"
 LIMIT = 1.96  # limits of agreement, in standard deviations
+#: colours of the observables which share an axis; neighbours stay apart for colour-blind readers
+SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
+#: inputs of a patient which the title of its time courses names; a full parameter vector would not fit
+MAX_INPUTS = 6
 
 
 def _colors(n: int) -> list:
@@ -355,6 +360,104 @@ def plot_curve_grid(path: Path, data: FitData, prediction: np.ndarray, runs: np.
                 fontsize=8,
             )
         save_figure(figure, page_path(path, page))
+
+
+def runs_with_most_observables(data: FitData, n: int) -> np.ndarray:
+    """`n` simulations with the most measured observables, from different studies as long as there are any.
+
+    The treatment groups of studies measure different things, many of them a single one, which shows
+    nothing of how the quantities of a group move together.
+    """
+    runs = np.unique(data.curve_run)
+    measured = [len(np.unique(data.curve_observable[data.curve_run == run])) for run in runs]
+    runs = runs[np.argsort(-np.asarray(measured), kind="stable")]
+    labels = [_label_of_run(data, run) for run in runs]
+    first = np.asarray([label not in labels[:i] for i, label in enumerate(labels)], dtype=bool)
+    return np.concatenate([runs[first], runs[~first]])[:n]
+
+
+def _label_of_run(data: FitData, run: int) -> str:
+    """The study or the group of a simulation."""
+    curve = np.flatnonzero(data.curve_run == run)[0]
+    return data.labels[data.mapping_label[data.curve_mapping[curve]]]
+
+
+def plot_time_courses(
+    path: Path, data: FitData, runs: np.ndarray, title: str, normalize: bool = True
+) -> None:
+    """The measurements before any model: a panel per simulation with all its observables over the time.
+
+    Points are the measurements, with their standard deviation where a study gives one. The line of
+    simulated data is the truth, the values without noise. The truth of a study is not known: there a thin
+    dashed line joins the measurements, to guide the eye only. An observable keeps its colour in every
+    panel, and one which a simulation does not measure is absent from it.
+
+    Args:
+        path: File of the figure; more observables than colours go to further pages.
+        data: The data.
+        runs: Indices in `data.runs` of the panels.
+        title: Title of the figure.
+        normalize: Whether every observable is divided by its maximum in the panel, which its legend
+            names, for observables of different units. Otherwise the panels share one axis in the units.
+    """
+    measured = np.unique(data.curve_observable[np.isin(data.curve_run, runs)])
+    for page, shown in enumerate(pages(len(measured), len(SERIES))):
+        figure = Figure(figsize=(3.2 * len(runs) + 0.4, 3.9), layout="constrained")
+        axes = figure.subplots(1, len(runs), sharey=True, squeeze=False)[0]
+        for axis, run in zip(axes, runs, strict=True):
+            style_axis(axis)
+            for color, k in zip(SERIES, measured[shown], strict=False):
+                curves = np.flatnonzero((data.curve_run == run) & (data.curve_observable == k))
+                if len(curves):
+                    _draw_observable(axis, data, curves, color, data.observables[k], normalize)
+            axis.set_title(_course_title(data, int(run)), fontsize=8, color=INK, loc="left")
+            axis.set_xlabel("time", fontsize=8, color=INK)
+            if axis.lines:
+                axis.legend(
+                    fontsize=7,
+                    frameon=False,
+                    labelcolor=INK,
+                    loc="upper center",
+                    ncols=2,
+                    bbox_to_anchor=(0.5, -0.16),
+                )
+        axes[0].set_ylabel("value / maximum" if normalize else "value", fontsize=8, color=INK)
+        line = "line: values without noise" if data.simulated else "dashed line: joins the measurements"
+        figure.suptitle(f"{title}\npoints: measurements, {line}", fontsize=9, color=INK, x=0.01, ha="left")
+        save_figure(figure, page_path(path, page))
+
+
+def _course_title(data: FitData, run: int) -> str:
+    """The study of a treatment group and its dose, or the initial values and the inputs of a patient."""
+    if not data.simulated:
+        return f"{_label_of_run(data, run)}\n{_run_label(data, run)}"
+    inputs = [f"{name} {value:.3g}" for name, value in data.runs[run].inputs.items()]
+    if len(inputs) > MAX_INPUTS:
+        inputs = [*inputs[:MAX_INPUTS], "..."]
+    lines = [", ".join(inputs[k : k + 3]) for k in range(0, len(inputs), 3)]
+    return "\n".join([_run_label(data, run), *lines])
+
+
+def _draw_observable(axis, data: FitData, curves: np.ndarray, color: str, name: str, normalize: bool) -> None:
+    """The curves of one observable of one simulation, a study can have several, on one scale."""
+    line = data.truth if data.simulated else data.value
+    largest = float(np.abs(line[np.isin(data.curve, curves)]).max())
+    scale = largest if normalize and largest > 0 else 1.0
+    label = f"{name} (max {largest:.3g})" if normalize else name
+    for curve in curves:
+        rows = np.flatnonzero(data.curve == curve)
+        rows = rows[np.argsort(data.time[rows], kind="stable")]
+        time, value = data.time[rows], data.value[rows] / scale
+        many = len(rows) > 60
+        if not data.simulated:
+            sd = np.where(np.isfinite(data.sd[rows]), data.sd[rows], 0.0) / scale
+            axis.errorbar(time, value, yerr=sd, fmt="none", ecolor=color, elinewidth=0.8, alpha=0.5)
+        axis.scatter(
+            time, value, s=3 if many else 14, color=color, alpha=0.35 if many else 0.8, linewidths=0, zorder=2
+        )
+        style = {"linewidth": 1.8} if data.simulated else {"linewidth": 0.8, "linestyle": "--"}
+        axis.plot(time, line[rows] / scale, color=color, label=label, zorder=3, **style)
+        label = "_nolegend_"
 
 
 def plot_each_mapping(directory: Path, data: FitData, prediction: np.ndarray) -> int:

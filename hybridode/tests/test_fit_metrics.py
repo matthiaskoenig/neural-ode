@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.figure import Figure
 from matplotlib.image import imread
 
@@ -15,7 +16,13 @@ from hybridode.data.dataset import SyntheticData
 from hybridode.data.fitdata import FitData, from_studies, from_synthetic, objective, residuals
 from hybridode.data.studies import StudiesConfig, load_studies, read_studies_config
 from hybridode.evaluation.fit_metrics import agreement, fit_tables
-from hybridode.evaluation.fit_plots import plot_curve_grid, plot_each_mapping, select_runs
+from hybridode.evaluation.fit_plots import (
+    plot_curve_grid,
+    plot_each_mapping,
+    plot_time_courses,
+    runs_with_most_observables,
+    select_runs,
+)
 
 from .conftest import CONFIGS
 
@@ -256,3 +263,95 @@ def test_the_curve_figure_of_fifty_six_observables_is_on_three_pages(
     ]
     assert labels == list(data.observables) and len(labels) == 56
     assert [len(figure.axes) for figure in pages] == [40, 40, 32]
+
+
+def _points(axis) -> list[np.ndarray]:
+    """The measurements of a panel, one array of `(time, value)` per curve."""
+    return [np.asarray(c.get_offsets()) for c in axis.collections if isinstance(c, PathCollection)]
+
+
+def test_the_time_courses_have_a_panel_per_patient_with_every_observable(
+    small_synthetic: SyntheticData, small_config: DataConfig, drawn: dict[str, Figure], tmp_path: Path
+) -> None:
+    train = small_synthetic.subset("train")
+    data = from_synthetic(train, small_config)
+    runs = select_runs(data, 3)
+    plot_time_courses(tmp_path / "raw.png", data, runs, "t", normalize=False)
+    plot_time_courses(tmp_path / "scaled.png", data, runs, "t")
+    assert len(drawn["raw.png"].axes) == len(drawn["scaled.png"].axes) == 3
+    assert not train.mask[runs].all(), "the patients have missing measurements"
+    for run, raw, scaled in zip(runs, drawn["raw.png"].axes, drawn["scaled.png"].axes, strict=True):
+        assert [line.get_label() for line in raw.lines] == list(train.y_names)
+        for k, (line, points) in enumerate(zip(raw.lines, _points(raw), strict=True)):
+            # a missing measurement is no point, the line is the truth and not the measurement
+            there = train.mask[run, :, k]
+            np.testing.assert_allclose(points, np.stack([train.times, train.y[run, :, k]], axis=1)[there])
+            np.testing.assert_allclose(line.get_ydata(), train.y_clean[run, there, k])
+            # every observable has its maximum in this patient as the unit, which the legend names
+            largest = train.y_clean[run, there, k].max()
+            assert scaled.lines[k].get_ydata().max() == pytest.approx(1.0)
+            assert scaled.lines[k].get_label() == f"{train.y_names[k]} (max {largest:.3g})"
+            np.testing.assert_allclose(_points(scaled)[k][:, 1], points[:, 1] / largest)
+        # an observable has the same colour in every panel
+        assert [line.get_color() for line in raw.lines] == [
+            line.get_color() for line in drawn["raw.png"].axes[0].lines
+        ]
+
+
+def test_the_title_of_a_time_course_names_the_inputs_of_the_patient(
+    small_synthetic: SyntheticData, small_config: DataConfig, drawn: dict[str, Figure], tmp_path: Path
+) -> None:
+    data = from_synthetic(small_synthetic, small_config)
+    run = data.runs[0]
+    varied = dataclasses.replace(run, inputs={"ka": 0.0123, "CL": 0.456})
+    data = dataclasses.replace(data, runs=(varied, *data.runs[1:]))
+    plot_time_courses(tmp_path / "t.png", data, np.asarray([0]), "t")
+    title = drawn["t.png"].axes[0].get_title(loc="left")
+    assert f"Agut {run.changes['Agut']:.3g}" in title and "ka 0.0123, CL 0.456" in title
+
+
+def test_the_time_courses_of_many_observables_go_to_pages(
+    many: FitData, drawn: dict[str, Figure], tmp_path: Path
+) -> None:
+    plot_time_courses(tmp_path / "t.png", many, select_runs(many, 2, "test"), "t", normalize=False)
+    assert sorted(drawn) == ["t-02.png", "t-03.png", "t.png"]
+    names = [
+        line.get_label() for name in ("t.png", "t-02.png", "t-03.png") for line in drawn[name].axes[0].lines
+    ]
+    assert names == list(many.observables)
+
+
+def test_the_time_courses_of_studies_show_what_was_measured(
+    made_up: StudiesConfig, drawn: dict[str, Figure], tmp_path: Path
+) -> None:
+    data = from_studies(load_studies(made_up), states=["DOSE"], keep_repeated=True)
+    run = int(data.curve_run[data.curve_names.index("S1 | fm_D1")])
+    plot_time_courses(tmp_path / "t.png", data, np.asarray([run]), "t")
+    (axis,) = drawn["t.png"].axes
+    assert axis.get_title(loc="left").startswith("S1\n") and "DOSE 1" in axis.get_title(loc="left")
+    # no truth is known: the thin dashed line joins the measurements themselves
+    curve = data.curve == data.curve_names.index("S1 | fm_D1")
+    largest = data.value[np.isin(data.curve, np.flatnonzero(data.curve_run == run))].max()
+    np.testing.assert_allclose(_points(axis)[0][:, 1], data.value[curve] / largest)
+    lines = [line for line in axis.lines if line.get_linestyle() == "--"]
+    np.testing.assert_allclose(lines[0].get_ydata(), data.value[curve] / largest)
+    assert "joins the measurements" in drawn["t.png"].get_suptitle()
+    # only the first of the two points has a standard deviation, 0.1, and so an error bar
+    bars = next(c for c in axis.collections if isinstance(c, LineCollection)).get_segments()
+    lengths = [np.ptp(np.asarray(bar)[:, 1]) for bar in bars]
+    assert lengths == pytest.approx([0.2 / largest, 0.0])
+
+
+def test_the_groups_with_the_most_observables_come_first_from_different_studies(data) -> None:
+    # run 0 has two observables and run 1 one, both of the first study; run 2 has one, of the second
+    data = dataclasses.replace(
+        data,
+        observables=("Cve", "E"),
+        labels=("S1", "S2"),
+        mapping_label=np.array([0, 0, 0, 1]),
+        curve_run=np.array([0, 0, 1, 2]),
+        curve_observable=np.array([0, 1, 0, 0]),
+    )
+    assert runs_with_most_observables(data, 3).tolist() == [0, 2, 1]
+    assert runs_with_most_observables(data, 2).tolist() == [0, 2]
+    assert len(runs_with_most_observables(data, 10)) == 3
