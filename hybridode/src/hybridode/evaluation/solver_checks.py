@@ -26,9 +26,9 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.protocol import Protocol, default_protocol
-from hybridode.setup.blocks.metrics import panel_metrics
+from hybridode.setup.blocks.metrics import prediction_metrics
 from hybridode.setup.blocks.numerics import strict_network
 from hybridode.setup.blocks.ode import count_evaluations, use_solver
 from hybridode.setup.blocks.weights import count_weights
@@ -40,7 +40,7 @@ def _mean_squared_error(network, times: jax.Array, x: jax.Array, y: jax.Array, m
     return jnp.sum(error**2) / jnp.maximum(jnp.sum(mask), 1)
 
 
-def function_evaluations(network, part: Panel, max_patients: int | None = None) -> dict:
+def function_evaluations(network, part: SyntheticData, max_patients: int | None = None) -> dict:
     """The evaluations of the right-hand side which a solve takes, forward and for a gradient, per patient.
 
     Every patient is solved alone, so that the count is his own and not that of the slowest patient of
@@ -79,7 +79,7 @@ def function_evaluations(network, part: Panel, max_patients: int | None = None) 
 
 
 def solver_checks(
-    network, part: Panel, scale: np.ndarray | None = None, protocol: Protocol | None = None
+    network, part: SyntheticData, scale: np.ndarray | None = None, protocol: Protocol | None = None
 ) -> dict:
     """The counted evaluations, the numerical error and the swap of the solver of a trained network.
 
@@ -114,9 +114,9 @@ def solver_checks(
     with use_solver(settings.swap_solver):
         # a function which is traced inside the block solves with the other solver
         swapped = np.asarray(eqx.filter_jit(lambda net: net.predict(times, x))(network))
-    trained_error = panel_metrics(prediction, part, scale=scale)["observables"]
-    swapped_error = panel_metrics(swapped, part, scale=scale)["observables"]
-    strict_error = panel_metrics(strict, part, scale=scale)["observables"]
+    trained_error = prediction_metrics(prediction, part, scale=scale)["observables"]
+    swapped_error = prediction_metrics(swapped, part, scale=scale)["observables"]
+    strict_error = prediction_metrics(strict, part, scale=scale)["observables"]
     return {
         "evaluations": function_evaluations(network, part, settings.counted_patients),
         "numerical_error": {
@@ -160,7 +160,7 @@ def _shortest(function, network, arguments: tuple, repeats: int) -> float:
     return min(seconds)
 
 
-def predict_seconds_per_patient(network, part: Panel, repeats: int | None = None) -> float:
+def predict_seconds_per_patient(network, part: SyntheticData, repeats: int | None = None) -> float:
     """The time of a prediction of the patients, all at once, per patient, after the compilation."""
     repeats = default_protocol().surrogates.speed_repeats if repeats is None else repeats
     times = jnp.asarray(part.times)
@@ -168,7 +168,9 @@ def predict_seconds_per_patient(network, part: Panel, repeats: int | None = None
     return _shortest(predict, network, (jnp.asarray(part.x),), repeats) / len(part.x)
 
 
-def runtime(network, part: Panel, training: Panel, batch_size: int, repeats: int | None = None) -> dict:
+def runtime(
+    network, part: SyntheticData, training: SyntheticData, batch_size: int, repeats: int | None = None
+) -> dict:
     """The time of a prediction and of a gradient after the compilation, and the peak memory if it is known.
 
     Args:

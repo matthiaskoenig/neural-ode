@@ -11,8 +11,8 @@ from matplotlib.figure import Figure
 from matplotlib.image import imread
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
-from hybridode.data.fitdata import FitData, from_panel, from_studies, objective, residuals
+from hybridode.data.dataset import SyntheticData
+from hybridode.data.fitdata import FitData, from_studies, from_synthetic, objective, residuals
 from hybridode.data.studies import StudiesConfig, load_studies, read_studies_config
 from hybridode.evaluation.fit_metrics import agreement, fit_tables
 from hybridode.evaluation.fit_plots import plot_curve_grid, plot_each_mapping, select_runs
@@ -97,11 +97,11 @@ def test_agreement_is_the_bias_and_spread_of_the_log_ratio(data) -> None:
     assert bias == pytest.approx(ratios.mean()) and spread == pytest.approx(ratios.std(ddof=1))
 
 
-def test_truth_columns_exist_only_where_the_truth_is_known(data, small_panel, small_config) -> None:
-    from hybridode.data.fitdata import from_panel
+def test_truth_columns_exist_only_where_the_truth_is_known(data, small_synthetic, small_config) -> None:
+    from hybridode.data.fitdata import from_synthetic
 
     assert "RMSE_truth" not in fit_tables(data, data.value).kinds[0]
-    simulated = from_panel(small_panel, small_config)
+    simulated = from_synthetic(small_synthetic, small_config)
     (row,) = fit_tables(simulated, simulated.truth).kinds
     assert row["RMSE_truth"] == 0.0 and row["R2_truth"] == 1.0
     # the error against the data is the noise, which no model goes below
@@ -168,9 +168,9 @@ N_OBSERVABLES = 15
 
 
 @pytest.fixture(scope="module")
-def many(many_panel: Panel, many_config: DataConfig) -> FitData:
+def many(many_synthetic: SyntheticData, many_config: DataConfig) -> FitData:
     """The data of the small case with 15 observables, as apixaban has 15."""
-    return from_panel(many_panel, many_config, KINDS)
+    return from_synthetic(many_synthetic, many_config, KINDS)
 
 
 def test_the_curve_figure_has_a_row_for_every_observable(
@@ -242,9 +242,9 @@ def test_one_figure_is_written_per_mapping(many: FitData, tmp_path: Path, drawn:
 
 
 def test_the_curve_figure_of_fifty_six_observables_is_on_three_pages(
-    full_panel: Panel, full_config: DataConfig, drawn: dict[str, Figure], tmp_path: Path
+    full_synthetic: SyntheticData, full_config: DataConfig, drawn: dict[str, Figure], tmp_path: Path
 ) -> None:
-    data = from_panel(full_panel, full_config, KINDS)
+    data = from_synthetic(full_synthetic, full_config, KINDS)
     plot_curve_grid(tmp_path / "curves.png", data, np.asarray(data.value), select_runs(data, 2, "test"), "t")
     pages = [drawn[name] for name in ("curves.png", "curves-02.png", "curves-03.png")]
     assert "curves-04.png" not in drawn

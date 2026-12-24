@@ -9,7 +9,7 @@ import pytest
 from scipy.stats import norm
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.ensemble import evaluate_ensemble
 from hybridode.evaluation.information import mean_nll
 from hybridode.evaluation.protocol import read_protocol
@@ -29,9 +29,9 @@ LEVELS = (0.5, 0.9, 0.95)
 
 
 @pytest.fixture(scope="module")
-def drawn(small_panel: Panel) -> tuple[Panel, np.ndarray, np.ndarray]:
+def drawn(small_synthetic: SyntheticData) -> tuple[SyntheticData, np.ndarray, np.ndarray]:
     """The test patients with measurements which are exactly Gaussian around a known mean."""
-    part = small_panel.subset("test")
+    part = small_synthetic.subset("test")
     rng = np.random.default_rng(0)
     mean = np.abs(part.y_clean) + 1.0
     sd = 0.2 * mean
@@ -56,7 +56,7 @@ def test_the_crps_of_a_gaussian_has_its_closed_form_values() -> None:
 
 
 def test_intervals_of_the_true_distribution_are_calibrated_and_have_the_width_of_their_level(
-    drawn: tuple[Panel, np.ndarray, np.ndarray],
+    drawn: tuple[SyntheticData, np.ndarray, np.ndarray],
 ) -> None:
     part, mean, sd = drawn
     scores = interval_scores(mean, sd, part, LEVELS)
@@ -74,7 +74,9 @@ def test_intervals_of_the_true_distribution_are_calibrated_and_have_the_width_of
     assert wide["width"]["0.5"] == pytest.approx(3 * scores["pooled"]["width"]["0.5"])
 
 
-def test_the_nll_is_that_of_the_error_model_of_the_run(drawn: tuple[Panel, np.ndarray, np.ndarray]) -> None:
+def test_the_nll_is_that_of_the_error_model_of_the_run(
+    drawn: tuple[SyntheticData, np.ndarray, np.ndarray],
+) -> None:
     """The same likelihood as `mean_nll`, so a number of the report and one of the intervals compare."""
     part, mean, _ = drawn
     additive, proportional = np.full(mean.shape[-1], 0.05), np.full(mean.shape[-1], 0.1)
@@ -88,7 +90,7 @@ def test_the_nll_is_that_of_the_error_model_of_the_run(drawn: tuple[Panel, np.nd
 
 
 def test_the_spread_of_the_members_widens_the_intervals_by_its_variance(
-    drawn: tuple[Panel, np.ndarray, np.ndarray],
+    drawn: tuple[SyntheticData, np.ndarray, np.ndarray],
 ) -> None:
     part, mean, _ = drawn
     additive, proportional = np.full(mean.shape[-1], 0.05), np.zeros(mean.shape[-1])
@@ -104,7 +106,7 @@ def test_the_spread_of_the_members_widens_the_intervals_by_its_variance(
 
 
 def test_the_calibration_figure_has_a_line_for_every_source(
-    drawn: tuple[Panel, np.ndarray, np.ndarray], tmp_path: Path
+    drawn: tuple[SyntheticData, np.ndarray, np.ndarray], tmp_path: Path
 ) -> None:
     part, mean, sd = drawn
     sources = {MEASUREMENT: (mean, sd), MEASUREMENT_PARAMETER: (mean, 2 * sd)}
@@ -114,13 +116,13 @@ def test_the_calibration_figure_has_a_line_for_every_source(
 
 
 def test_draws_from_the_fisher_covariance_stay_in_the_bounds_and_are_reproducible(
-    small_config: DataConfig, small_panel: Panel, tmp_path: Path
+    small_config: DataConfig, small_synthetic: SyntheticData, tmp_path: Path
 ) -> None:
     """A parameter which the data do not determine has a large variance: its draws stay in the bounds."""
     names = list(small_config.fit_parameters)
     bounds = small_config.fit_parameters
     estimates = {name: float(np.sqrt(bounds[name].lower * bounds[name].upper)) for name in names}
-    model = MechanisticModel.create(small_config, small_panel, estimates)
+    model = MechanisticModel.create(small_config, small_synthetic, estimates)
     stage = {
         "names": names,
         "log": [True] * len(names),
@@ -128,22 +130,22 @@ def test_draws_from_the_fisher_covariance_stay_in_the_bounds_and_are_reproducibl
         "covariance": (np.eye(len(names)) * 0.01).tolist(),
     }
     (tmp_path / "fisher_covariance.json").write_text(json.dumps({"PK": stage}))
-    test = small_panel.subset("test")
+    test = small_synthetic.subset("test")
     protocol = read_protocol()
-    members = parameter_members(tmp_path, small_config, model, small_panel, test.x[:3], protocol)
+    members = parameter_members(tmp_path, small_config, model, small_synthetic, test.x[:3], protocol)
     assert members.shape == (
         protocol.uncertainty.parameter_draws,
         3,
-        len(small_panel.times),
+        len(small_synthetic.times),
         len(test.y_names),
     )
     assert np.all(np.isfinite(members)) and members.std(axis=0).max() > 0
-    again = parameter_members(tmp_path, small_config, model, small_panel, test.x[:3], protocol)
+    again = parameter_members(tmp_path, small_config, model, small_synthetic, test.x[:3], protocol)
     np.testing.assert_array_equal(members, again)
     # a covariance which makes the draws leave the bounds is clipped, so nothing fails
     huge = {**stage, "covariance": (np.eye(len(names)) * 25.0).tolist()}
     (tmp_path / "fisher_covariance.json").write_text(json.dumps({"PK": huge}))
-    clipped = parameter_members(tmp_path, small_config, model, small_panel, test.x[:3], protocol)
+    clipped = parameter_members(tmp_path, small_config, model, small_synthetic, test.x[:3], protocol)
     assert np.all(np.isfinite(clipped))
 
 

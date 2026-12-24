@@ -1,4 +1,4 @@
-"""Variant A as a variant of `setup/variants/`: one simulation for the panel and the data, the weights."""
+"""Variant A of `setup/variants/`: one simulation for `SyntheticData` and `FitData`, the weights."""
 
 import dataclasses
 
@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from hybridode.data.config import DataConfig, read_data_config, with_vary_parameters
-from hybridode.data.dataset import Panel, generate_panel
-from hybridode.data.fitdata import from_panel
-from hybridode.data.simulate import panel_model
+from hybridode.data.dataset import SyntheticData, generate_data
+from hybridode.data.fitdata import from_synthetic
+from hybridode.data.simulate import mechanistic_model
 from hybridode.setup.blocks.weights import count_weights
 from hybridode.setup.variants import REGISTRY, build
 from hybridode.setup.variants.a_mechanistic import (
@@ -36,10 +36,10 @@ def amount_config(tmp_path_factory: pytest.TempPathFactory) -> DataConfig:
 
 def test_the_predictor_reads_a_state_which_is_no_output(amount_config: DataConfig) -> None:
     """`Predictor` used to read `module.OUTPUTS` only and failed at a quantity such as `<id>_amount`."""
-    model = panel_model(amount_config)
+    model = mechanistic_model(amount_config)
     assert "C_amount" in model.module.STATES and "C_amount" not in model.module.OUTPUTS
-    panel = generate_panel(amount_config)
-    data = from_panel(panel, amount_config, kinds={"train": "training"})
+    synthetic = generate_data(amount_config)
+    data = from_synthetic(synthetic, amount_config, kinds={"train": "training"})
     predictor = Predictor(model, data, solver_settings(amount_config.numerics))
     prediction = np.asarray(predictor())
     assert prediction.shape == (len(data),) and np.isfinite(prediction).all()
@@ -53,16 +53,18 @@ def test_the_predictor_reads_a_state_which_is_no_output(amount_config: DataConfi
     np.testing.assert_allclose(values[:, 1], values[:, 0] * volume, rtol=1e-6)
 
 
-def test_the_panel_and_the_data_are_the_same_simulation(amount_config: DataConfig) -> None:
-    """A model of the panel and a `Predictor` of its data give the same value at every measured point."""
-    panel = generate_panel(dataclasses.replace(amount_config, regime="noise_free"))
-    model = MechanisticModel.create(amount_config, panel, {})
-    curves = np.asarray(model.predict(jnp.asarray(panel.times), jnp.asarray(panel.x)))
-    np.testing.assert_allclose(curves, panel.y_clean, rtol=1e-4, atol=1e-8)
+def test_the_synthetic_and_the_data_are_the_same_simulation(amount_config: DataConfig) -> None:
+    """A model of the synthetic data and a `Predictor` of their `FitData` agree at every measured point."""
+    synthetic = generate_data(dataclasses.replace(amount_config, regime="noise_free"))
+    model = MechanisticModel.create(amount_config, synthetic, {})
+    curves = np.asarray(model.predict(jnp.asarray(synthetic.times), jnp.asarray(synthetic.x)))
+    np.testing.assert_allclose(curves, synthetic.y_clean, rtol=1e-4, atol=1e-8)
 
 
-def test_the_weights_are_the_fitted_parameters_only(small_config: DataConfig, small_panel: Panel) -> None:
-    model = MechanisticModel.create(small_config, small_panel, {"ka": 0.05, "CL": 0.3})
+def test_the_weights_are_the_fitted_parameters_only(
+    small_config: DataConfig, small_synthetic: SyntheticData
+) -> None:
+    model = MechanisticModel.create(small_config, small_synthetic, {"ka": 0.05, "CL": 0.3})
     assert count_weights(model) == 2
     assert isinstance(model.p_fixed, np.ndarray)
     # the fitted values are in their places in the inputs of the model
@@ -71,21 +73,21 @@ def test_the_weights_are_the_fitted_parameters_only(small_config: DataConfig, sm
 
 
 def test_a_model_without_fitted_parameters_has_no_weights_and_a_gradient(
-    small_config: DataConfig, small_panel: Panel
+    small_config: DataConfig, small_synthetic: SyntheticData
 ) -> None:
-    model = MechanisticModel.create(small_config, small_panel, {})
-    times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:3])
+    model = MechanisticModel.create(small_config, small_synthetic, {})
+    times, x = jnp.asarray(small_synthetic.times), jnp.asarray(small_synthetic.x[:3])
     gradient = eqx.filter_grad(lambda m: jnp.mean(m.predict(times, x)))(model)
     assert gradient.p_fit.shape == (0,)
 
 
 def test_a_fitted_parameter_which_is_a_column_is_an_error(small_config: DataConfig) -> None:
-    """With `vary_parameters` the parameters are columns of the panel: they are inputs, not fitted."""
+    """With `vary_parameters` the parameters are columns of the data: they are inputs, not fitted."""
     varying = with_vary_parameters(small_config, True)
-    panel = generate_panel(varying)
-    assert "CL" in panel.x_names
-    with pytest.raises(ValueError, match="columns of the panel"):
-        MechanisticModel.create(varying, panel, {"CL": 0.3})
+    synthetic = generate_data(varying)
+    assert "CL" in synthetic.x_names
+    with pytest.raises(ValueError, match="columns of the synthetic data"):
+        MechanisticModel.create(varying, synthetic, {"CL": 0.3})
 
 
 def test_the_registry_declares_what_each_variant_is() -> None:
@@ -106,10 +108,10 @@ def test_the_registry_declares_what_each_variant_is() -> None:
 
 
 def test_the_build_of_a_starts_at_the_values_of_the_model(
-    small_config: DataConfig, small_panel: Panel
+    small_config: DataConfig, small_synthetic: SyntheticData
 ) -> None:
-    model = build(small_config, None, small_panel, "a_mechanistic")
+    model = build(small_config, None, small_synthetic, "a_mechanistic")
     assert model.error is None and model.predictor.output == "a_mechanistic"
-    reference = panel_model(small_config)
+    reference = mechanistic_model(small_config)
     expected = [float(reference.p[reference.module.INPUTS.index(n)]) for n in small_config.fit_parameters]
     np.testing.assert_allclose(np.asarray(model.predictor.p_fit), expected)

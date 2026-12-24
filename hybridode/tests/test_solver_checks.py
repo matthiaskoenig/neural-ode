@@ -9,7 +9,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from hybridode.data.config import DataConfig, read_data_config
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.evaluation.figures import FIELD_CHECK_CAPTION
 from hybridode.evaluation.protocol import default_protocol
@@ -33,10 +33,10 @@ def short(small_learning: LearningConfig) -> LearningConfig:
 
 @pytest.mark.parametrize("variant", ["d_neural_ode", "e_latent_ode"])
 def test_solver_checks_of_a_trained_model(
-    small_config: DataConfig, short: LearningConfig, small_panel: Panel, variant: str
+    small_config: DataConfig, short: LearningConfig, small_synthetic: SyntheticData, variant: str
 ) -> None:
     network = load(train(small_config, short, variant=variant))[3].predictor
-    test = small_panel.subset("test")
+    test = small_synthetic.subset("test")
 
     counted = function_evaluations(network, test)
     assert counted["patients"] == 8 and len(test.x) > 8
@@ -82,27 +82,27 @@ def test_solver_checks_of_a_trained_model(
     np.testing.assert_array_equal(np.asarray(network.predict(jnp.asarray(test.times), x)), before)
 
 
-def test_runtime(small_config: DataConfig, short: LearningConfig, small_panel: Panel) -> None:
+def test_runtime(small_config: DataConfig, short: LearningConfig, small_synthetic: SyntheticData) -> None:
     network = load(train(small_config, short, variant="b_simple_nn"))[3].predictor
-    cost = runtime(network, small_panel.subset("test"), small_panel.subset("train"), 16)
-    assert cost["patients"] == len(small_panel.subset("test").x) and cost["batch"] == 16
+    cost = runtime(network, small_synthetic.subset("test"), small_synthetic.subset("train"), 16)
+    assert cost["patients"] == len(small_synthetic.subset("test").x) and cost["batch"] == 16
     assert cost["predict_seconds_per_patient"] > 0 and cost["gradient_seconds_per_batch"] > 0
     assert cost["peak_memory_bytes"] is None or cost["peak_memory_bytes"] > 0
     assert cost["device"] in {"cpu", "gpu", "tpu", "cuda", "rocm"}
 
 
 def test_a_model_without_free_parameters_has_no_gradient_to_time(
-    small_config: DataConfig, small_panel: Panel
+    small_config: DataConfig, small_synthetic: SyntheticData
 ) -> None:
     """The reference model of A with all inputs known has no weights: the gradient is not timed."""
-    model = MechanisticModel.create(small_config, small_panel, {})
-    cost = runtime(model, small_panel.subset("test"), small_panel.subset("train"), 16, repeats=1)
+    model = MechanisticModel.create(small_config, small_synthetic, {})
+    cost = runtime(model, small_synthetic.subset("test"), small_synthetic.subset("train"), 16, repeats=1)
     assert cost["gradient_seconds_per_batch"] is None and cost["predict_seconds_per_patient"] > 0
     assert "none: the model has no free parameter" in "\n".join(_runtime_lines(cost))
 
 
 def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
-    small_config: DataConfig, short: LearningConfig, small_panel: Panel, drawn: dict[str, Figure]
+    small_config: DataConfig, short: LearningConfig, small_synthetic: SyntheticData, drawn: dict[str, Figure]
 ) -> None:
     run = train(small_config, short, variant="d_neural_ode")
     evaluate(run)
@@ -122,12 +122,12 @@ def test_evaluate_reports_the_solver_of_a_model_with_a_solver(
     assert not (run / "latent_inputs.png").exists()
     # the steps: one count per test patient, none of them zero
     (steps,) = drawn["solver_steps.png"].axes
-    assert sum(bar.get_height() for bar in steps.patches) == len(small_panel.subset("test").x)
+    assert sum(bar.get_height() for bar in steps.patches) == len(small_synthetic.subset("test").x)
     assert min(bar.get_x() for bar in steps.patches) >= 1
     # the field: a panel for every observable, finite, and said to be a diagnostic of simulated data
     field = drawn["field_check.png"]
     shown = [axis for axis in field.axes if axis.get_visible()]
-    assert [axis.get_title(loc="left") for axis in shown] == list(small_panel.y_names)
+    assert [axis.get_title(loc="left") for axis in shown] == list(small_synthetic.y_names)
     for axis in shown:
         assert np.all(np.isfinite(axis.collections[0].get_offsets()))
     assert FIELD_CHECK_CAPTION in [text.get_text() for text in field.texts]
@@ -158,11 +158,13 @@ def test_evaluate_draws_no_latent_start_where_no_observable_is_an_input(
 
 
 def test_evaluate_draws_the_latent_start_where_the_inputs_are_initial_values(
-    lotka_config: DataConfig, short: LearningConfig, lotka_panel: Panel, drawn: dict[str, Figure]
+    lotka_config: DataConfig, short: LearningConfig, lotka_synthetic: SyntheticData, drawn: dict[str, Figure]
 ) -> None:
     run = train(lotka_config, short, variant="e_latent_ode")
     evaluate(run)
     assert {"solver_steps.png", "latent_inputs.png"} <= {path.name for path in run.iterdir()}
     # a row for every component of the latent state, a column for every input of the patient
     image = drawn["latent_inputs.png"].axes[0].images[0].get_array()
-    assert image.shape == (short.network.latent_size, len(lotka_panel.x_names)) and np.all(np.isfinite(image))
+    assert image.shape == (short.network.latent_size, len(lotka_synthetic.x_names)) and np.all(
+        np.isfinite(image)
+    )

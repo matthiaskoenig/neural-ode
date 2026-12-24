@@ -14,9 +14,9 @@ from sbml2jax.model import SolverSettings
 
 from hybridode.cli import main
 from hybridode.data.config import DataConfig, FitParameter, read_data_config
-from hybridode.data.dataset import generate_panel
-from hybridode.data.fitdata import from_panel
-from hybridode.data.simulate import panel_model
+from hybridode.data.dataset import generate_data
+from hybridode.data.fitdata import from_synthetic
+from hybridode.data.simulate import mechanistic_model
 from hybridode.evaluation.fit_metrics import fit_tables
 from hybridode.evaluation.fit_plots import (
     plot_bland_altman,
@@ -74,9 +74,9 @@ def fixed_config(small_data: Path, tmp_path_factory: pytest.TempPathFactory) -> 
 
 @pytest.fixture(scope="module")
 def setup(fixed_config: DataConfig):
-    panel = generate_panel(fixed_config)
-    data = from_panel(panel, fixed_config, kinds=KINDS)
-    model = panel_model(fixed_config)
+    synthetic = generate_data(fixed_config)
+    data = from_synthetic(synthetic, fixed_config, kinds=KINDS)
+    model = mechanistic_model(fixed_config)
     settings = SolverSettings(rtol=fixed_config.rtol, atol=fixed_config.atol)
     return data, model, settings, fixed_config
 
@@ -380,7 +380,7 @@ def test_the_network_file_belongs_to_the_networks(
 def test_missing_values_do_not_split_the_simulation_of_the_runs(setup, fixed_config: DataConfig) -> None:
     """The runs of one signature share the grid of their points: a gap in a run costs no compilation."""
     noisy = dataclasses.replace(fixed_config, regime="noisy", missing_fraction=0.6)
-    data = from_panel(generate_panel(noisy), noisy, kinds=KINDS)
+    data = from_synthetic(generate_data(noisy), noisy, kinds=KINDS)
     complete = setup[0]
     groups = _groups(setup[1], data)
     assert len(groups) == len(_groups(setup[1], complete))

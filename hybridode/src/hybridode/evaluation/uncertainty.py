@@ -26,7 +26,7 @@ from sbml2jax.model import JaxModel
 from scipy.stats import norm
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.figures import COLORS, LINE_STYLES
 from hybridode.evaluation.information import nll_terms, sigma_of
 from hybridode.evaluation.protocol import Protocol
@@ -52,7 +52,7 @@ def crps_gaussian(mean: np.ndarray, sd: np.ndarray, y: np.ndarray) -> np.ndarray
     return sd * (z * (2 * norm.cdf(z) - 1) + 2 * norm.pdf(z) - 1 / np.sqrt(np.pi))
 
 
-def interval_scores(mean: np.ndarray, sd: np.ndarray, part: Panel, levels: tuple[float, ...]) -> dict:
+def interval_scores(mean: np.ndarray, sd: np.ndarray, part: SyntheticData, levels: tuple[float, ...]) -> dict:
     """The negative log-likelihood, the CRPS, and the coverage with the mean width of central intervals.
 
     Args:
@@ -117,7 +117,7 @@ def predictive_sources(
 
 
 def score_sources(
-    sources: dict[str, tuple[np.ndarray, np.ndarray]], part: Panel, protocol: Protocol
+    sources: dict[str, tuple[np.ndarray, np.ndarray]], part: SyntheticData, protocol: Protocol
 ) -> dict[str, dict]:
     """The scores (`interval_scores`) of every source, at the nominal levels of the protocol."""
     levels = protocol.uncertainty.nominal_levels
@@ -128,7 +128,7 @@ def parameter_members(
     directory: Path,
     data: DataConfig,
     model: MechanisticModel,
-    panel: Panel,
+    synthetic: SyntheticData,
     x: np.ndarray,
     protocol: Protocol,
 ) -> np.ndarray:
@@ -143,7 +143,7 @@ def parameter_members(
         directory: The run of A, with its `fisher_covariance.json`.
         data: The data configuration, with the bounds of the fitted parameters.
         model: The fitted model.
-        panel: The panel (for the column names of the model).
+        synthetic: The synthetic data (for the column names of the model).
         x: The inputs of the patients to predict.
         protocol: The number of draws and their seed.
 
@@ -162,19 +162,23 @@ def parameter_members(
             values = 10.0 ** sample[:, k] if stage["log"][k] else sample[:, k]
             for entry, value in zip(drawn, np.clip(values, bounds.lower, bounds.upper), strict=True):
                 entry[name] = float(value)
-    times = jnp.asarray(panel.times)
+    times = jnp.asarray(synthetic.times)
     inputs = jnp.asarray(x)
     predict = eqx.filter_jit(lambda m: m.predict(times, inputs))
     generator = JaxModel(p=model.p, module=model.module)
     members = []
     for estimates in drawn:
-        member = MechanisticModel.create(data, panel, estimates, generator)
+        member = MechanisticModel.create(data, synthetic, estimates, generator)
         members.append(np.asarray(predict(member)))
     return np.stack(members)
 
 
 def plot_interval_calibration(
-    path: Path, sources: dict[str, tuple[np.ndarray, np.ndarray]], part: Panel, title: str, steps: int = 20
+    path: Path,
+    sources: dict[str, tuple[np.ndarray, np.ndarray]],
+    part: SyntheticData,
+    title: str,
+    steps: int = 20,
 ) -> dict[str, float]:
     """The share of the measurements inside the central interval against its probability, per source.
 

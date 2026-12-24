@@ -1,4 +1,4 @@
-"""The panel: many patients with one time course each, split by patient into training, validation and test."""
+"""The synthetic data: many patients with one time course each, split by patient into the three parts."""
 
 from dataclasses import dataclass, replace
 
@@ -6,7 +6,7 @@ import numpy as np
 
 from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.population import sample_population
-from hybridode.data.simulate import add_noise, panel_model, simulate_panel
+from hybridode.data.simulate import add_noise, mechanistic_model, simulate_data
 
 #: the parts of the split: the network learns from the training patients, the model is chosen on the
 #: validation patients, and only the final evaluation uses the test patients
@@ -26,8 +26,8 @@ def rng(config: DataConfig, stream: int) -> np.random.Generator:
 
 
 @dataclass(frozen=True)
-class Panel:
-    """Measurements of a panel of trajectories at common sampling times.
+class SyntheticData:
+    """Synthetic measurements of many trajectories at common sampling times.
 
     The columns of `x` are the initial values `u0` which vary between the trajectories, then the
     covariates `p_cov` and the parameters which vary (`vary_parameters`); `n_initial` of them are initial
@@ -73,7 +73,7 @@ class Panel:
         """Names of the parameters among the columns of `x`."""
         return self.x_names[self.n_initial :]
 
-    def subset(self, split: str) -> "Panel":
+    def subset(self, split: str) -> "SyntheticData":
         """The patients of one part of the split: `train`, `valid` or `test`."""
         if split not in SPLITS:
             raise ValueError(f"split must be one of {SPLITS}, not {split!r}")
@@ -108,7 +108,7 @@ def split_subjects(
     return split
 
 
-def generate_panel(config: DataConfig) -> Panel:
+def generate_data(config: DataConfig) -> SyntheticData:
     """Samples the trajectories of a case, simulates them and adds the noise.
 
     Every observable is simulated; `y` and `y_clean` hold the measured ones (`config.measured_names`),
@@ -118,12 +118,12 @@ def generate_panel(config: DataConfig) -> Panel:
         ConfigError: The regime is `studies`, whose measurements are not simulated.
     """
     if config.regime == "studies":
-        raise ConfigError('the regime "studies" has measurements of studies, no simulated panel')
+        raise ConfigError('the regime "studies" has measurements of studies, no synthetic data')
     x = sample_population(config, rng(config, STREAM_POPULATION))
-    simulated = simulate_panel(panel_model(config), config, x)
+    simulated = simulate_data(mechanistic_model(config), config, x)
     y_clean = simulated[..., _columns(config, config.measured_names)]
     y, mask = add_noise(y_clean, config, rng(config, STREAM_NOISE))
-    return Panel(
+    return SyntheticData(
         times=np.asarray(config.times),
         x=x,
         y=y,
@@ -149,12 +149,12 @@ def _columns(config: DataConfig, names: tuple[str, ...]) -> list[int]:
 def population_scale(config: DataConfig) -> np.ndarray:
     """The population spread of the simulated values without noise, per measured observable.
 
-    It is the spread of the curves over the patients of the population and the sampling times, the
-    denominator of the normalized error and of R2, so that a number does not depend on which patients
-    happen to be in a part of the split. It comes from a reference sample of `N_REFERENCE` patients drawn
-    from the same population with a random stream of its own, which is no patient of the panel, so it is
-    the population value up to a small sampling error; the true population is only known for simulated data.
+    It is the spread of the curves over the patients of the population and the sampling times, the denominator
+    of the normalized error and of R2, so that a number does not depend on which patients happen to be in a
+    part of the split. It comes from a reference sample of `N_REFERENCE` patients drawn from the same
+    population with a random stream of its own, which is no patient of the synthetic data, so it is the
+    population value up to a small sampling error; the true population is only known for simulated data.
     """
     x = sample_population(replace(config, n_subjects=N_REFERENCE), rng(config, STREAM_REFERENCE))
-    y = simulate_panel(panel_model(config), config, x)[..., _columns(config, config.measured_names)]
+    y = simulate_data(mechanistic_model(config), config, x)[..., _columns(config, config.measured_names)]
     return y.reshape(-1, y.shape[-1]).std(axis=0)

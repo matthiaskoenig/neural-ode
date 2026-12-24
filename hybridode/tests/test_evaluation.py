@@ -13,8 +13,8 @@ from matplotlib.figure import Figure
 
 from hybridode.cli import main
 from hybridode.data.config import ConfigError, DataConfig
-from hybridode.data.dataset import Panel
-from hybridode.data.io import dataset, dataset_path, save_panel
+from hybridode.data.dataset import SyntheticData
+from hybridode.data.io import dataset, dataset_path, save_data
 from hybridode.evaluation.evaluate import evaluate, find_mechanistic
 from hybridode.evaluation.information import fit_error_model, information_criteria, mean_nll, sigma_of
 from hybridode.evaluation.pkpd_metrics import auc, negative_share, pkpd_metrics, structure_checks
@@ -26,40 +26,45 @@ from hybridode.setup.variants.a_mechanistic import MechanisticModel
 from hybridode.tuning.train import train
 
 
-def test_spread_subjects(small_panel: Panel) -> None:
-    rows = spread_subjects(small_panel, 4)
+def test_spread_subjects(small_synthetic: SyntheticData) -> None:
+    rows = spread_subjects(small_synthetic, 4)
     assert len(set(rows)) == 4
-    doses = small_panel.x[rows, 0]
+    doses = small_synthetic.x[rows, 0]
     assert (
         np.all(np.diff(doses) >= 0)
-        and doses[0] == small_panel.x[:, 0].min()
-        and doses[-1] == small_panel.x[:, 0].max()
+        and doses[0] == small_synthetic.x[:, 0].min()
+        and doses[-1] == small_synthetic.x[:, 0].max()
     )
-    assert len(spread_subjects(small_panel.subset("test"), 100)) == 10
+    assert len(spread_subjects(small_synthetic.subset("test"), 100)) == 10
 
 
-def test_figures(tmp_path: Path, small_panel: Panel, drawn: dict[str, Figure]) -> None:
-    rows = spread_subjects(small_panel, 3)
-    dense = np.linspace(small_panel.times[0], small_panel.times[-1], 20)
+def test_figures(tmp_path: Path, small_synthetic: SyntheticData, drawn: dict[str, Figure]) -> None:
+    rows = spread_subjects(small_synthetic, 3)
+    dense = np.linspace(small_synthetic.times[0], small_synthetic.times[-1], 20)
     plot_fits(
-        tmp_path / "fits.png", small_panel, rows, dense, np.zeros((3, 20, len(small_panel.y_names))), "fits"
+        tmp_path / "fits.png",
+        small_synthetic,
+        rows,
+        dense,
+        np.zeros((3, 20, len(small_synthetic.y_names))),
+        "fits",
     )
-    plot_parity(tmp_path / "parity.png", small_panel, small_panel.y, "parity")
-    n_obs = len(small_panel.y_names)
+    plot_parity(tmp_path / "parity.png", small_synthetic, small_synthetic.y, "parity")
+    n_obs = len(small_synthetic.y_names)
     # a row for every observable, a column for every patient, with the three lines of a panel
     fits = drawn["fits.png"]
     assert len(fits.axes) == n_obs * len(rows)
-    assert [axis.get_ylabel() for axis in fits.axes[:: len(rows)]] == list(small_panel.y_names)
+    assert [axis.get_ylabel() for axis in fits.axes[:: len(rows)]] == list(small_synthetic.y_names)
     for axis in fits.axes:
         assert len(axis.lines) == 2 and len(axis.collections) == 1
         assert all(np.all(np.isfinite(line.get_ydata())) for line in axis.lines)
     # a panel per observable, a point per patient and time, on the diagonal of the data against itself
     parity = [axis for axis in drawn["parity.png"].axes if axis.get_visible()]
-    assert [axis.get_title(loc="left") for axis in parity] == list(small_panel.y_names)
+    assert [axis.get_title(loc="left") for axis in parity] == list(small_synthetic.y_names)
     for k, axis in enumerate(parity):
         points = axis.collections[0].get_offsets()
-        assert points.shape == (small_panel.y[..., k].size, 2)
-        np.testing.assert_allclose(points[:, 1], small_panel.y[..., k].ravel())
+        assert points.shape == (small_synthetic.y[..., k].size, 2)
+        np.testing.assert_allclose(points[:, 1], small_synthetic.y[..., k].ravel())
 
 
 def test_auc_cmax_tmax() -> None:
@@ -68,8 +73,8 @@ def test_auc_cmax_tmax() -> None:
     np.testing.assert_allclose(auc(times, np.ones((2, 4))), [4.0, 4.0])
 
 
-def test_pkpd_metrics(small_panel: Panel) -> None:
-    valid = small_panel.subset("valid")
+def test_pkpd_metrics(small_synthetic: SyntheticData) -> None:
+    valid = small_synthetic.subset("valid")
     perfect = pkpd_metrics(valid.y_clean, valid)
     for errors in perfect.values():
         assert errors == {"auc_rel_error": 0.0, "cmax_rel_error": 0.0, "tmax_error": 0.0}
@@ -93,7 +98,7 @@ def test_structure_checks() -> None:
     truth = np.stack(
         [np.array([0.0, 1.0, 2.0, 1.0]), np.array([0.0, 1.0, 2.0, 3.0]), np.full(4, 5.0)], axis=-1
     )
-    panel = Panel(
+    synthetic = SyntheticData(
         times=times,
         x=np.zeros((2, 1)),
         y=np.repeat(truth[None], 2, axis=0),
@@ -108,37 +113,39 @@ def test_structure_checks() -> None:
         u0_names=(),
     )
     floors = np.array([0.1, 0.1, 0.1])
-    perfect = structure_checks(panel.y_clean, panel, floors, ("amount",))
+    perfect = structure_checks(synthetic.y_clean, synthetic, floors, ("amount",))
     assert perfect["drug"]["before_dose_share"] == 0.0 and np.isnan(perfect["drug"]["decrease_share"])
     assert perfect["amount"]["decrease_share"] == 0.0
     # the baseline is not zero at the dose, so the check does not apply to it
     assert np.isnan(perfect["baseline"]["before_dose_share"])
-    prediction = panel.y_clean.copy()
+    prediction = synthetic.y_clean.copy()
     prediction[0, 0, 0] = 0.5  # the drug is there at the time of the dose, in one of two patients
     prediction[1, 2, 1] = 0.5  # the amount falls by 0.5 after 1.0, in the other patient
     prediction[1, 3, 0] = 0.0  # a decrease of the drug is not checked: it is not cumulative
-    checks = structure_checks(prediction, panel, floors, ("amount",))
+    checks = structure_checks(prediction, synthetic, floors, ("amount",))
     assert checks["drug"]["before_dose_share"] == 0.5 and np.isnan(checks["drug"]["decrease_share"])
     assert checks["amount"]["decrease_share"] == 0.5
     # a fall below the floor is noise
-    prediction = panel.y_clean.copy()
+    prediction = synthetic.y_clean.copy()
     prediction[:, 2, 1] -= 0.05
-    assert structure_checks(prediction, panel, floors, ("amount",))["amount"]["decrease_share"] == 0.0
+    assert structure_checks(prediction, synthetic, floors, ("amount",))["amount"]["decrease_share"] == 0.0
 
 
-def test_error_model_and_information_criteria(small_panel: Panel) -> None:
+def test_error_model_and_information_criteria(small_synthetic: SyntheticData) -> None:
     """The error model is recovered from the residuals, and the criteria follow their formulas."""
     rng = np.random.default_rng(0)
-    truth = small_panel.y_clean
+    truth = small_synthetic.y_clean
     sigma = 0.02 + 0.1 * np.abs(truth)
     noisy = replace(
-        small_panel, y=truth + sigma * rng.standard_normal(truth.shape), mask=np.ones_like(small_panel.mask)
+        small_synthetic,
+        y=truth + sigma * rng.standard_normal(truth.shape),
+        mask=np.ones_like(small_synthetic.mask),
     )
     additive, proportional = fit_error_model(truth, noisy)
     np.testing.assert_allclose(additive, 0.02, rtol=0.25)
     np.testing.assert_allclose(proportional, 0.1, rtol=0.15)
     nll = mean_nll(truth, noisy, additive, proportional)
-    assert set(nll) == {"all", *small_panel.y_names} and np.isfinite(nll["all"])
+    assert set(nll) == {"all", *small_synthetic.y_names} and np.isfinite(nll["all"])
     info = information_criteria(truth, noisy, additive, proportional, n_weights=100)
     assert (info["k"], info["n_fit"], info["n_subjects"]) == (
         100 + 2 * truth.shape[-1],
@@ -154,12 +161,12 @@ def test_error_model_and_information_criteria(small_panel: Panel) -> None:
     assert worse["aic"] > info["aic"]
 
 
-def test_the_three_versions_of_the_information_criteria(small_panel: Panel) -> None:
+def test_the_three_versions_of_the_information_criteria(small_synthetic: SyntheticData) -> None:
     """AIC_fit is n ln(MSE) plus the penalty, AIC_sd the squared residuals over the known sd plus it."""
-    truth = small_panel.y_clean
+    truth = small_synthetic.y_clean
     sd = 0.02 + 0.1 * np.abs(truth)
     rng = np.random.default_rng(1)
-    noisy = replace(small_panel, y=truth + sd * rng.standard_normal(truth.shape))
+    noisy = replace(small_synthetic, y=truth + sd * rng.standard_normal(truth.shape))
     additive, proportional = fit_error_model(truth, noisy)
     info = information_criteria(truth, noisy, additive, proportional, n_weights=50, sd=sd)
     mask = noisy.mask
@@ -174,10 +181,10 @@ def test_the_three_versions_of_the_information_criteria(small_panel: Panel) -> N
     assert "aic_sd" not in information_criteria(truth, noisy, additive, proportional, 50)
 
 
-def test_information_criteria_without_noise(small_panel: Panel) -> None:
+def test_information_criteria_without_noise(small_synthetic: SyntheticData) -> None:
     """Without noise the standard deviation is zero: AIC_sd and BIC_sd are nan, the others finite."""
-    truth = small_panel.y_clean
-    exact = replace(small_panel, y=truth)
+    truth = small_synthetic.y_clean
+    exact = replace(small_synthetic, y=truth)
     prediction = truth * 1.01
     additive, proportional = fit_error_model(prediction, exact)
     with np.errstate(all="raise"):
@@ -377,28 +384,28 @@ def _fit_a(small_data: Path, runs: Path) -> Path:
 
 
 def test_the_predictor_with_the_generating_values_gives_the_truth(
-    small_config: DataConfig, small_panel: Panel
+    small_config: DataConfig, small_synthetic: SyntheticData
 ) -> None:
     """Nothing fitted: the ODE system with the inputs of the patients is the model which made the data."""
-    model = MechanisticModel.create(small_config, small_panel, {})
+    model = MechanisticModel.create(small_config, small_synthetic, {})
     predict = jax.jit(lambda times, x: model.predict(times, x))
-    prediction = np.asarray(predict(jnp.asarray(small_panel.times), jnp.asarray(small_panel.x)))
-    assert prediction.shape == small_panel.y_clean.shape
-    tolerance = 1e-3 * np.abs(small_panel.y_clean).max(axis=(0, 1))
-    assert np.all(np.abs(prediction - small_panel.y_clean).max(axis=(0, 1)) < tolerance)
+    prediction = np.asarray(predict(jnp.asarray(small_synthetic.times), jnp.asarray(small_synthetic.x)))
+    assert prediction.shape == small_synthetic.y_clean.shape
+    tolerance = 1e-3 * np.abs(small_synthetic.y_clean).max(axis=(0, 1))
+    assert np.all(np.abs(prediction - small_synthetic.y_clean).max(axis=(0, 1)) < tolerance)
 
 
-def test_a_fitted_parameter_is_no_column(small_config: DataConfig, small_panel: Panel) -> None:
+def test_a_fitted_parameter_is_no_column(small_config: DataConfig, small_synthetic: SyntheticData) -> None:
     """A fitted parameter is no column of `x`; its estimate changes the prediction."""
-    assert "Vplasma" not in small_panel.x_names and "CL" not in small_panel.x_names
-    model = MechanisticModel.create(small_config, small_panel, {"Vplasma": 5.0})
-    other = MechanisticModel.create(small_config, small_panel, {"Vplasma": 10.0})
-    times = jnp.asarray(small_panel.times)
-    x = jnp.asarray(small_panel.x[:3])
+    assert "Vplasma" not in small_synthetic.x_names and "CL" not in small_synthetic.x_names
+    model = MechanisticModel.create(small_config, small_synthetic, {"Vplasma": 5.0})
+    other = MechanisticModel.create(small_config, small_synthetic, {"Vplasma": 10.0})
+    times = jnp.asarray(small_synthetic.times)
+    x = jnp.asarray(small_synthetic.x[:3])
     assert not np.allclose(model.predict(times, x), other.predict(times, x))
     # an initial value is a column of the patient and changes the prediction
-    column = small_panel.x_names.index("Agut")
-    shifted = np.array(small_panel.x[:3])
+    column = small_synthetic.x_names.index("Agut")
+    shifted = np.array(small_synthetic.x[:3])
     shifted[:, column] *= 2.0
     assert not np.allclose(model.predict(times, x), model.predict(times, jnp.asarray(shifted)))
 
@@ -571,11 +578,11 @@ def test_training_does_not_touch_the_test_patients(
     small_config: DataConfig, small_learning: LearningConfig
 ) -> None:
     """The measurements of the test patients are not finite, and still the training and the diagnosis are."""
-    panel = dataset(small_config)
-    test = panel.split == "test"
-    y, y_clean = panel.y.copy(), panel.y_clean.copy()
+    synthetic = dataset(small_config)
+    test = synthetic.split == "test"
+    y, y_clean = synthetic.y.copy(), synthetic.y_clean.copy()
     y[test], y_clean[test] = np.nan, np.nan
-    save_panel(dataset_path(small_config), replace(panel, y=y, y_clean=y_clean))
+    save_data(dataset_path(small_config), replace(synthetic, y=y, y_clean=y_clean))
     run = train(small_config, small_learning, variant="b_simple_nn")
     metrics = json.loads((run / "metrics.json").read_text())
     for part in ("train", "valid"):

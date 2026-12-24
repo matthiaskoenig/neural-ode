@@ -15,7 +15,7 @@ from matplotlib.figure import Figure
 
 from hybridode.data.dataset import TRAIN, VALID
 from hybridode.data.io import reference_scale
-from hybridode.setup.blocks.metrics import panel_metrics
+from hybridode.setup.blocks.metrics import prediction_metrics
 from hybridode.setup.blocks.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
 from hybridode.setup.io.load import load
 
@@ -84,14 +84,14 @@ def diagnose(directory: Path) -> dict:
         The metrics: errors per observable on the training and on the validation patients,
         the gap between the two, and the trained error model next to the one of the data.
     """
-    data, learning, panel, model = load(directory)
+    data, learning, synthetic, model = load(directory)
     predict = jax.jit(lambda times, x: model.predictor.predict(times, x))
-    times = jnp.asarray(panel.times)
+    times = jnp.asarray(synthetic.times)
     scale = reference_scale(data)
     metrics: dict = {}
     for name in (TRAIN, VALID):
-        part = panel.subset(name)
-        metrics[name] = panel_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part, scale=scale)
+        part = synthetic.subset(name)
+        metrics[name] = prediction_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part, scale=scale)
     metrics["error_model"] = {}
     for k, name in enumerate(data.measured_names):
         observable = data.observables[name]

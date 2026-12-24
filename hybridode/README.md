@@ -18,7 +18,7 @@ uv sync --extra dev
 uv run pytest
 ```
 
-## SimpleNN-Proxy and Spline-Proxy (B and C): a plain network on a synthetic panel
+## SimpleNN-Proxy and Spline-Proxy (B and C): a plain network on synthetic data
 
 ```bash
 uv run hybridode train configs/apixaban.toml configs/network.toml   # variant b_simple_nn
@@ -41,7 +41,7 @@ configs/         flat: absorption, lotka_volterra, apixaban (what is simulated a
                  (the network and its training), tuning.toml (the rounds of the tuning), evaluation.toml
 notebooks/       walkthrough_<variant>.ipynb: every variant step by step, e.g. walkthrough_b_simple_nn.ipynb
 src/hybridode/
-  data/          the data: its configuration, population, simulation of the panel, noise, split, files
+  data/          the data: its configuration, population, simulation of the synthetic data, noise, split, files
   setup/         the model: configuration of the learning, building blocks (networks, scaling, solver),
                  the variants, the saved model of a run, where runs go
   tuning/        the objective, the optimization, a training run and its diagnosis; studies of the

@@ -92,8 +92,8 @@ SOLVER_DEFINITIONS = (
 DEFINITIONS = (
     "Only measured points are evaluated: RMSE and MAE against the data, and against the truth (the simulated "
     "values without noise) of layer 2, use the measurements which exist. The error of the curve against the "
-    "truth is the one exception and is named as such: it uses all sampling times of the panel, also those "
-    "where nothing was measured, and checks the curve between the measurements. The noise is a lower bound "
+    "truth is the one exception and is named as such: it uses all sampling times of the synthetic data, also "
+    "those where nothing was measured, and checks the curve between them. The noise is a lower bound "
     "of the error against the data. Layer 1 is the classical PK/PD measures against the measured points, "
     "layer 2 the truth of simulated data, layer 3 the add-ons of the model class.",
     "The error beyond the sampling window is the RMSE against the truth at equally spaced times after the "
@@ -113,7 +113,8 @@ DEFINITIONS = (
     "Normalized RMSE is the RMSE against the truth divided by the standard deviation of the simulated values "
     "of the observable in the population (patients and sampling times), the same number for every part of "
     "the split and every model; R2 is one minus its square. The population value comes from a reference "
-    "sample of 5000 patients simulated from the data configuration, none of them a patient of the panel.",
+    "sample of 5000 patients simulated from the data configuration, none of them a patient of the "
+    "synthetic data.",
     "The skill is `1 - RMSE / RMSE of the generating model`, both against the data: zero is the noise floor, "
     "negative values are the distance to it. The skill against the fitted mechanistic model (A) is "
     "`1 - RMSE / RMSE of A`, both against the truth, on the same patients: positive means closer to the "
@@ -347,7 +348,7 @@ def render_report(
     Args:
         title: Title of the report.
         header: Lines about the run (data, network, variant, seeds), in front of the tables.
-        splits: The metrics of `panel_metrics` extended by the evaluation, by part of the split.
+        splits: The metrics of `prediction_metrics` extended by the evaluation, by part of the split.
         information: The criteria of `information.information_criteria` with the fitted error model.
         solver: The checks of `solver_checks.solver_checks` of a model which solves an ODE, else `None`.
         cost: The cost of a prediction of `solver_checks.runtime`, or `None`.

@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.error_model import error_model
 from hybridode.setup.blocks.mlp import mlp
 from hybridode.setup.blocks.scaling import Scaler, output_scaler
@@ -39,24 +39,24 @@ class SimpleNN(PredictorBase):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "SimpleNN":
-        """A network with random weights, scaled to the training patients of the panel."""
-        train = panel.subset("train")
-        time_step = float(np.min(np.diff(panel.times)))
+    def create(cls, synthetic: SyntheticData, config: NetworkConfig, key: jax.Array) -> "SimpleNN":
+        """A network with random weights, scaled to the training patients of the synthetic data."""
+        train = synthetic.subset("train")
+        time_step = float(np.min(np.diff(synthetic.times)))
         features = np.concatenate(
             [
-                np.tile(_time_features(panel.times, time_step), (len(train.x), 1)),
-                np.repeat(train.x, len(panel.times), axis=0),
+                np.tile(_time_features(synthetic.times, time_step), (len(train.x), 1)),
+                np.repeat(train.x, len(synthetic.times), axis=0),
             ],
             axis=1,
         )
         return cls(
-            time_range=(float(panel.times[0]), float(panel.times[-1])),
+            time_range=(float(synthetic.times[0]), float(synthetic.times[-1])),
             time_step=time_step,
-            scale_in=Scaler.fit(features, (False, False, *panel.log_x)),
+            scale_in=Scaler.fit(features, (False, False, *synthetic.log_x)),
             network=mlp(
                 features.shape[1],
-                len(panel.y_names),
+                len(synthetic.y_names),
                 config.width,
                 config.depth,
                 config.activation,
@@ -86,10 +86,10 @@ def _time_features(times: np.ndarray, time_step: float) -> np.ndarray:
     return np.stack([times, np.log1p((times - times[0]) / time_step)], axis=1)
 
 
-def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> TrainedModel:
+def build(data: DataConfig, learning: LearningConfig, synthetic: SyntheticData) -> TrainedModel:
     """The untrained model of variant B, with the initial weights of the training seed."""
     key = jax.random.PRNGKey(training_seed(data, learning))
-    network = SimpleNN.create(panel, learning.network, key)
+    network = SimpleNN.create(synthetic, learning.network, key)
     return TrainedModel(predictor=network, error=error_model(data, learning, network.scale_out.scale))
 
 

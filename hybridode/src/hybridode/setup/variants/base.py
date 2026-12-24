@@ -8,7 +8,7 @@ import jax
 import jax.numpy as jnp
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.error_model import ErrorModel
 from hybridode.setup.config import LearningConfig
 
@@ -56,7 +56,7 @@ class VariantSpec:
             (and a few others) read, by `<table>.<key>`; a study of another variant must not sample them.
         facts: What the variant is, its structural change against the mechanistic model A and what its
             structure guarantees by construction (the three columns of the report).
-        build: The untrained model of a run from the data, the learning configuration and the panel.
+        build: The untrained model of a run from the data, the learning configuration and the synthetic data.
         diagnostics: The figures of the evaluation which only this variant has: `field_check` (the learned
             field against the truth), `latent_inputs` (the latent start against the inputs).
     """
@@ -68,5 +68,5 @@ class VariantSpec:
     can_extrapolate: bool
     config_keys: tuple[str, ...]
     facts: tuple[str, str, str]
-    build: Callable[[DataConfig, LearningConfig | None, Panel], TrainedModel]
+    build: Callable[[DataConfig, LearningConfig | None, SyntheticData], TrainedModel]
     diagnostics: tuple[str, ...] = ()

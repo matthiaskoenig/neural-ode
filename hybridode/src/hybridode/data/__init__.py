@@ -1,1 +1,1 @@
-"""Data generation: simulated patients, their simulation with the mechanistic model, and the panel."""
+"""Data generation: the population, its simulation with the mechanistic model, and the synthetic data."""

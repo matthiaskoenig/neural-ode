@@ -16,7 +16,7 @@ import pytest
 
 from hybridode.cli import main
 from hybridode.data.config import ConfigError, DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.io.load import load
 from hybridode.setup.variants import build
@@ -52,18 +52,20 @@ def ode_learning(ode_network: Path) -> LearningConfig:
 
 
 @pytest.fixture(scope="session")
-def ode_model(small_config: DataConfig, ode_learning: LearningConfig, small_panel: Panel) -> TrainedModel:
-    return build(small_config, ode_learning, small_panel, "d_neural_ode")
+def ode_model(
+    small_config: DataConfig, ode_learning: LearningConfig, small_synthetic: SyntheticData
+) -> TrainedModel:
+    return build(small_config, ode_learning, small_synthetic, "d_neural_ode")
 
 
 def test_the_variant_chooses_the_model_not_the_network_file(
     small_config: DataConfig,
     small_learning: LearningConfig,
-    small_panel: Panel,
+    small_synthetic: SyntheticData,
 ) -> None:
     """One network file serves every variant; `b_simple_nn` is the default."""
-    simple = build(small_config, small_learning, small_panel)
-    ode = build(small_config, small_learning, small_panel, "d_neural_ode")
+    simple = build(small_config, small_learning, small_synthetic)
+    ode = build(small_config, small_learning, small_synthetic, "d_neural_ode")
     assert isinstance(simple, TrainedModel) and simple.predictor.output == "b_simple_nn"
     assert isinstance(ode, TrainedModel) and ode.predictor.output == "d_neural_ode"
     # the same hidden layers, only the number of inputs and outputs differs
@@ -71,20 +73,24 @@ def test_the_variant_chooses_the_model_not_the_network_file(
         layer.out_features for layer in simple.predictor.network.layers[:-1]
     ]
     with pytest.raises(ConfigError, match="variant must be one of"):
-        build(small_config, small_learning, small_panel, "recurrent")
+        build(small_config, small_learning, small_synthetic, "recurrent")
 
 
-def test_the_start_is_the_exact_initial_value(ode_model: TrainedModel, small_panel: Panel) -> None:
+def test_the_start_is_the_exact_initial_value(
+    ode_model: TrainedModel, small_synthetic: SyntheticData
+) -> None:
     """At the first time every patient starts at its exact initial value (not trained)."""
-    assert small_panel.u0_names == small_panel.y_names
-    prediction = ode_model.predictor.predict(jnp.asarray(small_panel.times[:1]), jnp.asarray(small_panel.x))
-    assert prediction.shape == (len(small_panel.x), 1, len(small_panel.y_names))
-    np.testing.assert_allclose(prediction[:, 0], small_panel.u0, rtol=1e-9, atol=1e-9)
+    assert small_synthetic.u0_names == small_synthetic.y_names
+    prediction = ode_model.predictor.predict(
+        jnp.asarray(small_synthetic.times[:1]), jnp.asarray(small_synthetic.x)
+    )
+    assert prediction.shape == (len(small_synthetic.x), 1, len(small_synthetic.y_names))
+    np.testing.assert_allclose(prediction[:, 0], small_synthetic.u0, rtol=1e-9, atol=1e-9)
     assert not is_trainable(ode_model.predictor.initial)
 
 
-def test_prediction_for_times_in_any_order(ode_model: TrainedModel, small_panel: Panel) -> None:
-    times, x = jnp.asarray(small_panel.times), jnp.asarray(small_panel.x[:3])
+def test_prediction_for_times_in_any_order(ode_model: TrainedModel, small_synthetic: SyntheticData) -> None:
+    times, x = jnp.asarray(small_synthetic.times), jnp.asarray(small_synthetic.x[:3])
     order = np.random.default_rng(0).permutation(len(times))
     shuffled = ode_model.predictor.predict(times[order], x)
     np.testing.assert_allclose(
@@ -92,24 +98,26 @@ def test_prediction_for_times_in_any_order(ode_model: TrainedModel, small_panel:
     )
 
 
-def test_time_before_the_first_sampling_time_is_an_error(ode_model: TrainedModel, small_panel: Panel) -> None:
+def test_time_before_the_first_sampling_time_is_an_error(
+    ode_model: TrainedModel, small_synthetic: SyntheticData
+) -> None:
     with pytest.raises(Exception, match="predicts only times"):
-        ode_model.predictor.predict(jnp.asarray([-1.0, 5.0]), jnp.asarray(small_panel.x[:2]))
+        ode_model.predictor.predict(jnp.asarray([-1.0, 5.0]), jnp.asarray(small_synthetic.x[:2]))
 
 
-def test_gradients_are_finite(ode_model: TrainedModel, small_panel: Panel) -> None:
+def test_gradients_are_finite(ode_model: TrainedModel, small_synthetic: SyntheticData) -> None:
     """The loss is differentiated through the solver, for the network and for the error model."""
-    part = small_panel.subset("train")
-    args = (jnp.asarray(small_panel.times), jnp.asarray(part.x[:8]), jnp.asarray(part.y[:8]))
+    part = small_synthetic.subset("train")
+    args = (jnp.asarray(small_synthetic.times), jnp.asarray(part.x[:8]), jnp.asarray(part.y[:8]))
     grads = eqx.filter_grad(lambda m: objective(m, *args, jnp.asarray(part.mask[:8])))(ode_model)
     leaves = jax.tree.leaves(eqx.filter(grads, is_trainable))
     assert leaves and all(np.all(np.isfinite(leaf)) for leaf in leaves)
     assert any(np.any(leaf != 0) for leaf in leaves)
 
 
-def test_the_right_hand_side_is_autonomous(small_panel: Panel, ode_model: TrainedModel) -> None:
+def test_the_right_hand_side_is_autonomous(small_synthetic: SyntheticData, ode_model: TrainedModel) -> None:
     """The time is never an input of the network: the field is the same at every time."""
-    n_observables, n_field = len(small_panel.y_names), len(small_panel.parameter_names)
+    n_observables, n_field = len(small_synthetic.y_names), len(small_synthetic.parameter_names)
     # the initial value Agut is an observable, so only the varying parameters come in next to the state
     assert ode_model.predictor.network.layers[0].in_features == n_observables + n_field
     state, scaled_x = jnp.linspace(-1.0, 1.0, n_observables), jnp.linspace(0.5, -0.5, n_field)

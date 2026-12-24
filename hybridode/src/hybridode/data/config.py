@@ -476,7 +476,7 @@ def read_data_config(path: Path) -> DataConfig:
     """Reads and checks a data file of `configs/`.
 
     Ids of the model (initial values, parameters, observables) are checked against
-    the model when the data is generated, see `hybridode.data.simulate.panel_model`.
+    the model when the data is generated, see `hybridode.data.simulate.mechanistic_model`.
 
     Raises:
         ConfigError: A table or key is missing or has a value which cannot be used.

@@ -1,6 +1,6 @@
 # B, SimpleNN-Proxy: a plain network
 
-The first step of work package 2 has no hybrid model yet. A neural network learns the pharmacokinetics and pharmacodynamics of a panel of simulated patients, which the mechanistic model simulates. It sets up everything the hybrid variants need: the configuration of a case, the data generation, the networks, the loss, the training and the evaluation.
+The first step of work package 2 has no hybrid model yet. A neural network learns the pharmacokinetics and pharmacodynamics of simulated patients, which the mechanistic model simulates. It sets up everything the hybrid variants need: the configuration of a case, the data generation, the networks, the loss, the training and the evaluation.
 
 ## The task
 
@@ -44,8 +44,8 @@ uv run hybridode train configs/apixaban.toml configs/network.toml   # variant b_
 
 | command | |
 | --- | --- |
-| `hybridode generate DATA` | simulates the panel of the data and saves it |
-| `hybridode train DATA NETWORK [--variant VARIANT]` | trains the variant (default `b_simple_nn`, C is `c_spline`, the others are described on their pages); generates the panel if it does not exist, trains the network on it and diagnoses it on the training and validation patients |
+| `hybridode generate DATA` | simulates the synthetic data and saves them |
+| `hybridode train DATA NETWORK [--variant VARIANT]` | trains the variant (default `b_simple_nn`, C is `c_spline`, the others are described on their pages); generates the synthetic data if they do not exist, trains the network on them and diagnoses it on the training and validation patients |
 | `hybridode evaluate RUN` | evaluates a trained run on the test patients, once the model is chosen: adds `test` to its metrics and writes the figures of the test patients |
 
 ## Walk-through
@@ -58,7 +58,7 @@ Datasets, weights, logs and figures are written below one directory, the environ
 
 ```text
 $HYBRIDODE_RUNS/
-├── datasets/apixaban-e6549c6840/dataset.npz     the panel; the hash names the data settings
+├── datasets/apixaban-e6549c6840/dataset.npz     the synthetic data; the hash names the data settings
 └── apixaban/mlp/b_simple_nn/20261201-151000-7472ac7/   a run: data, network, variant, time and commit
     ├── data.toml          the data as it was run
     ├── network.toml       the network and its training as they were run
@@ -110,7 +110,7 @@ The network has 9743 parameters and trains in 401 s on a CPU.
 
 - The network predicts patients it has not seen, and the training finds the size of the noise of every observable.
 - Where the values of an observable stay in a narrow range (PT, aPTT, INR), the additive and the proportional part of the noise cannot be told apart; only their sum at the measured values is found.
-- The network has no knowledge of the system. Where the noise is large relative to the effect (PT, aPTT, INR), the errors are largest, and it cannot predict outside the initial values and parameters of the panel. This is the reason for the hybrid models: the mechanistic model gives the structure, and a network only replaces a term which is poorly known.
+- The network has no knowledge of the system. Where the noise is large relative to the effect (PT, aPTT, INR), the errors are largest, and it cannot predict outside the initial values and parameters of the synthetic data. This is the reason for the hybrid models: the mechanistic model gives the structure, and a network only replaces a term which is poorly known.
 
 ## References
 

@@ -14,7 +14,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import DataConfig, Numerics
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.error_model import error_model
 from hybridode.setup.blocks.initial import field_columns, initial_columns, reference_start, start_value
 from hybridode.setup.blocks.mlp import mlp
@@ -56,23 +56,25 @@ class NeuralODE(PredictorBase):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array, numerics: Numerics) -> "NeuralODE":
-        """A network with random weights, scaled to the training patients of the panel.
+    def create(
+        cls, synthetic: SyntheticData, config: NetworkConfig, key: jax.Array, numerics: Numerics
+    ) -> "NeuralODE":
+        """A network with random weights, scaled to the training patients of the synthetic data.
 
         The solver has the tolerances of `numerics`, the `[numerics]` of the data file.
         """
-        train = panel.subset("train")
+        train = synthetic.subset("train")
         scale_out = output_scaler(train)
-        n_observables = len(panel.y_names)
-        columns = field_columns(panel)
+        n_observables = len(synthetic.y_names)
+        columns = field_columns(synthetic)
         n_in = n_observables + len(columns)
         return cls(
-            time_range=(float(panel.times[0]), float(panel.times[-1])),
+            time_range=(float(synthetic.times[0]), float(synthetic.times[-1])),
             solver=numerics.solver,
-            initial_columns=initial_columns(panel),
+            initial_columns=initial_columns(synthetic),
             field_columns=columns,
             initial=reference_start(train, scale_out),
-            scale_in=Scaler.fit(train.x, panel.log_x),
+            scale_in=Scaler.fit(train.x, synthetic.log_x),
             network=mlp(
                 n_in,
                 n_observables,
@@ -141,10 +143,10 @@ class NeuralODE(PredictorBase):
         return eqx.error_if(self.scale_out.inverse(curves), outside, message)
 
 
-def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> TrainedModel:
+def build(data: DataConfig, learning: LearningConfig, synthetic: SyntheticData) -> TrainedModel:
     """The untrained model of variant D, with the initial weights of the training seed."""
     key = jax.random.PRNGKey(training_seed(data, learning))
-    network = NeuralODE.create(panel, learning.network, key, data.numerics)
+    network = NeuralODE.create(synthetic, learning.network, key, data.numerics)
     return TrainedModel(predictor=network, error=error_model(data, learning, network.scale_out.scale))
 
 

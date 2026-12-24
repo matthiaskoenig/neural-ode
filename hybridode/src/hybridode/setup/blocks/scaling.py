@@ -10,7 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 
 
 class Scaler(eqx.Module):
@@ -47,7 +47,7 @@ class Scaler(eqx.Module):
         return jnp.where(self.log, jnp.exp(jnp.where(self.log, transformed, 0.0)), transformed)
 
 
-def output_scaler(train: Panel) -> Scaler:
+def output_scaler(train: SyntheticData) -> Scaler:
     """Mean and standard deviation of the measurements which exist, per observable."""
     values = np.where(train.mask, train.y, np.nan).reshape(-1, len(train.y_names))
     scale = np.nanstd(values, axis=0)

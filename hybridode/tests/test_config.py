@@ -448,10 +448,10 @@ def test_the_regime_studies_needs_the_studies_table(tmp_path: Path) -> None:
     assert studies.data_hash() not in (apixaban.data_hash(), with_regime(apixaban, "noise_free").data_hash())
     assert parse_data_config(studies.text, DATA, "apixaban.toml").regime == "studies"
     assert with_regime(studies, "noisy").text.count("[studies.") == studies.text.count("[studies.") > 0
-    from hybridode.data.dataset import generate_panel
+    from hybridode.data.dataset import generate_data
 
-    with pytest.raises(ConfigError, match="no simulated panel"):
-        generate_panel(studies)
+    with pytest.raises(ConfigError, match="no synthetic data"):
+        generate_data(studies)
 
 
 @pytest.mark.parametrize(

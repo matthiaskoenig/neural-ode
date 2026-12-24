@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 
 from hybridode.data.config import Numerics
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.mlp import ACTIVATIONS, mlp
 from hybridode.setup.blocks.scaling import Scaler
 from hybridode.setup.config import NetworkConfig
@@ -57,37 +57,37 @@ def test_scaler_has_finite_gradients() -> None:
     assert jnp.all(jnp.isfinite(grad))
 
 
-def test_scaling_is_fitted_on_the_training_part_only(small_panel: Panel) -> None:
+def test_scaling_is_fitted_on_the_training_part_only(small_synthetic: SyntheticData) -> None:
     """The validation and the test patients take no part in the scaling or the initial value of a network."""
     config = NetworkConfig(width=8, depth=2, activation="tanh")
-    rows = small_panel.split != "train"
+    rows = small_synthetic.split != "train"
     assert rows.any() and not rows.all()
     # other values for the patients of the other parts: the inputs, the measurements, all of them
     changed = dataclasses.replace(
-        small_panel,
-        x=np.where(rows[:, None], small_panel.x * 3.0, small_panel.x),
-        y=np.where(rows[:, None, None], small_panel.y * 7.0 + 5.0, small_panel.y),
+        small_synthetic,
+        x=np.where(rows[:, None], small_synthetic.x * 3.0, small_synthetic.x),
+        y=np.where(rows[:, None, None], small_synthetic.y * 7.0 + 5.0, small_synthetic.y),
     )
     key = jax.random.PRNGKey(0)
     for create in (
-        lambda panel: SimpleNN.create(panel, config, key),
-        lambda panel: Spline.create(panel, config, key),
-        lambda panel: NeuralODE.create(panel, config, key, Numerics()),
-        lambda panel: LatentODE.create(panel, config, key, Numerics()),
+        lambda synthetic: SimpleNN.create(synthetic, config, key),
+        lambda synthetic: Spline.create(synthetic, config, key),
+        lambda synthetic: NeuralODE.create(synthetic, config, key, Numerics()),
+        lambda synthetic: LatentODE.create(synthetic, config, key, Numerics()),
     ):
-        before, after = create(small_panel), create(changed)
+        before, after = create(small_synthetic), create(changed)
         for scaler in ("scale_in", "scale_out"):
             np.testing.assert_array_equal(getattr(before, scaler).shift, getattr(after, scaler).shift)
             np.testing.assert_array_equal(getattr(before, scaler).scale, getattr(after, scaler).scale)
     np.testing.assert_array_equal(
-        NeuralODE.create(small_panel, config, key, Numerics()).initial,
+        NeuralODE.create(small_synthetic, config, key, Numerics()).initial,
         NeuralODE.create(changed, config, key, Numerics()).initial,
     )
 
 
-def test_scaling_is_not_trained(small_panel: Panel) -> None:
+def test_scaling_is_not_trained(small_synthetic: SyntheticData) -> None:
     network = SimpleNN.create(
-        small_panel, NetworkConfig(width=8, depth=2, activation="tanh"), jax.random.PRNGKey(0)
+        small_synthetic, NetworkConfig(width=8, depth=2, activation="tanh"), jax.random.PRNGKey(0)
     )
     params, static = eqx.partition(network, is_trainable)
     assert params.scale_in.shift is None and params.scale_out.scale is None and params.time_step is None

@@ -69,7 +69,7 @@ Step 4 keeps class-specific sub-steps: the heading is **Model tuning: fitting an
 ### Directory Layout
 
 - `configs/`: the flat TOML files: one data file per system (`absorption`, `lotka_volterra`, `apixaban`), `network.toml`, `tuning.toml` (the rounds `01_numerics` to `04_capacity`) and `evaluation.toml`.
-- `src/hybridode/data/`: Data configs, population sampling, simulation, splits (`Panel`, `FitData`), and clinical study loader (`HYBRIDODE_STUDIES`).
+- `src/hybridode/data/`: Data configs, population sampling, simulation, splits (`SyntheticData`, `FitData`), and clinical study loader (`HYBRIDODE_STUDIES`).
 - `src/hybridode/setup/`: `config` (the learning configuration), `blocks/` (building blocks: `mlp`, `scaling`, `error_model`, `ode`, `initial`, `weights`, `metrics`, `numerics`, `plotting`), `variants/` (one module per variant, `base.py` with `VariantSpec` and `TrainedModel`, the registry `REGISTRY` and `build`) and `io/` (the directory of a run, `checkpoint`, `load`).
 - `src/hybridode/tuning/`: Losses (`objective`), Adam/L-BFGS fitting (`fit`, `train`), diagnostics, the study layer (`space` with roles and cells, `study` with the lower envelope and the choice of the numerics, `rounds` with one round and the setting it hands on, `repeat`, `learning_curve`, `study_plots`, `record`) and `fitting/`: the differentiable fit of the mechanistic model of Variant **A** (`objective`, `optimize`, `stages`, `strategy`, `identifiability`, `recovery`, `run.py`).
 - `src/hybridode/evaluation/`: Test-split evaluation, the evaluation protocol (`protocol.py`), PK/PD & solver checks, information criteria (AIC/BIC), the recovery of the parameters, the deep ensemble, multi-seed summaries, 0.7.0 fit metrics and plots, and evaluation figures.

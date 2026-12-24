@@ -5,7 +5,7 @@ import warnings
 import numpy as np
 import pytest
 
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.metrics import (
     coverage,
     e_kappa,
@@ -13,7 +13,7 @@ from hybridode.setup.blocks.metrics import (
     mae,
     nan_mean,
     nrmse,
-    panel_metrics,
+    prediction_metrics,
     r2,
     recovery_rate,
     rmse,
@@ -38,9 +38,9 @@ def test_formulas() -> None:
     assert np.isnan(r2(reference, np.ones(4))) and np.isnan(nrmse(reference, np.ones(4)))
 
 
-def test_panel_metrics(small_panel: Panel) -> None:
-    valid = small_panel.subset("valid")
-    perfect = panel_metrics(valid.y_clean, valid)
+def test_prediction_metrics(small_synthetic: SyntheticData) -> None:
+    valid = small_synthetic.subset("valid")
+    perfect = prediction_metrics(valid.y_clean, valid)
     assert (perfect["split"], perfect["n_subjects"]) == ("valid", 10)
     for name in ("C", "E"):
         k = valid.y_names.index(name)
@@ -51,45 +51,49 @@ def test_panel_metrics(small_panel: Panel) -> None:
     # predicting the mean of every observable over the measured points explains nothing there
     means = [valid.y_clean[..., k][valid.mask[..., k]].mean() for k in range(len(valid.y_names))]
     mean = np.broadcast_to(np.asarray(means), valid.y.shape)
-    for values in panel_metrics(mean, valid)["observables"].values():
+    for values in prediction_metrics(mean, valid)["observables"].values():
         np.testing.assert_allclose([values["r2_truth"], values["nrmse_truth"]], [0.0, 1.0], atol=1e-12)
 
 
-def test_the_truth_is_scored_at_the_measured_points_and_the_curve_apart(small_panel: Panel) -> None:
+def test_the_truth_is_scored_at_the_measured_points_and_the_curve_apart(
+    small_synthetic: SyntheticData,
+) -> None:
     """A wrong prediction where nothing was measured costs the curve error and not the measured one."""
-    valid = small_panel.subset("valid")
+    valid = small_synthetic.subset("valid")
     missing = ~valid.mask
-    assert missing.any(), "the small panel has missing measurements"
+    assert missing.any(), "the small synthetic data have missing measurements"
     prediction = valid.y_clean.copy()
     prediction[missing] += 5.0
     for name in ("C", "E"):
         k = valid.y_names.index(name)
-        values = panel_metrics(prediction, valid)["observables"][name]
+        values = prediction_metrics(prediction, valid)["observables"][name]
         assert values["rmse_truth"] == 0 and values["mae_truth"] == 0 and values["r2_truth"] == 1
         assert values["rmse_curve"] > 0 and values["r2_curve"] < 1
         np.testing.assert_allclose(
             values["rmse_curve"], np.sqrt(np.mean((prediction[..., k] - valid.y_clean[..., k]) ** 2))
         )
     # a prediction which is exact everywhere has no curve error either
-    perfect = panel_metrics(valid.y_clean, valid)["observables"]["C"]
+    perfect = prediction_metrics(valid.y_clean, valid)["observables"]["C"]
     assert perfect["rmse_curve"] == 0 and perfect["r2_curve"] == 1
 
 
-def test_panel_metrics_name_the_part_of_the_split(small_panel: Panel) -> None:
+def test_prediction_metrics_name_the_part_of_the_split(small_synthetic: SyntheticData) -> None:
     """The result says on which patients it was computed, so a number cannot be mistaken for another."""
     assert (
-        panel_metrics(small_panel.y_clean[small_panel.split == "test"], small_panel.subset("test"))["split"]
+        prediction_metrics(
+            small_synthetic.y_clean[small_synthetic.split == "test"], small_synthetic.subset("test")
+        )["split"]
         == "test"
     )
     with pytest.raises(ValueError, match="one part of the split"):
-        panel_metrics(small_panel.y_clean, small_panel)
+        prediction_metrics(small_synthetic.y_clean, small_synthetic)
 
 
-def test_panel_metrics_mark_the_optimistic_parts(small_panel: Panel) -> None:
+def test_prediction_metrics_mark_the_optimistic_parts(small_synthetic: SyntheticData) -> None:
     """The training and validation patients took part in the choice of the model: they are optimistic."""
     for part, optimistic in (("train", True), ("valid", True), ("test", False)):
-        subset = small_panel.subset(part)
-        assert panel_metrics(subset.y_clean, subset)["optimistic"] is optimistic
+        subset = small_synthetic.subset(part)
+        assert prediction_metrics(subset.y_clean, subset)["optimistic"] is optimistic
 
 
 def test_mae_and_skill() -> None:
@@ -155,11 +159,11 @@ def test_coverage_without_noise_counts_the_exact_predictions() -> None:
     np.testing.assert_allclose([result["coverage_1sd"], result["coverage_2sd"]], [2 / 3, 2 / 3])
 
 
-def test_panel_metrics_with_the_optional_measures(small_panel: Panel) -> None:
-    valid = small_panel.subset("valid")
-    plain = panel_metrics(valid.y_clean, valid)
+def test_prediction_metrics_with_the_optional_measures(small_synthetic: SyntheticData) -> None:
+    valid = small_synthetic.subset("valid")
+    plain = prediction_metrics(valid.y_clean, valid)
     assert "fold" not in plain["observables"]["C"] and "coverage_1sd" not in plain["observables"]["C"]
-    full = panel_metrics(
+    full = prediction_metrics(
         valid.y_clean,
         valid,
         floors=np.full(len(valid.y_names), 0.01),
@@ -174,18 +178,18 @@ def test_panel_metrics_with_the_optional_measures(small_panel: Panel) -> None:
         assert values["mae_data"] > 0
 
 
-def test_normalization_by_the_population(small_panel: Panel) -> None:
+def test_normalization_by_the_population(small_synthetic: SyntheticData) -> None:
     """With the spread of the population as the scale, the parts of the split are comparable."""
     reference = np.array([1.0, 2.0, 3.0, 4.0])
     # the scale replaces the standard deviation of the reference: an error of 1 on a scale of 4
     np.testing.assert_allclose(nrmse(reference + 1, reference, scale=4.0), 0.25)
     np.testing.assert_allclose(r2(reference + 1, reference, scale=4.0), 1 - 1 / 16)
     assert np.isnan(nrmse(reference, reference, scale=0.0)) and np.isnan(r2(reference, reference, scale=0.0))
-    scale = np.linspace(0.5, 0.25, len(small_panel.y_names))
+    scale = np.linspace(0.5, 0.25, len(small_synthetic.y_names))
     for part in ("train", "valid", "test"):
-        data = small_panel.subset(part)
+        data = small_synthetic.subset(part)
         prediction = data.y_clean + 0.1
-        values = panel_metrics(prediction, data, scale=scale)["observables"]
+        values = prediction_metrics(prediction, data, scale=scale)["observables"]
         for name in ("C", "E"):
             k = data.y_names.index(name)
             # the same error gives the same number in every part of the split
@@ -194,12 +198,12 @@ def test_normalization_by_the_population(small_panel: Panel) -> None:
             np.testing.assert_allclose(values[name]["r2_truth"], 1 - (0.1 / scale[k]) ** 2)
 
 
-def test_the_thresholds_of_the_optional_measures_are_needed(small_panel: Panel) -> None:
-    valid = small_panel.subset("valid")
+def test_the_thresholds_of_the_optional_measures_are_needed(small_synthetic: SyntheticData) -> None:
+    valid = small_synthetic.subset("valid")
     with pytest.raises(ValueError, match="need"):
-        panel_metrics(valid.y_clean, valid, floors=np.full(len(valid.y_names), 0.01))
+        prediction_metrics(valid.y_clean, valid, floors=np.full(len(valid.y_names), 0.01))
     with pytest.raises(ValueError, match="need"):
-        panel_metrics(valid.y_clean, valid, sigma=np.full(valid.y.shape, 0.05))
+        prediction_metrics(valid.y_clean, valid, sigma=np.full(valid.y.shape, 0.05))
 
 
 def test_the_recovery_of_parameters() -> None:

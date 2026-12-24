@@ -7,8 +7,8 @@ import numpy as np
 import pytest
 
 from hybridode.data.config import Balance, ConfigError, DataConfig, read_data_config
-from hybridode.data.dataset import Panel, generate_panel
-from hybridode.data.simulate import panel_model
+from hybridode.data.dataset import SyntheticData, generate_data
+from hybridode.data.simulate import mechanistic_model
 from hybridode.evaluation.protocol import read_protocol
 from hybridode.evaluation.surrogates import balance_terms, mass_balance, speed, violations
 from hybridode.setup.variants.a_mechanistic import MechanisticModel
@@ -17,13 +17,15 @@ from .conftest import write_data
 
 
 @pytest.fixture(scope="module")
-def part(small_panel: Panel) -> Panel:
-    return small_panel.subset("test")
+def part(small_synthetic: SyntheticData) -> SyntheticData:
+    return small_synthetic.subset("test")
 
 
-def test_the_balance_of_the_data_file_holds_for_the_truth(small_config: DataConfig, part: Panel) -> None:
+def test_the_balance_of_the_data_file_holds_for_the_truth(
+    small_config: DataConfig, part: SyntheticData
+) -> None:
     """The amounts add up to the dose: the check of the data file itself, which a wrong balance fails."""
-    terms = balance_terms(small_config.balance, part, panel_model(small_config))
+    terms = balance_terms(small_config.balance, part, mechanistic_model(small_config))
     assert terms is not None and terms.weights.shape == (len(part.x), 3)
     balance = mass_balance(part.y_clean, part, terms, 0.01)
     assert balance["applicable"] and balance["share"] == 0.0
@@ -33,8 +35,10 @@ def test_the_balance_of_the_data_file_holds_for_the_truth(small_config: DataConf
     assert np.allclose(terms.total, part.x[:, part.x_names.index("Agut")])
 
 
-def test_a_prediction_which_creates_mass_breaks_the_balance(small_config: DataConfig, part: Panel) -> None:
-    terms = balance_terms(small_config.balance, part, panel_model(small_config))
+def test_a_prediction_which_creates_mass_breaks_the_balance(
+    small_config: DataConfig, part: SyntheticData
+) -> None:
+    terms = balance_terms(small_config.balance, part, mechanistic_model(small_config))
     broken = part.y_clean.copy()
     broken[2, :, part.y_names.index("Aelim")] *= 3.0
     balance = mass_balance(broken, part, terms, 0.01)
@@ -46,15 +50,15 @@ def test_a_prediction_which_creates_mass_breaks_the_balance(small_config: DataCo
 
 def test_the_balance_does_not_apply_where_an_amount_is_not_measured(tmp_path: Path) -> None:
     projected = read_data_config(write_data(tmp_path, n_subjects=48, observed='"projected"'))
-    part = generate_panel(projected).subset("test")
+    part = generate_data(projected).subset("test")
     assert "Agut" not in part.y_names
-    assert balance_terms(projected.balance, part, panel_model(projected)) is None
+    assert balance_terms(projected.balance, part, mechanistic_model(projected)) is None
     assert mass_balance(part.y_clean, part, None, 0.01) == {"applicable": False}
     assert balance_terms(None, part, None) is None
 
 
 def test_violations_are_negative_values_a_drug_before_the_dose_and_a_falling_cumulative_amount(
-    part: Panel,
+    part: SyntheticData,
 ) -> None:
     floors = np.full(len(part.y_names), 1e-3)
     clean = part.y_clean
@@ -70,7 +74,9 @@ def test_violations_are_negative_values_a_drug_before_the_dose_and_a_falling_cum
     assert (3, "decrease", "Aelim") in found
 
 
-def test_a_surrogate_is_timed_against_the_mechanistic_model(small_config: DataConfig, part: Panel) -> None:
+def test_a_surrogate_is_timed_against_the_mechanistic_model(
+    small_config: DataConfig, part: SyntheticData
+) -> None:
     class Constant:
         """A surrogate which does no work: faster than any solve."""
 
@@ -99,5 +105,5 @@ def test_the_balance_of_a_data_file_is_checked(small_data: Path, tmp_path: Path)
         assert wrong in text
         path.write_text(text.replace(wrong, right))
         with pytest.raises(ConfigError, match=message):
-            panel_model(read_data_config(path))
+            mechanistic_model(read_data_config(path))
     assert Balance("Agut", {"Agut": 1.0}).terms == {"Agut": 1.0}

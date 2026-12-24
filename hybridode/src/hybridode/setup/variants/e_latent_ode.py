@@ -11,7 +11,7 @@ varies between the trajectories (Lotka-Volterra, the dose of absorption), the in
 the patient, and an encoder from the inputs `(u0, p)` sets the latent start instead of `z0`; there is
 no residual then. The vector field sees the latent state and the
 varying parameters only. Whether the encoder is built is a property of the data
-(`initial_columns(panel)`), never of the variant.
+(`initial_columns(synthetic)`), never of the variant.
 
 The networks have the hidden layers of the same network file as every other
 variant; `latent_size` only says how many components the state has. The last layer
@@ -27,7 +27,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import DataConfig, Numerics
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.error_model import error_model
 from hybridode.setup.blocks.initial import field_columns, initial_columns, reference_start, start_value
 from hybridode.setup.blocks.mlp import mlp
@@ -82,33 +82,35 @@ class LatentODE(PredictorBase):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array, numerics: Numerics) -> "LatentODE":
-        """A network with random weights, scaled to the training patients of the panel.
+    def create(
+        cls, synthetic: SyntheticData, config: NetworkConfig, key: jax.Array, numerics: Numerics
+    ) -> "LatentODE":
+        """A network with random weights, scaled to the training patients of the synthetic data.
 
         The solver has the tolerances of `numerics`, the `[numerics]` of the data file.
         """
-        train = panel.subset("train")
+        train = synthetic.subset("train")
         n_latent = config.latent_size
-        n_inputs = len(panel.x_names)
+        n_inputs = len(synthetic.x_names)
         keys = jax.random.split(key, 4)
         shape = (config.width, config.depth, config.activation)
-        columns = initial_columns(panel)
-        field = field_columns(panel)
+        columns = initial_columns(synthetic)
+        field = field_columns(synthetic)
         reads_inputs = any(column >= 0 for column in columns)
         scale_out = output_scaler(train)
         return cls(
-            time_range=(float(panel.times[0]), float(panel.times[-1])),
+            time_range=(float(synthetic.times[0]), float(synthetic.times[-1])),
             solver=numerics.solver,
             initial_columns=columns,
             field_columns=field,
             initial=reference_start(train, scale_out),
-            scale_in=Scaler.fit(train.x, panel.log_x),
+            scale_in=Scaler.fit(train.x, synthetic.log_x),
             encoder=mlp(n_inputs, n_latent, *shape, keys[0]) if reads_inputs else None,
             z0=None if reads_inputs else START_SCALE * jax.random.normal(keys[3], (n_latent,)),
             network=mlp(n_latent + len(field), n_latent, *shape, keys[1]),
             decoder=mlp(
                 n_latent,
-                len(panel.y_names),
+                len(synthetic.y_names),
                 *shape,
                 keys[2],
                 last_scale=DECODER_SCALE if config.output_scale is None else config.output_scale,
@@ -190,10 +192,10 @@ class LatentODE(PredictorBase):
         return eqx.error_if(self.scale_out.inverse(curves), outside, message)
 
 
-def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> TrainedModel:
+def build(data: DataConfig, learning: LearningConfig, synthetic: SyntheticData) -> TrainedModel:
     """The untrained model of variant E, with the initial weights of the training seed."""
     key = jax.random.PRNGKey(training_seed(data, learning))
-    network = LatentODE.create(panel, learning.network, key, data.numerics)
+    network = LatentODE.create(synthetic, learning.network, key, data.numerics)
     return TrainedModel(predictor=network, error=error_model(data, learning, network.scale_out.scale))
 
 

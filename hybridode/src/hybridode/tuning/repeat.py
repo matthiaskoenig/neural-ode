@@ -46,7 +46,7 @@ def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
     data = read_data_config(directory / f"trial-{index:03d}" / "data.toml")
     base = read_learning_config(directory / f"trial-{index:03d}" / "network.toml")
     time_limit = read_tuning_config(directory / "tuning.toml").time_limit
-    panel = dataset(data)
+    synthetic = dataset(data)
     runs = []
     for seed in range(n_seeds):
         learning = override_learning_config(base, {"training.seed": seed})
@@ -57,7 +57,7 @@ def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
             directory / f"repeat-{index:03d}" / f"seed-{seed}",
         )
         update_record(run, study=study["name"], trial=index, repeat_seed=seed)
-        entry = run_trial(run, data, learning, panel, study["variant"], time_limit)
+        entry = run_trial(run, data, learning, synthetic, study["variant"], time_limit)
         runs.append({"seed": seed} | entry)
     losses = np.array([run["select_loss"] for run in runs if run["status"] == "ok"])
     result = {

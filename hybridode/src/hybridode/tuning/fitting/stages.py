@@ -94,13 +94,13 @@ def stages_of_studies(
     return stages, skipped
 
 
-def stages_of_panel(
+def stages_of_synthetic(
     data: FitData,
     parameters: dict[str, FitParameter],
     fits: dict[str, str],
     strategy: str = "sequential",
 ) -> tuple[list[Stage], list[str]]:
-    """The stages of a fit to the simulated patients of a panel.
+    """The stages of a fit to the patients of the synthetic data.
 
     The stages are those of `stage` in `parameters`, as for studies. A stage fits the curves of the
     observables which name it in `fits` (`Observable.fit`): the effect to the second stage, the
@@ -109,7 +109,7 @@ def stages_of_panel(
     with every parameter and every curve.
 
     Args:
-        data: The simulated measurements of the panel.
+        data: The measurements of the synthetic data.
         parameters: The adjusted inputs of the model with their bounds and stages.
         fits: The fit which each observable belongs to, by observable id; an empty text is none.
         strategy: `sequential` or `global`.

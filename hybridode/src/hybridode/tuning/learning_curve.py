@@ -34,19 +34,19 @@ from hybridode.tuning.study import read_study, run_trial, trial_of
 UNUSED = "unused"
 
 
-def share_of_training(panel_split: np.ndarray, share: float) -> np.ndarray:
-    """The split of a panel with the first `share` of its training patients kept and the rest unused.
+def share_of_training(synthetic_split: np.ndarray, share: float) -> np.ndarray:
+    """The split of synthetic data with the first `share` of its training patients kept and the rest unused.
 
     Raises:
         ValueError: `share` is not in (0, 1] or keeps fewer than two training patients.
     """
     if not 0 < share <= 1:
         raise ValueError(f"the share of the training patients must be in (0, 1], not {share}")
-    training = np.flatnonzero(panel_split == TRAIN)
+    training = np.flatnonzero(synthetic_split == TRAIN)
     keep = round(share * len(training))
     if keep < 2:
         raise ValueError(f"a share of {share} keeps {keep} of {len(training)} training patients")
-    split = panel_split.astype(f"<U{max(len(UNUSED), panel_split.dtype.itemsize // 4)}")
+    split = synthetic_split.astype(f"<U{max(len(UNUSED), synthetic_split.dtype.itemsize // 4)}")
     split[training[keep:]] = UNUSED
     return split
 
@@ -100,10 +100,10 @@ def learning_curve(
     data = read_data_config(directory / f"trial-{index:03d}" / "data.toml")
     base = read_learning_config(directory / f"trial-{index:03d}" / "network.toml")
     time_limit = read_tuning_config(directory / "tuning.toml").time_limit
-    panel = dataset(data)
+    synthetic = dataset(data)
     points = []
     for share in shares:
-        reduced = replace(panel, split=share_of_training(panel.split, share))
+        reduced = replace(synthetic, split=share_of_training(synthetic.split, share))
         runs = []
         for seed in range(n_seeds):
             learning = override_learning_config(base, {"training.seed": seed})

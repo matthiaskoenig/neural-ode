@@ -9,9 +9,9 @@ import pytest
 from sbml2jax.model import SolverSettings
 
 from hybridode.data.config import ConfigError, DataConfig, FitParameter, read_data_config
-from hybridode.data.dataset import Panel
-from hybridode.data.fitdata import from_panel
-from hybridode.data.simulate import panel_model
+from hybridode.data.dataset import SyntheticData
+from hybridode.data.fitdata import from_synthetic
+from hybridode.data.simulate import mechanistic_model
 from hybridode.data.studies import StudiesConfig, load_studies
 from hybridode.evaluation.fit_metrics import fit_tables
 from hybridode.setup.variants.a_mechanistic import Predictor
@@ -19,8 +19,8 @@ from hybridode.tuning.fitting.stages import (
     ALL_STAGE,
     read_published_fit,
     reproduction,
-    stages_of_panel,
     stages_of_studies,
+    stages_of_synthetic,
 )
 from hybridode.tuning.fitting.strategy import (
     Validation,
@@ -41,8 +41,8 @@ def _fits(config: DataConfig) -> dict[str, str]:
 
 
 @pytest.fixture(scope="module")
-def data(small_panel: Panel, small_config: DataConfig):
-    return from_panel(small_panel, small_config, kinds=KINDS)
+def data(small_synthetic: SyntheticData, small_config: DataConfig):
+    return from_synthetic(small_synthetic, small_config, kinds=KINDS)
 
 
 def test_the_strategy_is_sequential_unless_the_data_file_says_global(tmp_path: Path) -> None:
@@ -78,10 +78,10 @@ def test_the_observables_of_absorption_name_the_fit_which_uses_them(small_config
     }
 
 
-def test_sequential_stages_of_a_panel_fit_the_curves_of_their_observables(
+def test_sequential_stages_of_a_synthetic_fit_the_curves_of_their_observables(
     data, small_config: DataConfig
 ) -> None:
-    stages, skipped = stages_of_panel(data, small_config.fit_parameters, _fits(small_config))
+    stages, skipped = stages_of_synthetic(data, small_config.fit_parameters, _fits(small_config))
     assert [s.name for s in stages] == ["PK", "PD"] and not skipped
     pk, pd = stages
     assert list(pk.parameters) == ["ka", "CL", "Vplasma"] and list(pd.parameters) == ["Emax", "EC50"]
@@ -93,7 +93,7 @@ def test_sequential_stages_of_a_panel_fit_the_curves_of_their_observables(
 
 
 def test_the_global_strategy_is_one_stage_with_everything(data, small_config: DataConfig) -> None:
-    stages, skipped = stages_of_panel(data, small_config.fit_parameters, _fits(small_config), "global")
+    stages, skipped = stages_of_synthetic(data, small_config.fit_parameters, _fits(small_config), "global")
     assert [s.name for s in stages] == [ALL_STAGE] and not skipped
     assert set(stages[0].parameters) == {"ka", "CL", "Vplasma", "Emax", "EC50"}
     assert len(stages[0].data) == len(data)
@@ -103,11 +103,11 @@ def test_a_fit_which_no_parameter_names_or_an_unknown_strategy_is_an_error(
     data, small_config: DataConfig
 ) -> None:
     with pytest.raises(ValueError, match="no parameter names"):
-        stages_of_panel(data, small_config.fit_parameters, {"C": "PK", "E": "ADME", "Aelim": "PK"})
+        stages_of_synthetic(data, small_config.fit_parameters, {"C": "PK", "E": "ADME", "Aelim": "PK"})
     with pytest.raises(ValueError, match="strategy is one of"):
-        stages_of_panel(data, small_config.fit_parameters, _fits(small_config), "parallel")
+        stages_of_synthetic(data, small_config.fit_parameters, _fits(small_config), "parallel")
     with pytest.raises(ValueError, match="every fitted parameter"):
-        stages_of_panel(data, {"a": FitParameter(0.1, 1, stage="PK"), "b": FitParameter(0.1, 1)}, {})
+        stages_of_synthetic(data, {"a": FitParameter(0.1, 1, stage="PK"), "b": FitParameter(0.1, 1)}, {})
 
 
 def test_the_global_strategy_ignores_the_stage_of_studies(made_up: StudiesConfig) -> None:
@@ -125,11 +125,11 @@ def test_the_global_strategy_ignores_the_stage_of_studies(made_up: StudiesConfig
 @pytest.fixture(scope="module")
 def both(data, small_config: DataConfig):
     """Both strategies fitted on absorption with a small budget."""
-    model = panel_model(small_config)
+    model = mechanistic_model(small_config)
     settings = SolverSettings(rtol=small_config.rtol, atol=small_config.atol)
     out = {}
     for strategy in ("sequential", "global"):
-        stages, _ = stages_of_panel(data, small_config.fit_parameters, _fits(small_config), strategy)
+        stages, _ = stages_of_synthetic(data, small_config.fit_parameters, _fits(small_config), strategy)
         out[strategy] = fit_stages(model, stages, settings, n_starts=2, max_iterations=40)
     return out
 
@@ -235,10 +235,10 @@ def test_the_apixaban_parameters_are_two_stages() -> None:
 
 
 def test_reproduction_is_zero_for_the_model_which_made_the_prediction(
-    small_panel: Panel, small_config
+    small_synthetic: SyntheticData, small_config
 ) -> None:
-    data = from_panel(small_panel, small_config, kinds={"train": "training", "valid": "validation"})
-    model = panel_model(small_config)
+    data = from_synthetic(small_synthetic, small_config, kinds={"train": "training", "valid": "validation"})
+    model = mechanistic_model(small_config)
     settings = SolverSettings(rtol=small_config.rtol, atol=small_config.atol)
     ours = np.asarray(Predictor(model, data, settings)())
     same = reproduction(model, dataclasses.replace(data, published=ours), settings)

@@ -11,7 +11,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import ConfigError, DataConfig
-from hybridode.data.dataset import TEST, TRAIN, VALID, Panel
+from hybridode.data.dataset import TEST, TRAIN, VALID, SyntheticData
 from hybridode.data.io import dataset, reference_scale
 from hybridode.setup.config import LearningConfig, check_trained, training_rng
 from hybridode.setup.io.checkpoint import save_weights
@@ -36,7 +36,7 @@ def train(
         data: What is learned.
         learning: The network and its training.
         variant: Which model is trained, one of `config.TRAINED`.
-        regenerate: Simulate the panel again even if its file exists.
+        regenerate: Simulate the data again even if their file exists.
 
     Returns:
         The directory of the run with `data.toml`, `network.toml`, `run.json`,
@@ -45,16 +45,16 @@ def train(
     """
     check_trained(variant)
     _weights(data, learning)
-    panel = dataset(data, regenerate)
+    synthetic = dataset(data, regenerate)
     directory = new_run(data, learning, variant)
-    return train_run(directory, data, learning, panel, variant)
+    return train_run(directory, data, learning, synthetic, variant)
 
 
 def train_run(
     directory: Path,
     data: DataConfig,
     learning: LearningConfig,
-    panel: Panel,
+    synthetic: SyntheticData,
     variant: str,
     time_limit: float | None = None,
 ) -> Path:
@@ -67,7 +67,7 @@ def train_run(
         directory: The run.
         data: What is learned.
         learning: The network and its training.
-        panel: The panel of the data.
+        synthetic: The synthetic data.
         variant: Which model is trained, one of `config.TRAINED`.
         time_limit: Seconds after which the training stops at its next evaluation, `None` for no limit.
 
@@ -87,8 +87,8 @@ def train_run(
         if deadline is not None and time.monotonic() > deadline:
             raise TrialTimeout(f"the time limit of {time_limit:g} s has passed")
 
-    parts = [panel.subset(TRAIN), panel.subset(VALID)]
-    model = build(data, learning, panel, variant)
+    parts = [synthetic.subset(TRAIN), synthetic.subset(VALID)]
+    model = build(data, learning, synthetic, variant)
     rng = training_rng(data, learning)
     log: list[dict[str, float | int | str]] = []
     offset = 0
@@ -98,7 +98,9 @@ def train_run(
     for stage, horizon in enumerate(horizons):
         last = stage == len(horizons) - 1
         n_times = (
-            len(panel.times) if last else min(max(round(horizon * len(panel.times)), 2), len(panel.times))
+            len(synthetic.times)
+            if last
+            else min(max(round(horizon * len(synthetic.times)), 2), len(synthetic.times))
         )
         adam_steps = learning.training.adam_steps // len(horizons) + (
             learning.training.adam_steps % len(horizons) if last else 0
@@ -112,7 +114,7 @@ def train_run(
             weight_decay=learning.training.weight_decay,
             warmup=learning.training.warmup,
         )
-        times = jnp.asarray(panel.times[:n_times])
+        times = jnp.asarray(synthetic.times[:n_times])
         model, stage_log = fit(
             model,
             _loss_on(times, learning.training.loss, weights),
@@ -134,7 +136,7 @@ def train_run(
     chosen = min(log[-len(stage_log) :], key=lambda entry: entry["select"])
     update_record(
         directory,
-        subjects={part: int((panel.split == part).sum()) for part in (TRAIN, VALID, TEST)},
+        subjects={part: int((synthetic.split == part).sum()) for part in (TRAIN, VALID, TEST)},
         training_seconds=round(time.monotonic() - started, 1),
         checkpoint={
             "chosen_on": VALID,

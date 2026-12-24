@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 from hybridode.data.config import DataConfig, override_data_config
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.data.io import dataset, runs_dir
 from hybridode.setup.config import LearningConfig, check_trained, override_learning_config
 from hybridode.setup.io.runs import new_run, update_record
@@ -46,7 +46,7 @@ def run_trial(
     directory: Path,
     data: DataConfig,
     learning: LearningConfig,
-    panel: Panel,
+    synthetic: SyntheticData,
     variant: str,
     time_limit: float | None,
 ) -> dict:
@@ -63,7 +63,7 @@ def run_trial(
     started = time.monotonic()
     entry: dict = {"status": "ok", "failure": None}
     try:
-        train_run(directory, data, learning, panel, variant, time_limit)
+        train_run(directory, data, learning, synthetic, variant, time_limit)
         checkpoint = json.loads((directory / "run.json").read_text())["checkpoint"]
         entry |= {"select_loss": checkpoint["select_loss"], "valid_loss": checkpoint["valid_loss"]}
         numerics = check_numerics(directory)
@@ -102,10 +102,10 @@ def run_study(
             `override_learning_config`) is not what the trials run.
         tuning: The search space and the budget.
         variant: Which model is trained, one of `config.TRAINED`.
-        regenerate: Simulate the panel again even if its file exists.
+        regenerate: Simulate the data again even if their file exists.
     """
     check_trained(variant)
-    panel = dataset(data, regenerate)
+    synthetic = dataset(data, regenerate)
     # check the whole study before the first trial trains
     planned = plan(tuning, variant)
     grid = cells(tuning, variant)
@@ -149,7 +149,7 @@ def run_study(
     for i, (trial, (trial_data, trial_learning)) in enumerate(zip(planned, settings, strict=True)):
         run = new_run(trial_data, trial_learning, variant, directory=directory / f"trial-{i:03d}")
         update_record(run, study=tuning.name, trial=i, values=trial.values, cell=trial.cell, arm=trial.arm)
-        entry = run_trial(run, trial_data, trial_learning, panel, variant, tuning.time_limit)
+        entry = run_trial(run, trial_data, trial_learning, synthetic, variant, tuning.time_limit)
         trials.append({"trial": i, "cell": trial.cell, "arm": trial.arm, "values": trial.values} | entry)
         (directory / "study.json").write_text(json.dumps(summary, indent=2) + "\n")
         logger.info("trial %d of %d: %s", i + 1, len(planned), entry["failure"] or entry["select_loss"])

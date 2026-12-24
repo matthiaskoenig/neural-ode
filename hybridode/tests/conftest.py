@@ -10,7 +10,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from hybridode.data.config import DataConfig, read_data_config
-from hybridode.data.dataset import Panel, generate_panel
+from hybridode.data.dataset import SyntheticData, generate_data
 from hybridode.data.io import RUNS_ENV
 from hybridode.data.studies import STUDIES_ENV, StudiesConfig, read_studies_config
 from hybridode.reporting.summary_report import REPORTS_ENV
@@ -105,8 +105,8 @@ def small_learning(small_network: Path) -> LearningConfig:
 
 
 @pytest.fixture(scope="session")
-def small_panel(small_config: DataConfig) -> Panel:
-    return generate_panel(small_config)
+def small_synthetic(small_config: DataConfig) -> SyntheticData:
+    return generate_data(small_config)
 
 
 #: the modules which draw figures and save them with `save_figure`
@@ -153,21 +153,21 @@ def _with_observables(config: DataConfig, n: int) -> DataConfig:
     return dataclasses.replace(config, observables=dict.fromkeys(names, one))
 
 
-def _with_observables_panel(panel: Panel, config: DataConfig) -> Panel:
-    """The panel with the observables of `config` (the measured ones repeated)."""
+def _with_observables_synthetic(synthetic: SyntheticData, config: DataConfig) -> SyntheticData:
+    """The synthetic data with the observables of `config` (the measured ones repeated)."""
     n = len(config.observables)
-    repeats = -(-n // panel.y.shape[-1])
+    repeats = -(-n // synthetic.y.shape[-1])
 
     def tile(array: np.ndarray) -> np.ndarray:
         return np.tile(array, (1, 1, repeats))[..., :n]
 
     return dataclasses.replace(
-        panel,
-        y=tile(panel.y),
-        y_clean=tile(panel.y_clean),
-        mask=tile(panel.mask),
+        synthetic,
+        y=tile(synthetic.y),
+        y_clean=tile(synthetic.y_clean),
+        mask=tile(synthetic.mask),
         y_names=tuple(config.observables),
-        u0=np.zeros((len(panel.x), 0)),
+        u0=np.zeros((len(synthetic.x), 0)),
         u0_names=(),
     )
 
@@ -179,9 +179,9 @@ def many_config(small_config: DataConfig) -> DataConfig:
 
 
 @pytest.fixture(scope="session")
-def many_panel(small_panel: Panel, many_config: DataConfig) -> Panel:
-    """The panel of the small case with `N_MANY` observables."""
-    return _with_observables_panel(small_panel, many_config)
+def many_synthetic(small_synthetic: SyntheticData, many_config: DataConfig) -> SyntheticData:
+    """The synthetic data of the small case with `N_MANY` observables."""
+    return _with_observables_synthetic(small_synthetic, many_config)
 
 
 @pytest.fixture(scope="session")
@@ -191,9 +191,9 @@ def full_config(small_config: DataConfig) -> DataConfig:
 
 
 @pytest.fixture(scope="session")
-def full_panel(small_panel: Panel, full_config: DataConfig) -> Panel:
-    """The panel of the small case with `N_FULL` observables."""
-    return _with_observables_panel(small_panel, full_config)
+def full_synthetic(small_synthetic: SyntheticData, full_config: DataConfig) -> SyntheticData:
+    """The synthetic data of the small case with `N_FULL` observables."""
+    return _with_observables_synthetic(small_synthetic, full_config)
 
 
 @pytest.fixture(scope="session")
@@ -211,8 +211,8 @@ def lotka_config(tmp_path_factory: pytest.TempPathFactory) -> DataConfig:
 
 
 @pytest.fixture(scope="session")
-def lotka_panel(lotka_config: DataConfig) -> Panel:
-    return generate_panel(lotka_config)
+def lotka_synthetic(lotka_config: DataConfig) -> SyntheticData:
+    return generate_data(lotka_config)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:

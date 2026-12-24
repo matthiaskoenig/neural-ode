@@ -16,7 +16,7 @@ import numpy as np
 from sbml2jax.model import JaxModel
 
 from hybridode.data.config import Balance
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.protocol import Protocol
 from hybridode.evaluation.solver_checks import predict_seconds_per_patient
 
@@ -26,7 +26,7 @@ class Violation:
     """One patient who breaks one rule.
 
     Attributes:
-        row: The patient, a row of the panel.
+        row: The patient, a row of the synthetic data.
         kind: `mass_balance`, `negative`, `before_dose` or `decrease`.
         observable: The observable which breaks it, `None` for the mass balance (which holds for all).
         size: How badly: the relative error of the balance, or the number of times the floor.
@@ -40,10 +40,10 @@ class Violation:
 
 @dataclass(frozen=True)
 class BalanceTerms:
-    """The mass balance of the patients of a panel: `sum_k weight[k] * y[k](t) = total`.
+    """The mass balance of the patients of synthetic data: `sum_k weight[k] * y[k](t) = total`.
 
     Attributes:
-        columns: The columns of the observables in the panel.
+        columns: The columns of the observables in the synthetic data.
         weights: The coefficient of each term for each patient, `(n_subjects, n_terms)`.
         total: The amount which the sum keeps, for each patient.
     """
@@ -57,12 +57,14 @@ class BalanceTerms:
         return np.einsum("nk,ntk->nt", self.weights, y[..., list(self.columns)])
 
 
-def balance_terms(balance: Balance | None, part: Panel, model: JaxModel | None) -> BalanceTerms | None:
-    """The terms of the mass balance for the patients of a panel, or `None` where it does not apply.
+def balance_terms(
+    balance: Balance | None, part: SyntheticData, model: JaxModel | None
+) -> BalanceTerms | None:
+    """The terms of the mass balance for the patients of synthetic data, or `None` where it does not apply.
 
     It does not apply without a `[balance]`, where a term is not among the measured observables (a
-    projection which leaves out an amount), where the initial value is not an input of the panel, or where
-    a coefficient is neither an input of the panel nor an input of the model file.
+    projection which leaves out an amount), where the initial value is not an input of the synthetic data, or
+    where a coefficient is neither an input of the synthetic data nor an input of the model file.
     """
     if balance is None or balance.total not in part.x_names:
         return None
@@ -85,7 +87,9 @@ def balance_terms(balance: Balance | None, part: Panel, model: JaxModel | None) 
     )
 
 
-def mass_balance(prediction: np.ndarray, part: Panel, terms: BalanceTerms | None, tolerance: float) -> dict:
+def mass_balance(
+    prediction: np.ndarray, part: SyntheticData, terms: BalanceTerms | None, tolerance: float
+) -> dict:
     """How far the predictions are from the mass balance, as a share of the amount it keeps.
 
     Args:
@@ -115,7 +119,7 @@ def mass_balance(prediction: np.ndarray, part: Panel, terms: BalanceTerms | None
 
 def violations(
     prediction: np.ndarray,
-    part: Panel,
+    part: SyntheticData,
     floors: np.ndarray,
     cumulative: tuple[str, ...],
     terms: BalanceTerms | None,
@@ -151,7 +155,7 @@ def violations(
     return sorted(found, key=lambda v: (v.kind != "mass_balance", -v.size))
 
 
-def speed(network, mechanistic, part: Panel, protocol: Protocol) -> dict:
+def speed(network, mechanistic, part: SyntheticData, protocol: Protocol) -> dict:
     """The time of a prediction per patient of the surrogate and of the mechanistic model, and the ratio.
 
     Both are timed after their compilation, on the same device, for the same patients, the shortest of

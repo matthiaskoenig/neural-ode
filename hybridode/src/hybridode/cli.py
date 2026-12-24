@@ -20,7 +20,7 @@ def main(argv: list[str] | None = None) -> None:
         description=f"Neural networks on PK/PD data. Generated files go to ${RUNS_ENV} (now: {runs_dir()}).",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    generate = commands.add_parser("generate", help="simulate the panel of the data and save it")
+    generate = commands.add_parser("generate", help="simulate the synthetic data and save them")
     generate.add_argument("data", type=Path, help="TOML file of the data (configs/)")
     train_parser = commands.add_parser(
         "train", help="train a network on the data and diagnose it on the training and validation patients"
@@ -50,7 +50,7 @@ def main(argv: list[str] | None = None) -> None:
         "--iterations", type=int, default=200, help="a_mechanistic only: iterations of one start at most"
     )
     train_parser.add_argument(
-        "--regenerate", action="store_true", help="simulate the panel again even if its file exists"
+        "--regenerate", action="store_true", help="simulate the data again even if their file exists"
     )
     evaluate_parser = commands.add_parser(
         "evaluate", help="evaluate a trained run on the test patients, once the model is chosen"

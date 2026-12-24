@@ -69,7 +69,7 @@ The effect is exactly where D was weak, and it is where the gain is largest: the
 
 > These numbers were measured before the time input and, for E, the encoder were removed (phase 3 of the model check). The small model had two observables then, and its parameter counts are those of the old build. They are measured again by the next run of each case.
 
-On the simulated apixaban panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables of an earlier build of the case) with width 64 and depth 3, loss `nll` and `mse`, `latent_size = 8`:
+On the synthetic apixaban data (256 patients, 192 for training and 64 held out, 1441 times, 15 observables of an earlier build of the case) with width 64 and depth 3, loss `nll` and `mse`, `latent_size = 8`:
 
 | | D | E |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ On the simulated apixaban panel (256 patients, 192 for training and 64 held out,
 | parameters | 10692 | 28805 |
 | training | 377 to 427 s | 1550 to 1651 s |
 
-E with `mse` is the most accurate of all proxies on this panel; the comparison with variants B and C is in the [overview](index.md#the-proxies-on-the-apixaban-panel). The observables that improve most are PT and aPTT, which lag behind the apixaban concentration, so they are not a function of the observables at the same time and D has no clock to approximate their course with.
+E with `mse` is the most accurate of all proxies on these data; the comparison with variants B and C is in the [overview](index.md#the-proxies-on-the-synthetic-apixaban-data). The observables that improve most are PT and aPTT, which lag behind the apixaban concentration, so they are not a function of the observables at the same time and D has no clock to approximate their course with.
 
 The size of the latent state is a weak knob next to the choice of the loss. With `nll`, `latent_size` 4, 8 and 16 give a worst observable of 0.9957, 0.9966 and 0.9971 at 27773, 28805 and 30869 parameters. It is monotone, and it is about a tenth of what `nll` against `mse` is worth.
 

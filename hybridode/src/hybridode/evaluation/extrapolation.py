@@ -7,8 +7,8 @@ import numpy as np
 from sbml2jax.model import JaxModel
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
-from hybridode.data.simulate import simulate_panel
+from hybridode.data.dataset import SyntheticData
+from hybridode.data.simulate import simulate_data
 from hybridode.evaluation.protocol import Protocol
 from hybridode.setup.blocks.metrics import nrmse, rmse
 from hybridode.setup.variants import REGISTRY
@@ -30,7 +30,7 @@ def extrapolation_metrics(
     network: object,
     data: DataConfig,
     model: JaxModel | None,
-    part: Panel,
+    part: SyntheticData,
     scale: np.ndarray,
     protocol: Protocol,
 ) -> dict[str, dict[str, float]]:
@@ -49,7 +49,7 @@ def extrapolation_metrics(
         protocol: The horizon.
 
     Returns:
-        `rmse_extrap` and `nrmse_extrap` of every observable of the panel, `nan` for a variant which
+        `rmse_extrap` and `nrmse_extrap` of every observable of the synthetic data, `nan` for a variant which
         cannot extrapolate (`VariantSpec.can_extrapolate`) and where the model file is missing.
     """
     nothing = {"rmse_extrap": float("nan"), "nrmse_extrap": float("nan")}
@@ -57,7 +57,7 @@ def extrapolation_metrics(
         return {name: dict(nothing) for name in part.y_names}
     beyond = extrapolation_times(data, protocol)
     times = np.concatenate([part.times, beyond])
-    truth = simulate_panel(model, dataclasses.replace(data, times=tuple(float(t) for t in times)), part.x)
+    truth = simulate_data(model, dataclasses.replace(data, times=tuple(float(t) for t in times)), part.x)
     columns = [data.observable_names.index(name) for name in part.y_names]
     prediction = np.asarray(network.predict(jnp.asarray(times), jnp.asarray(part.x)))
     window = len(part.times)

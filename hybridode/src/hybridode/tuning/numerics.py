@@ -29,14 +29,14 @@ def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
         strict tolerances), `max_difference` (largest difference of the two predictions, in
         units of the scale of the observable) and `difference` (the mean per observable).
     """
-    data, _, panel, model = load(directory)
+    data, _, synthetic, model = load(directory)
     network = model.predictor
     spec = REGISTRY[network.output]
     if not (spec.trained and spec.uses_solver):
         return None
     rtol, atol, _ = network.solver
     strict = strict_network(network, factor)
-    times, x = jnp.asarray(panel.times), jnp.asarray(panel.subset(VALID).x)
+    times, x = jnp.asarray(synthetic.times), jnp.asarray(synthetic.subset(VALID).x)
     difference = scaled_difference(network, strict, times, x)
     steps, strict_steps = np.asarray(network.steps(times, x)), np.asarray(strict.steps(times, x))
     return {

@@ -4,7 +4,7 @@ import numpy as np
 from scipy.integrate import solve_ivp
 
 from hybridode.data.config import read_data_config, with_vary_parameters
-from hybridode.data.simulate import panel_model, simulate_panel
+from hybridode.data.simulate import mechanistic_model, simulate_data
 
 from .conftest import DATA
 
@@ -21,7 +21,7 @@ def test_the_sbml_model_is_the_lotka_volterra_system() -> None:
     reference_rates = [ALPHA, BETA, GAMMA, DELTA]
     initial = np.asarray([[1.5, 2.0], [0.9, 1.0], [2.8, 2.4]])
     inputs = np.hstack([initial, np.tile(reference_rates, (3, 1))])
-    simulated = simulate_panel(panel_model(config), config, inputs)
+    simulated = simulate_data(mechanistic_model(config), config, inputs)
 
     def field(_: float, y: np.ndarray) -> list[float]:
         return [ALPHA * y[0] - BETA * y[0] * y[1], GAMMA * y[0] * y[1] - DELTA * y[1]]
@@ -38,7 +38,7 @@ def test_the_rates_of_a_trajectory_are_its_parameters() -> None:
     config = _varying()
     slow = [1.0, 1.0, 0.5, BETA, GAMMA, DELTA]
     fast = [1.0, 1.0, 2.5, BETA, GAMMA, DELTA]
-    simulated = simulate_panel(panel_model(config), config, np.asarray([slow, fast]))
+    simulated = simulate_data(mechanistic_model(config), config, np.asarray([slow, fast]))
     assert simulated[1, 1, 0] > simulated[0, 1, 0] > 0 and np.isfinite(simulated).all()
 
 
@@ -47,7 +47,7 @@ def test_the_rates_are_the_same_for_every_trajectory_unless_they_vary() -> None:
     assert config.input_names == ("y1", "y2") and tuple(config.fit_parameters) == tuple(config.parameters)
     # the trajectories start from their own initial values and all follow the rates of the model
     inputs = np.asarray([[1.2, 1.7], [2.5, 0.9]])
-    simulated = simulate_panel(panel_model(config), config, inputs)
+    simulated = simulate_data(mechanistic_model(config), config, inputs)
     np.testing.assert_allclose(simulated[:, 0, :], inputs, rtol=1e-9)
     assert (simulated[0] != simulated[1]).any()
 
@@ -58,5 +58,5 @@ def test_the_first_inputs_of_a_trajectory_are_its_initial_values() -> None:
     assert tuple(config.initial) == ("y1", "y2") and tuple(config.observables) == ("y1", "y2")
     assert len(config.times) == 21
     inputs = np.asarray([[1.2, 1.7, ALPHA, BETA, GAMMA, DELTA], [2.5, 0.9, 1.0, 0.5, 0.4, 2.0]])
-    simulated = simulate_panel(panel_model(config), config, inputs)
+    simulated = simulate_data(mechanistic_model(config), config, inputs)
     np.testing.assert_allclose(simulated[:, 0, :], inputs[:, :2], rtol=1e-9)

@@ -27,7 +27,7 @@ Nothing in this module may depend on one substance. A made-up one-compartment mo
 A simulation is one call: output times in, the outputs of the model at those times out. The initial values $u_0$ of a patient, for example the dose, are a **segment**, which starts the integration with them set; the parameters $p$ of a patient are **inputs**, set before it. Because `JaxModel` is an equinox module whose only array field are the inputs, the whole model is one differentiable pytree:
 
 - `jax.jit` compiles the simulation once, and
-- `jax.vmap` runs it for a batch of patients at once, which is how the panels of simulated patients are generated, and
+- `jax.vmap` runs it for a batch of patients at once, which is how the synthetic data are generated, and
 - `jax.grad` differentiates any result with respect to every number of the model, without finite differences.
 
 The solver is `Kvaerno5`, implicit, because a whole-body PBPK model is stiff. See [Simulation](../sbml2jax/simulation.md).
@@ -42,7 +42,7 @@ Variant A is fitted, not trained. `uv run hybridode train configs/absorption.tom
 
 ## Walk-through
 
-[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup, which has no counterpart in the report of the published fit), the panel of the data file and the data of the fit with the split (the data), the fit of the parameters on the training curves with its profiles and the model validation on the validation curves (the tuning: model fitting and model validation, no network is trained), the measures on the test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation), and the summary of the fit (the report). It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
+[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup, which has no counterpart in the report of the published fit), the synthetic data of the data file and the data of the fit with the split (the data), the fit of the parameters on the training curves with its profiles and the model validation on the validation curves (the tuning: model fitting and model validation, no network is trained), the measures on the test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation), and the summary of the fit (the report). It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
 
 ## References
 

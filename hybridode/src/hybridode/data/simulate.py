@@ -1,4 +1,4 @@
-"""Simulation of the panel with the mechanistic model, and the measurement noise."""
+"""Simulation of the synthetic data with the mechanistic model, and the measurement noise."""
 
 from collections.abc import Callable
 
@@ -10,7 +10,7 @@ from sbml2jax.model import JaxModel, Segment, SolverSettings
 from hybridode.data.config import ConfigError, DataConfig
 
 
-def panel_model(config: DataConfig) -> JaxModel:
+def mechanistic_model(config: DataConfig) -> JaxModel:
     """The mechanistic model of a case, with its ids checked against the configuration.
 
     Raises:
@@ -80,7 +80,7 @@ def subject_simulator(model: JaxModel, config: DataConfig) -> Callable[[jax.Arra
     return simulate
 
 
-def simulate_panel(model: JaxModel, config: DataConfig, x: np.ndarray) -> np.ndarray:
+def simulate_data(model: JaxModel, config: DataConfig, x: np.ndarray) -> np.ndarray:
     """Every observable of every trajectory without noise.
 
     The trajectories are simulated in batches of `config.simulation_batch_size` with
@@ -98,7 +98,7 @@ def simulate_panel(model: JaxModel, config: DataConfig, x: np.ndarray) -> np.nda
         ys.append(np.asarray(batch(jnp.asarray(filled)))[: len(rows)])
     y = np.concatenate(ys)
     if not np.all(np.isfinite(y)):
-        raise FloatingPointError("the simulation of the panel gave values which are not finite")
+        raise FloatingPointError("the simulation of the synthetic data gave values which are not finite")
     return y
 
 

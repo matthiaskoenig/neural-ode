@@ -1,7 +1,7 @@
 """The data of a parameter fit and of the evaluation of its result, from simulated or from real data.
 
 The mechanistic model is judged against measurements, and where they come from is a switch: the
-panel of simulated patients (`from_panel`, the truth is known) or the measurements of published
+synthetic data of simulated patients (`from_synthetic`, the truth is known) or the measurements of published
 studies (`from_studies`, the truth is not). Everything which follows, the prediction, the fit and
 the measures, reads only this structure, so it is the same code for both.
 
@@ -28,7 +28,7 @@ from dataclasses import dataclass, field, replace
 import numpy as np
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.data.studies import StudyData
 
 #: the kinds whose curves enter the objective
@@ -39,7 +39,7 @@ NO_SD_FACTOR = 2.0
 ALL = "all"
 #: the kinds of the fit of a published model, and `test` (patients which no decision used), in this order
 KNOWN_KINDS = ("training", "validation", "test", "outlier")
-#: the label of the one group of a panel which has no initial value with a few levels
+#: the label of the one group of synthetic data which have no initial value with a few levels
 ALL_TRAJECTORIES = "all trajectories"
 
 
@@ -177,81 +177,88 @@ def _ordered_kinds(found: Sequence[str]) -> tuple[str, ...]:
     return (*known, *(kind for kind in dict.fromkeys(found) if kind not in KNOWN_KINDS))
 
 
-def _panel_rows(panel: Panel, kinds: Mapping[str, str] | None) -> tuple[dict[str, str], np.ndarray]:
+def _synthetic_rows(
+    synthetic: SyntheticData, kinds: Mapping[str, str] | None
+) -> tuple[dict[str, str], np.ndarray]:
     """The kind of every part of the split and the patients of the parts which are named."""
-    split_kind = {split: ALL for split in np.unique(panel.split)} if kinds is None else dict(kinds)
-    return split_kind, np.flatnonzero(np.isin(panel.split, list(split_kind)))
+    split_kind = {split: ALL for split in np.unique(synthetic.split)} if kinds is None else dict(kinds)
+    return split_kind, np.flatnonzero(np.isin(synthetic.split, list(split_kind)))
 
 
-def panel_points(panel: Panel, values: np.ndarray, kinds: Mapping[str, str] | None = None) -> np.ndarray:
-    """The values of a panel at the points which `from_panel` makes of it, in the order of its points.
+def synthetic_points(
+    synthetic: SyntheticData, values: np.ndarray, kinds: Mapping[str, str] | None = None
+) -> np.ndarray:
+    """Values of the synthetic data at the points which `from_synthetic` makes of them, in their order.
 
     Args:
-        panel: The panel `from_panel` was called with.
-        values: Values of the shape of `panel.y`, e.g. the prediction of a network.
-        kinds: The same `kinds` as in the call of `from_panel`.
+        synthetic: The synthetic data `from_synthetic` was called with.
+        values: Values of the shape of `synthetic.y`, e.g. the prediction of a network.
+        kinds: The same `kinds` as in the call of `from_synthetic`.
 
     Returns:
         The values of the measured points of the patients of the named parts, `(len(data),)`.
     """
-    _, rows = _panel_rows(panel, kinds)
-    return np.asarray(values)[rows][panel.mask[rows]]
+    _, rows = _synthetic_rows(synthetic, kinds)
+    return np.asarray(values)[rows][synthetic.mask[rows]]
 
 
 def _trajectory_groups(
-    panel: Panel, config: DataConfig, rows: np.ndarray
+    synthetic: SyntheticData, config: DataConfig, rows: np.ndarray
 ) -> tuple[tuple[str, ...], np.ndarray]:
     """The label of every group of trajectories and the group of every trajectory.
 
     The levels of the first varying initial value with a `choice` distribution are the groups (the
-    oral dose of apixaban); a panel without one is a single group.
+    oral dose of apixaban); synthetic data without one are a single group.
     """
-    for column, name in enumerate(panel.initial_names):
+    for column, name in enumerate(synthetic.initial_names):
         if config.initial[name].kind == "choice":
-            levels = np.unique(panel.x[rows, column])
+            levels = np.unique(synthetic.x[rows, column])
             labels = tuple(f"{name} {level:g}" for level in levels)
-            return labels, np.searchsorted(levels, panel.x[rows, column])
+            return labels, np.searchsorted(levels, synthetic.x[rows, column])
     return (ALL_TRAJECTORIES,), np.zeros(len(rows), dtype=int)
 
 
-def from_panel(
-    panel: Panel, config: DataConfig, kinds: Mapping[str, str] | None = None, name: str | None = None
+def from_synthetic(
+    synthetic: SyntheticData,
+    config: DataConfig,
+    kinds: Mapping[str, str] | None = None,
+    name: str | None = None,
 ) -> FitData:
-    """The measurements of the simulated patients of a panel.
+    """The measurements of the patients of the synthetic data.
 
     A curve is one observable of one patient and a mapping is the curves of one group of patients and
     one observable; the groups are the levels of the initial value with a `choice` distribution, if
     there is one (see `_trajectory_groups`). The varying initial values are set at the start of a run
     and the covariates and the varying parameters are inputs of it; the parameters which the fit adjusts
-    (`config.fit_parameters`) are no column of the panel: they have one value for every patient, the
+    (`config.fit_parameters`) are no column of the synthetic data: they have one value for every patient, the
     fitted one. The standard deviation of a measurement is that of the error
     model of the data, which is known (zero in the regime `noise_free`), and the values without noise are
     the truth.
 
     Args:
-        panel: The patients and their measurements.
-        config: The data configuration the panel was generated with (names of the inputs, error model).
+        synthetic: The patients and their measurements.
+        config: The data configuration they were generated with (names of the inputs, error model).
         kinds: Kind of the patients of each part of the split, e.g. `{"train": "training", "valid":
             "validation"}`; the patients of a part which is not named are left out. By default every
             patient is of kind `all`, as nothing is fitted.
         name: Name of the data, by default that of the case.
     """
-    split_kind, rows = _panel_rows(panel, kinds)
-    n_obs = len(panel.y_names)
-    additive, proportional = config.noise(panel.y_names)
-    labels, group_of = _trajectory_groups(panel, config, rows)
-    kind_names = _ordered_kinds([split_kind[s] for s in panel.split[rows]])
+    split_kind, rows = _synthetic_rows(synthetic, kinds)
+    n_obs = len(synthetic.y_names)
+    additive, proportional = config.noise(synthetic.y_names)
+    labels, group_of = _trajectory_groups(synthetic, config, rows)
+    kind_names = _ordered_kinds([split_kind[s] for s in synthetic.split[rows]])
     mapping_ids: dict[tuple[int, int], int] = {}
     runs, curve_names = [], []
     curve_run, curve_observable, curve_mapping, curve_kind = [], [], [], []
     for position, row in enumerate(rows):
-        values = dict(zip(panel.x_names, panel.x[row], strict=True))
-        inputs = {n: float(values[n]) for n in panel.parameter_names}
-        changes = {n: float(values[n]) for n in panel.initial_names}
-        runs.append(Run(inputs, changes, float(panel.times[0])))
+        values = dict(zip(synthetic.x_names, synthetic.x[row], strict=True))
+        inputs = {n: float(values[n]) for n in synthetic.parameter_names}
+        changes = {n: float(values[n]) for n in synthetic.initial_names}
+        runs.append(Run(inputs, changes, float(synthetic.times[0])))
         label = int(group_of[position])
-        kind = kind_names.index(split_kind[str(panel.split[row])])
-        for k, observable in enumerate(panel.y_names):
+        kind = kind_names.index(split_kind[str(synthetic.split[row])])
+        for k, observable in enumerate(synthetic.y_names):
             mapping = mapping_ids.setdefault((label, k), len(mapping_ids))
             curve_run.append(position)
             curve_observable.append(k)
@@ -260,18 +267,18 @@ def from_panel(
             curve_names.append(f"patient {row} | {observable}")
     mapping_keys = sorted(mapping_ids, key=mapping_ids.get)
     # the points which were measured
-    present = panel.mask[rows]
+    present = synthetic.mask[rows]
     patient, step, observable = np.nonzero(present)
-    values = panel.y[rows][present]
-    truth = panel.y_clean[rows][present]
+    values = synthetic.y[rows][present]
+    truth = synthetic.y_clean[rows][present]
     return FitData(
         name=name or config.name,
         simulated=True,
-        observables=tuple(panel.y_names),
+        observables=tuple(synthetic.y_names),
         labels=labels,
         kinds=kind_names,
         runs=tuple(runs),
-        mappings=tuple(panel.y_names[k] for _, k in mapping_keys),
+        mappings=tuple(synthetic.y_names[k] for _, k in mapping_keys),
         mapping_label=np.asarray([label for label, _ in mapping_keys], dtype=int),
         curve_names=tuple(curve_names),
         curve_run=np.asarray(curve_run, dtype=int),
@@ -280,7 +287,7 @@ def from_panel(
         curve_kind=np.asarray(curve_kind, dtype=int),
         curve_weight=np.ones(len(curve_run)),
         curve=(patient * n_obs + observable).astype(np.int32),
-        time=panel.times[step],
+        time=synthetic.times[step],
         value=values,
         sd=additive[observable] + proportional[observable] * np.abs(truth),
         truth=truth,

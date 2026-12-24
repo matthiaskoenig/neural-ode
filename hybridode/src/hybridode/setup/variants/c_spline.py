@@ -12,7 +12,7 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.blocks.error_model import error_model
 from hybridode.setup.blocks.mlp import mlp
 from hybridode.setup.blocks.scaling import Scaler, output_scaler
@@ -41,19 +41,19 @@ class Spline(PredictorBase):
     scale_out: Scaler
 
     @classmethod
-    def create(cls, panel: Panel, config: NetworkConfig, key: jax.Array) -> "Spline":
-        """A network with random weights, scaled to the training patients of the panel."""
-        train = panel.subset("train")
-        time_range = (float(panel.times[0]), float(panel.times[-1]))
-        time_step = float(np.min(np.diff(panel.times)))
+    def create(cls, synthetic: SyntheticData, config: NetworkConfig, key: jax.Array) -> "Spline":
+        """A network with random weights, scaled to the training patients of the synthetic data."""
+        train = synthetic.subset("train")
+        time_range = (float(synthetic.times[0]), float(synthetic.times[-1]))
+        time_step = float(np.min(np.diff(synthetic.times)))
         return cls(
             knots=_knots(time_range, time_step, config.basis_functions),
             time_range=time_range,
             time_step=time_step,
-            scale_in=Scaler.fit(train.x, panel.log_x),
+            scale_in=Scaler.fit(train.x, synthetic.log_x),
             network=mlp(
                 train.x.shape[1],
-                config.basis_functions * len(panel.y_names),
+                config.basis_functions * len(synthetic.y_names),
                 config.width,
                 config.depth,
                 config.activation,
@@ -117,10 +117,10 @@ def _ratio(numerator: jax.Array, denominator: jax.Array) -> jax.Array:
     return jnp.where(nonzero, numerator / jnp.where(nonzero, denominator, 1.0), 0.0)
 
 
-def build(data: DataConfig, learning: LearningConfig, panel: Panel) -> TrainedModel:
+def build(data: DataConfig, learning: LearningConfig, synthetic: SyntheticData) -> TrainedModel:
     """The untrained model of variant C, with the initial weights of the training seed."""
     key = jax.random.PRNGKey(training_seed(data, learning))
-    network = Spline.create(panel, learning.network, key)
+    network = Spline.create(synthetic, learning.network, key)
     return TrainedModel(predictor=network, error=error_model(data, learning, network.scale_out.scale))
 
 

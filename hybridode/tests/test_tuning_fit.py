@@ -12,7 +12,7 @@ import pytest
 from matplotlib.figure import Figure
 
 from hybridode.data.config import ConfigError, DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.evaluation.information import mean_nll, sigma_of
 from hybridode.setup.blocks.error_model import FLOOR, ErrorModel, error_model
 from hybridode.setup.blocks.metrics import HALF_LOG_2PI
@@ -40,9 +40,11 @@ def test_gaussian_nll() -> None:
     assert grad[2] == 0 and jnp.all(jnp.isfinite(grad))
 
 
-def test_the_training_nll_and_the_evaluated_nll_differ_by_the_constant_only(small_panel: Panel) -> None:
+def test_the_training_nll_and_the_evaluated_nll_differ_by_the_constant_only(
+    small_synthetic: SyntheticData,
+) -> None:
     """One formula for both: the loss leaves out `0.5 ln(2 pi)` (Table 2.1), the evaluation keeps it."""
-    part = small_panel.subset("test")
+    part = small_synthetic.subset("test")
     rng = np.random.default_rng(0)
     prediction = part.y_clean * (1 + 0.1 * rng.standard_normal(part.y_clean.shape))
     additive, proportional = np.full(len(part.y_names), 0.03), np.full(len(part.y_names), 0.07)
@@ -284,7 +286,7 @@ def test_learning_curve(tmp_path: Path, drawn: dict[str, Figure]) -> None:
 
 
 def test_mean_squared_error_loss(small_config: DataConfig, tmp_path: Path) -> None:
-    """With the mean squared error the network learns the panel, the error model is not trained."""
+    """With the mean squared error the network learns the synthetic data, the error model is not trained."""
     path = write_network(tmp_path, loss='"mse"', adam_steps=300, lbfgs_steps=20, eval_every=50, batch_size=16)
     run = train(small_config, read_learning_config(path), variant="b_simple_nn")
     metrics = json.loads((run / "metrics.json").read_text())

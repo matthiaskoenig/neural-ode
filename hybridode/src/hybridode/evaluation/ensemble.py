@@ -52,9 +52,9 @@ def evaluate_ensemble(
     metrics = [json.loads((directory / "metrics.json").read_text()) for directory in directories]
     if any(TEST not in entry for entry in metrics):
         raise ValueError("every run of an ensemble must be evaluated first (hybridode evaluate)")
-    data, _, panel, _ = load_run(directories[0])
-    parts = {name: panel.subset(name) for name in (TRAIN, TEST)}
-    times = jnp.asarray(panel.times)
+    data, _, synthetic, _ = load_run(directories[0])
+    parts = {name: synthetic.subset(name) for name in (TRAIN, TEST)}
+    times = jnp.asarray(synthetic.times)
     predictions = {name: [] for name in parts}
     for directory in directories:
         _, _, _, network = load_run(directory)

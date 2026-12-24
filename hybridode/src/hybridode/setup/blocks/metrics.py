@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 
-from hybridode.data.dataset import TEST, Panel
+from hybridode.data.dataset import TEST, SyntheticData
 
 #: the constant of the Gaussian log-density, `0.5 ln(2 pi)`: the training loss leaves it out
 #: (`02-model_setup.md` Table 2.1, it changes no gradient), the evaluation keeps it, because a held-out
@@ -141,9 +141,9 @@ def coverage(
     return {f"coverage_{width:g}sd": float(np.mean(z <= width)) for width in widths}
 
 
-def panel_metrics(
+def prediction_metrics(
     prediction: np.ndarray,
-    panel: Panel,
+    synthetic: SyntheticData,
     floors: np.ndarray | None = None,
     sigma: np.ndarray | None = None,
     scale: np.ndarray | None = None,
@@ -153,9 +153,9 @@ def panel_metrics(
     """Errors of the predictions of the patients of one part of the split, per observable.
 
     Args:
-        prediction: Predictions of the shape of `panel.y`.
-        panel: The patients which were predicted, all of one part of the split
-            (`Panel.subset`), so that the result says on which part it was computed.
+        prediction: Predictions of the shape of `synthetic.y`.
+        synthetic: The patients which were predicted, all of one part of the split
+            (`SyntheticData.subset`), so that the result says on which part it was computed.
         floors: Smallest measurement of every observable `(n_observables,)` which enters the fold
             errors; without it they are not computed.
         sigma: Standard deviation of every measurement under an error model, of the shape of
@@ -163,7 +163,7 @@ def panel_metrics(
         scale: Standard deviation of every observable `(n_observables,)` which `nrmse_truth` and
             `r2_truth` relate to, normally that of the population (`data.dataset.population_scale`), so that
             the numbers of different parts of the split are comparable; by default the standard
-            deviation of the simulated values of the patients of `panel`.
+            deviation of the simulated values of the patients of `synthetic`.
         factors: The factors of the shares within a fold error, needed with `floors`.
         widths: The widths of the coverage, in standard deviations, needed with `sigma`.
 
@@ -179,21 +179,21 @@ def panel_metrics(
         `fold` (see `fold_errors`), with `sigma` also the shares within one and two standard deviations.
 
     Raises:
-        ValueError: The panel holds patients of more than one part of the split, or `floors` come without
-            `factors` or `sigma` without `widths`.
+        ValueError: The synthetic data hold patients of more than one part of the split, or `floors` come
+            without `factors` or `sigma` without `widths`.
     """
     if (floors is not None and factors is None) or (sigma is not None and widths is None):
         raise ValueError("the fold errors need `factors` and the coverage needs `widths`")
-    parts = np.unique(panel.split)
+    parts = np.unique(synthetic.split)
     if len(parts) != 1:
         raise ValueError(f"the patients of one part of the split are needed, not {parts.tolist()}")
     observables = {}
-    for k, name in enumerate(panel.y_names):
-        truth, mask = panel.y_clean[..., k], panel.mask[..., k]
+    for k, name in enumerate(synthetic.y_names):
+        truth, mask = synthetic.y_clean[..., k], synthetic.mask[..., k]
         spread = None if scale is None else scale[k]
         observables[name] = {
-            "rmse_data": rmse(prediction[..., k], panel.y[..., k], mask),
-            "mae_data": mae(prediction[..., k], panel.y[..., k], mask),
+            "rmse_data": rmse(prediction[..., k], synthetic.y[..., k], mask),
+            "mae_data": mae(prediction[..., k], synthetic.y[..., k], mask),
             "rmse_truth": rmse(prediction[..., k], truth, mask),
             "mae_truth": mae(prediction[..., k], truth, mask),
             "truth_std": float(np.std(truth[mask])) if scale is None else float(scale[k]),
@@ -209,13 +209,15 @@ def panel_metrics(
         }
         if floors is not None:
             observables[name]["fold"] = fold_errors(
-                prediction[..., k], panel.y[..., k], mask, float(floors[k]), factors
+                prediction[..., k], synthetic.y[..., k], mask, float(floors[k]), factors
             )
         if sigma is not None:
-            observables[name] |= coverage(prediction[..., k], panel.y[..., k], sigma[..., k], mask, widths)
+            observables[name] |= coverage(
+                prediction[..., k], synthetic.y[..., k], sigma[..., k], mask, widths
+            )
     return {
         "split": str(parts[0]),
-        "n_subjects": len(panel.x),
+        "n_subjects": len(synthetic.x),
         "optimistic": str(parts[0]) != TEST,
         "observables": observables,
     }

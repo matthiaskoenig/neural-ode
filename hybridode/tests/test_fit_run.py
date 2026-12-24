@@ -33,11 +33,11 @@ def test_with_the_rates_as_inputs_there_is_nothing_to_fit_and_a_reference_run_is
     record = json.loads((run / "run.json").read_text())["fit"]
     assert record["estimates"] == {} and record["starts"] == 0 and record["recovery"] is None
     assert (run / "validation.json").is_file() and not (run / COVARIANCE_FILE).exists()
-    _, _, panel, model = load(run)
+    _, _, synthetic, model = load(run)
     assert model.predictor.p_fit.shape == (0,)
     # the known inputs are columns of the patients: the model reproduces the simulation of the data
-    predicted = np.asarray(model.predictor.predict(panel.times, panel.x))
-    np.testing.assert_allclose(predicted, panel.y_clean, rtol=1e-3, atol=1e-6)
+    predicted = np.asarray(model.predictor.predict(synthetic.times, synthetic.x))
+    np.testing.assert_allclose(predicted, synthetic.y_clean, rtol=1e-3, atol=1e-6)
 
 
 def test_the_reference_run_is_not_fitted_even_where_the_rates_could_be(lotka_config: DataConfig) -> None:
@@ -47,8 +47,8 @@ def test_the_reference_run_is_not_fitted_even_where_the_rates_could_be(lotka_con
     record = json.loads((run / "run.json").read_text())["fit"]
     assert record["estimates"] == {} and record["starts"] == 0 and record["recovery"] is None
     assert not (run / COVARIANCE_FILE).exists()
-    _, _, panel, model = load(run)
+    _, _, synthetic, model = load(run)
     # the weights are the values of the model for the rates, which no column of the patients holds
     np.testing.assert_allclose(np.asarray(model.predictor.p_fit), [1.3, 0.9, 0.8, 1.8])
-    predicted = np.asarray(model.predictor.predict(panel.times, panel.x))
-    np.testing.assert_allclose(predicted, panel.y_clean, rtol=1e-3, atol=1e-6)
+    predicted = np.asarray(model.predictor.predict(synthetic.times, synthetic.x))
+    np.testing.assert_allclose(predicted, synthetic.y_clean, rtol=1e-3, atol=1e-6)

@@ -6,13 +6,13 @@ inputs `x`. What it has in common with the networks is that its arrays are the w
 parameters `p_fit` are the only differentiable leaves, the constants of the model `p_fixed` are a numpy array
 and are left alone like every constant. A model without fitted parameters (`p_fit` empty) has no weights.
 
-There is one simulation for the panel (`MechanisticModel`, the patients) and for the data of a fit
+There is one simulation for the synthetic data (`MechanisticModel`, the patients) and for the data of a fit
 (`Predictor`, the runs of a `FitData`): `simulate_columns` runs the ODE system and reads the observed
 columns, which are the outputs of the model or, for a quantity which is no output (the amounts of
 the full state), the states.
 
 The runs of the data are grouped by what makes their simulation the same compiled function: the names of
-what they set, the start and the times of their points. The patients of a panel are one group and are
+what they set, the start and the times of their points. The patients of synthetic data are one group and are
 simulated in batches with `jax.vmap`; the treatment groups of studies have their own times, so a group is
 usually one run, and a function is compiled for each. The result is a differentiable function of the values
 of the fitted inputs of the model, which the fit and the profiles differentiate.
@@ -30,9 +30,9 @@ import numpy as np
 from sbml2jax.model import JaxModel, Segment, SolverSettings
 
 from hybridode.data.config import ConfigError, DataConfig, Numerics
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.data.fitdata import FitData
-from hybridode.data.simulate import panel_model
+from hybridode.data.simulate import mechanistic_model
 from hybridode.setup.config import LearningConfig
 from hybridode.setup.variants.base import PredictorBase, TrainedModel, VariantSpec
 
@@ -225,9 +225,10 @@ class Predictor:
 class MechanisticModel(PredictorBase):
     """The ODE system of the model with the fitted parameters, which predicts the measured observables.
 
-    A patient's row `x` is its initial values and its covariates and varying parameters, as in the panel. The
-    initial values are set at the first time, the others are set in the model, and the fitted parameters keep
-    their fitted value whatever the row says: A estimates one value for them, and they are no column.
+    A patient's row `x` is its initial values and its covariates and varying parameters, as in the synthetic
+    data. The initial values are set at the first time, the others are set in the model, and the fitted
+    parameters keep their fitted value whatever the row says: A estimates one value for them, and they are no
+    column.
 
     Attributes:
         p_fit: The values of the fitted parameters, the only weights of A (empty if nothing is fitted).
@@ -249,7 +250,7 @@ class MechanisticModel(PredictorBase):
     def create(
         cls,
         data: DataConfig,
-        panel: Panel,
+        synthetic: SyntheticData,
         estimates: dict[str, float],
         model: JaxModel | None = None,
     ) -> "MechanisticModel":
@@ -257,22 +258,24 @@ class MechanisticModel(PredictorBase):
 
         Args:
             data: The case.
-            panel: The patients, whose inputs `x` the model is asked for.
+            synthetic: The patients, whose inputs `x` the model is asked for.
             estimates: The fitted values of the parameters by id; they are the weights, in this order.
             model: The mechanistic model, by default the one of `data`.
 
         Raises:
-            ValueError: A fitted parameter is a column of the panel, or the panel observes a quantity which
-                the model does not have.
+            ValueError: A fitted parameter is a column of the synthetic data, or they observe a quantity
+                which the model does not have.
         """
-        model = panel_model(data) if model is None else model
+        model = mechanistic_model(data) if model is None else model
         module = model.module
-        varying = panel.x_names[panel.n_initial :]
+        varying = synthetic.x_names[synthetic.n_initial :]
         both = sorted(set(varying) & set(estimates))
         if both:
-            raise ValueError(f"{both} are columns of the panel and fitted: a fitted parameter is one value")
+            raise ValueError(
+                f"{both} are columns of the synthetic data and fitted: a fitted parameter is one value"
+            )
         # the columns of x after the initial values, which set an input of the model, and which input
-        inputs = tuple((panel.n_initial + k, module.INPUTS.index(name)) for k, name in enumerate(varying))
+        inputs = tuple((synthetic.n_initial + k, module.INPUTS.index(name)) for k, name in enumerate(varying))
         return cls(
             p_fit=jnp.asarray(list(estimates.values()), dtype=float),
             p_fixed=np.asarray(model.p),
@@ -280,9 +283,9 @@ class MechanisticModel(PredictorBase):
             module=module,
             settings=solver_settings(data.numerics),
             fit_index=tuple(module.INPUTS.index(name) for name in estimates),
-            initial_names=tuple(panel.x_names[: panel.n_initial]),
+            initial_names=tuple(synthetic.x_names[: synthetic.n_initial]),
             inputs=inputs,
-            columns=tuple(column_code(module, name) for name in panel.y_names),
+            columns=tuple(column_code(module, name) for name in synthetic.y_names),
         )
 
     @property
@@ -305,7 +308,7 @@ class MechanisticModel(PredictorBase):
         """The curves of the patients `x` `(n_subjects, n_inputs)` at the increasing `times`.
 
         Returns:
-            `(n_subjects, n_times, n_observables)`, the observables in the order of the panel.
+            `(n_subjects, n_times, n_observables)`, the observables in the order of the synthetic data.
         """
         return jax.vmap(lambda row: self._curve(times, row))(x)
 
@@ -326,16 +329,16 @@ def locate_model(data: DataConfig, record: dict) -> DataConfig:
 def case_model(data: DataConfig, record: dict) -> JaxModel | None:
     """The mechanistic model of a run, or `None` if its file is not found."""
     try:
-        return panel_model(locate_model(data, record))
+        return mechanistic_model(locate_model(data, record))
     except ConfigError:
         return None
 
 
-def build(data: DataConfig, _learning: LearningConfig | None, panel: Panel) -> TrainedModel:
+def build(data: DataConfig, _learning: LearningConfig | None, synthetic: SyntheticData) -> TrainedModel:
     """Variant A before the fit: the model with every fitted parameter at its value in the SBML model."""
-    model = panel_model(data)
+    model = mechanistic_model(data)
     start = {name: float(model.p[model.module.INPUTS.index(name)]) for name in data.fit_parameters}
-    return TrainedModel(predictor=MechanisticModel.create(data, panel, start, model), error=None)
+    return TrainedModel(predictor=MechanisticModel.create(data, synthetic, start, model), error=None)
 
 
 SPEC = VariantSpec(

@@ -235,8 +235,8 @@ def plot_residual_boxplot(path: Path, data: FitData, prediction: np.ndarray, tit
 def select_runs(data: FitData, n: int, kind: str | None = None) -> np.ndarray:
     """`n` simulations of the data, spread over what is set first, as the columns of a figure of curves.
 
-    A simulation is a patient of a panel or a treatment group of a study; they are ordered by the first value
-    which is set at their start, which is the dose for a patient of a panel. Only those with a curve of
+    A simulation is a synthetic patient or a treatment group of a study; they are ordered by the first value
+    which is set at their start, which is the dose for a synthetic patient. Only those with a curve of
     the kind are taken, all of them if there are fewer than `n`; the number of observables is never
     limited, a figure of time courses has all of them as rows.
 

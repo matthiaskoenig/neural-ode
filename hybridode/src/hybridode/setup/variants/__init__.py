@@ -1,7 +1,7 @@
 """The models of the variants, one module each, and the registry of what each variant is."""
 
 from hybridode.data.config import DataConfig
-from hybridode.data.dataset import Panel
+from hybridode.data.dataset import SyntheticData
 from hybridode.setup.config import VARIANTS, LearningConfig, check_variant
 from hybridode.setup.variants import a_mechanistic, b_simple_nn, c_spline, d_neural_ode, e_latent_ode
 from hybridode.setup.variants.base import TrainedModel, VariantSpec
@@ -22,7 +22,7 @@ PLANNED: tuple[str, ...] = tuple(name for name in VARIANTS if name not in REGIST
 def build(
     data: DataConfig,
     learning: LearningConfig | None,
-    panel: Panel,
+    synthetic: SyntheticData,
     variant: str = "b_simple_nn",
 ) -> TrainedModel:
     """The untrained model of a run, with the initial weights of the training seed (A: the SBML values).
@@ -33,13 +33,13 @@ def build(
     Args:
         data: What is learned.
         learning: The network and its training.
-        panel: The data, which the scaling of the network is fitted to.
+        synthetic: The data, which the scaling of the network is fitted to.
         variant: One of `config.IMPLEMENTED`: how the network is used, or `a_mechanistic`.
 
     Raises:
         ConfigError: The variant does not exist or is not implemented.
     """
-    return REGISTRY[check_variant(variant)].build(data, learning, panel)
+    return REGISTRY[check_variant(variant)].build(data, learning, synthetic)
 
 
 __all__ = ["MECHANISTIC", "PLANNED", "REGISTRY", "SURROGATES", "TrainedModel", "VariantSpec", "build"]

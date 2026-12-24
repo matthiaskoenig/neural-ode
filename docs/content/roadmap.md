@@ -33,7 +33,7 @@ One new module, `hybridode/`, which puts the networks into the model; its source
 - [x] Variant C, SimpleNN with splines: the same network predicts the coefficients of a spline curve, see [C](models/c-spline.md)
 - [x] Variant D, NeuralODE: the network is the right-hand side of an ODE whose state are the observables, solved with diffrax and trained through the solver
 - [x] Variant E, LatentODE: an ODE on a hidden state with a fixed start, decoder
-- [ ] Comparison of A to E on the same panel
+- [ ] Comparison of A to E on the same synthetic data
 - [ ] Prerequisite of the hybrid variants: a test that every hybrid model equals the mechanistic model at initialization
 - [ ] Variant F, algebraic equation proxy: a network maps the plasma concentration to PT, INR, aPTT, mPT and anti-Xa, replacing the Emax and linear laws
 - [ ] Variant G, differential equation proxy (UDE), covariates: a network maps renal function, cirrhosis, body weight and age to scaling factors of the renal and hepatic clearance, evaluated once before the simulation

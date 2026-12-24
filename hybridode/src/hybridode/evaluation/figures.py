@@ -15,7 +15,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from scipy.stats import norm
 
-from hybridode.data.dataset import TEST, Panel
+from hybridode.data.dataset import TEST, SyntheticData
 from hybridode.evaluation.pkpd_metrics import auc
 from hybridode.setup.blocks.metrics import nan_mean
 from hybridode.setup.blocks.plotting import (
@@ -46,52 +46,54 @@ def _grid(n: int, columns: int = 3) -> tuple[Figure, np.ndarray]:
     return figure, axes
 
 
-def patient_errors(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
+def patient_errors(synthetic: SyntheticData, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
     """The error of every patient against the truth at the measured points, `(n_subjects, n_observables)`.
 
     The root mean squared difference of the prediction and the values without noise over the measured
     points of the patient, relative to the spread of the population (`nan` where nothing was measured).
     """
-    squared = np.where(panel.mask, (prediction - panel.y_clean) ** 2, np.nan)
+    squared = np.where(synthetic.mask, (prediction - synthetic.y_clean) ** 2, np.nan)
     return np.sqrt(nan_mean(squared, axis=1)) / scale
 
 
-def extreme_rows(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
+def extreme_rows(synthetic: SyntheticData, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
     """The rows of the patients with the smallest, the median and the largest error, in this order."""
-    error = nan_mean(patient_errors(panel, prediction, scale), axis=1)
+    error = nan_mean(patient_errors(synthetic, prediction, scale), axis=1)
     order = np.argsort(np.where(np.isfinite(error), error, np.inf))
     n = int(np.isfinite(error).sum())
     return order[[0, (n - 1) // 2, n - 1]]
 
 
-def plot_error_over_time(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
+def plot_error_over_time(path: Path, synthetic: SyntheticData, prediction: np.ndarray, title: str) -> None:
     """The error at each sampling time, from the measured points of the patients, with the noise.
 
     The line of the noise is the error of the measurements themselves against the truth, which is what a
     model without error would show at that time. A model is bad where its line leaves that one.
     """
-    for page, shown in enumerate(pages(len(panel.y_names))):
+    for page, shown in enumerate(pages(len(synthetic.y_names))):
         figure, axes = _grid(len(shown))
         for axis, k in zip(axes.flat, shown, strict=False):
             style_axis(axis)
-            mask = panel.mask[..., k]
+            mask = synthetic.mask[..., k]
             with np.errstate(invalid="ignore"):
                 model = np.sqrt(
-                    nan_mean(np.where(mask, (prediction[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+                    nan_mean(np.where(mask, (prediction[..., k] - synthetic.y[..., k]) ** 2, np.nan), axis=0)
                 )
                 noise = np.sqrt(
-                    nan_mean(np.where(mask, (panel.y_clean[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+                    nan_mean(
+                        np.where(mask, (synthetic.y_clean[..., k] - synthetic.y[..., k]) ** 2, np.nan), axis=0
+                    )
                 )
             axis.plot(
-                panel.times,
+                synthetic.times,
                 noise,
                 color=MECHANISTIC,
                 linestyle="--",
                 linewidth=1.4,
                 label="noise (generating model)",
             )
-            axis.plot(panel.times, model, color=NETWORK, linewidth=1.6, label="model")
-            axis.set_title(panel.y_names[k], fontsize=8, color=INK, loc="left")
+            axis.plot(synthetic.times, model, color=NETWORK, linewidth=1.6, label="model")
+            axis.set_title(synthetic.y_names[k], fontsize=8, color=INK, loc="left")
             axis.set_xlabel("time", fontsize=8, color=INK)
         axes[0, 0].set_ylabel("RMSE against the data", fontsize=8, color=INK)
         axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)
@@ -100,23 +102,23 @@ def plot_error_over_time(path: Path, panel: Panel, prediction: np.ndarray, title
 
 
 def plot_error_by_input(
-    path: Path, panel: Panel, prediction: np.ndarray, scale: np.ndarray, title: str
+    path: Path, synthetic: SyntheticData, prediction: np.ndarray, scale: np.ndarray, title: str
 ) -> None:
     """The error of every patient against the truth over each input: where in the inputs the model is wrong.
 
     A point is a patient, the line the median in four groups of equal size; the error is relative to the
     spread of the population. A rise at the edge of an input is a model which does not reach its extremes.
     """
-    for page, shown in enumerate(pages(len(panel.y_names))):
-        errors = patient_errors(panel, prediction, scale)
-        n_inputs = len(panel.x_names)
+    for page, shown in enumerate(pages(len(synthetic.y_names))):
+        errors = patient_errors(synthetic, prediction, scale)
+        n_inputs = len(synthetic.x_names)
         figure = Figure(figsize=(2.3 * n_inputs + 0.8, 1.9 * len(shown) + 1.0), layout="constrained")
         axes = figure.subplots(len(shown), n_inputs, squeeze=False)
         for i, k in enumerate(shown):
             for j in range(n_inputs):
                 axis = axes[i, j]
                 style_axis(axis)
-                x, y = panel.x[:, j], errors[:, k]
+                x, y = synthetic.x[:, j], errors[:, k]
                 good = np.isfinite(y)
                 axis.scatter(x[good], y[good], s=7, color=NETWORK, alpha=0.5, linewidths=0)
                 order = np.argsort(x[good])
@@ -128,17 +130,22 @@ def plot_error_by_input(
                             color=MECHANISTIC,
                             linewidth=2,
                         )
-                if panel.log_x[j]:
+                if synthetic.log_x[j]:
                     axis.set_xscale("log")
                 if i == len(shown) - 1:
-                    axis.set_xlabel(panel.x_names[j], fontsize=8, color=INK)
-            axes[i, 0].set_ylabel(f"{panel.y_names[k]}\nerror / spread", fontsize=8, color=INK)
+                    axis.set_xlabel(synthetic.x_names[j], fontsize=8, color=INK)
+            axes[i, 0].set_ylabel(f"{synthetic.y_names[k]}\nerror / spread", fontsize=8, color=INK)
         figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
         save_figure(figure, page_path(path, page))
 
 
 def plot_calibration(
-    path: Path, panel: Panel, prediction: np.ndarray, sigma: np.ndarray, title: str, levels: int = 20
+    path: Path,
+    synthetic: SyntheticData,
+    prediction: np.ndarray,
+    sigma: np.ndarray,
+    title: str,
+    levels: int = 20,
 ) -> dict[str, float]:
     """The share of the measurements inside an interval of the error model against the nominal share.
 
@@ -148,8 +155,8 @@ def plot_calibration(
 
     Args:
         path: File of the figure.
-        panel: The patients.
-        prediction: Predictions of the shape of `panel.y`.
+        synthetic: The patients.
+        prediction: Predictions of the shape of `synthetic.y`.
         sigma: The standard deviation of the error model of every prediction, of its shape.
         title: Title of the figure.
         levels: How many probabilities are checked.
@@ -164,13 +171,13 @@ def plot_calibration(
     style_axis(axis)
     axis.plot([0, 1], [0, 1], color=MUTED, linewidth=1.0)
     distance = {}
-    for k in range(len(panel.y_names)):
+    for k in range(len(synthetic.y_names)):
         color, style = COLORS[k % len(COLORS)], LINE_STYLES[(k // len(COLORS)) % len(LINE_STYLES)]
-        mask = panel.mask[..., k]
-        ratio = np.abs(panel.y[..., k] - prediction[..., k])[mask] / sigma[..., k][mask]
+        mask = synthetic.mask[..., k]
+        ratio = np.abs(synthetic.y[..., k] - prediction[..., k])[mask] / sigma[..., k][mask]
         empirical = np.asarray([np.mean(ratio <= level) for level in z])
-        axis.plot(nominal, empirical, color=color, linestyle=style, linewidth=1.5, label=panel.y_names[k])
-        distance[panel.y_names[k]] = float(np.mean(np.abs(empirical - nominal)))
+        axis.plot(nominal, empirical, color=color, linestyle=style, linewidth=1.5, label=synthetic.y_names[k])
+        distance[synthetic.y_names[k]] = float(np.mean(np.abs(empirical - nominal)))
     axis.set_xlabel("probability of the interval", fontsize=8, color=INK)
     axis.set_ylabel("share of the measurements inside", fontsize=8, color=INK)
     axis.set_aspect("equal")
@@ -180,17 +187,17 @@ def plot_calibration(
     return distance
 
 
-def plot_pkpd_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
+def plot_pkpd_parity(path: Path, synthetic: SyntheticData, prediction: np.ndarray, title: str) -> None:
     """AUC, Cmax and tmax of the predicted curve against those of the simulated one, one point per patient."""
-    for page, shown in enumerate(pages(len(panel.y_names))):
+    for page, shown in enumerate(pages(len(synthetic.y_names))):
         figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
         axes = figure.subplots(len(shown), 3, squeeze=False)
         for i, k in enumerate(shown):
-            predicted, truth = prediction[..., k], panel.y_clean[..., k]
+            predicted, truth = prediction[..., k], synthetic.y_clean[..., k]
             pairs = (
-                ("AUC", auc(panel.times, truth), auc(panel.times, predicted)),
+                ("AUC", auc(synthetic.times, truth), auc(synthetic.times, predicted)),
                 ("Cmax", truth.max(axis=-1), predicted.max(axis=-1)),
-                ("tmax", panel.times[truth.argmax(axis=-1)], panel.times[predicted.argmax(axis=-1)]),
+                ("tmax", synthetic.times[truth.argmax(axis=-1)], synthetic.times[predicted.argmax(axis=-1)]),
             )
             for j, (label, true, hat) in enumerate(pairs):
                 axis = axes[i, j]
@@ -198,7 +205,7 @@ def plot_pkpd_parity(path: Path, panel: Panel, prediction: np.ndarray, title: st
                 low, high = min(true.min(), hat.min()), max(true.max(), hat.max())
                 axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
                 axis.scatter(true, hat, s=8, color=NETWORK, alpha=0.6, linewidths=0)
-                axis.set_title(f"{panel.y_names[k]}: {label}", fontsize=8, color=INK, loc="left")
+                axis.set_title(f"{synthetic.y_names[k]}: {label}", fontsize=8, color=INK, loc="left")
                 if i == len(shown) - 1:
                     axis.set_xlabel("simulated", fontsize=8, color=INK)
                 if j == 0:
@@ -342,7 +349,7 @@ def plot_latent_inputs(
     return r2
 
 
-def field_values(network, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
+def field_values(network, synthetic: SyntheticData) -> tuple[np.ndarray, np.ndarray]:
     """The derivative of the simulated curves and the field of a Neural ODE at their values, in its own units.
 
     The units are those of the network: observables standardized with its scaling, time scaled to the data
@@ -350,15 +357,15 @@ def field_values(network, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
 
     Args:
         network: A `NeuralODE`, whose state is the observables.
-        panel: The patients.
+        synthetic: The patients.
 
     Returns:
         Both as `(n_points, n_observables)`, `true` and `learned`.
     """
     start, end = network.time_range
-    tau = jnp.asarray((panel.times - start) / (end - start))
-    states = jax.vmap(jax.vmap(network.scale_out))(jnp.asarray(panel.y_clean))
-    field_x = jax.vmap(network.field_inputs)(jnp.asarray(panel.x))
+    tau = jnp.asarray((synthetic.times - start) / (end - start))
+    states = jax.vmap(jax.vmap(network.scale_out))(jnp.asarray(synthetic.y_clean))
+    field_x = jax.vmap(network.field_inputs)(jnp.asarray(synthetic.x))
     true = np.gradient(np.asarray(states), np.asarray(tau), axis=1)
     learned = jax.vmap(lambda s, x: jax.vmap(lambda t, y: network._field(t, y, x))(tau, s))(states, field_x)
     n = states.shape[-1]
@@ -441,7 +448,7 @@ def plot_seed_spread(path: Path, runs: Sequence[Path], title: str) -> None:
 
 def plot_violations(
     path: Path,
-    panel: Panel,
+    synthetic: SyntheticData,
     prediction: np.ndarray,
     found: Sequence,
     terms,
@@ -455,8 +462,8 @@ def plot_violations(
 
     Args:
         path: The file.
-        panel: The test patients.
-        prediction: The predictions of the shape of `panel.y`.
+        synthetic: The test patients.
+        prediction: The predictions of the shape of `synthetic.y`.
         found: The violations (`surrogates.violations`), the worst first; the first `max_shown` are drawn.
         terms: The mass balance of the patients (`surrogates.balance_terms`), or `None`.
         max_shown: How many violations are drawn at most.
@@ -473,15 +480,15 @@ def plot_violations(
         style_axis(axis)
         row = violation.row
         if violation.kind == "mass_balance":
-            hat, truth = terms.amount(prediction)[row], terms.amount(panel.y_clean)[row]
+            hat, truth = terms.amount(prediction)[row], terms.amount(synthetic.y_clean)[row]
             axis.axhline(terms.total[row], color=MUTED, linewidth=1.0, label="dose")
             label = "mass balance"
         else:
-            k = panel.y_names.index(violation.observable)
-            hat, truth = prediction[row, :, k], panel.y_clean[row, :, k]
+            k = synthetic.y_names.index(violation.observable)
+            hat, truth = prediction[row, :, k], synthetic.y_clean[row, :, k]
             label = f"{violation.observable}, {violation.kind.replace('_', ' ')}"
-        axis.plot(panel.times, truth, color=MECHANISTIC, linestyle="--", linewidth=1.4, label="truth")
-        axis.plot(panel.times, hat, color=NETWORK, linewidth=1.6, label="model")
+        axis.plot(synthetic.times, truth, color=MECHANISTIC, linestyle="--", linewidth=1.4, label="truth")
+        axis.plot(synthetic.times, hat, color=NETWORK, linewidth=1.6, label="model")
         axis.set_title(f"patient {row}: {label}", fontsize=8, color=INK, loc="left")
         axis.set_xlabel("time", fontsize=8, color=INK)
     axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)

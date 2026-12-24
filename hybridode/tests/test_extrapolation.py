@@ -9,8 +9,8 @@ import numpy as np
 import pytest
 
 from hybridode.data.config import ConfigError, DataConfig, read_data_config
-from hybridode.data.dataset import Panel, population_scale
-from hybridode.data.simulate import panel_model
+from hybridode.data.dataset import SyntheticData, population_scale
+from hybridode.data.simulate import mechanistic_model
 from hybridode.evaluation.extrapolation import extrapolation_metrics, extrapolation_times
 from hybridode.evaluation.protocol import read_protocol
 from hybridode.setup.variants.a_mechanistic import MechanisticModel
@@ -27,8 +27,8 @@ class _Scaled:
 
 
 @pytest.fixture(scope="module")
-def truth_model(small_config: DataConfig, small_panel: Panel) -> MechanisticModel:
-    return MechanisticModel.create(small_config, small_panel, {})
+def truth_model(small_config: DataConfig, small_synthetic: SyntheticData) -> MechanisticModel:
+    return MechanisticModel.create(small_config, small_synthetic, {})
 
 
 def _with_stop(small_data: Path, tmp_path: Path, stop: float) -> DataConfig:
@@ -57,12 +57,12 @@ def test_a_horizon_inside_the_window_is_refused(small_data: Path, tmp_path: Path
 
 
 def test_the_error_beyond_the_window_is_zero_for_the_truth_and_known_for_a_scaled_truth(
-    small_config: DataConfig, small_panel: Panel, truth_model: MechanisticModel
+    small_config: DataConfig, small_synthetic: SyntheticData, truth_model: MechanisticModel
 ) -> None:
-    test = small_panel.subset("test")
+    test = small_synthetic.subset("test")
     scale = population_scale(small_config)
     protocol = read_protocol()
-    generator = panel_model(small_config)
+    generator = mechanistic_model(small_config)
     exact = extrapolation_metrics(truth_model, small_config, generator, test, scale, protocol)
     assert set(exact) == set(test.y_names)
     biased = extrapolation_metrics(_Scaled(truth_model, 1.5), small_config, generator, test, scale, protocol)
@@ -77,13 +77,13 @@ def test_the_error_beyond_the_window_is_zero_for_the_truth_and_known_for_a_scale
 
 
 def test_the_spline_and_a_missing_model_file_have_no_extrapolation(
-    small_config: DataConfig, small_panel: Panel, truth_model: MechanisticModel
+    small_config: DataConfig, small_synthetic: SyntheticData, truth_model: MechanisticModel
 ) -> None:
-    test = small_panel.subset("test")
+    test = small_synthetic.subset("test")
     scale = population_scale(small_config)
     protocol = read_protocol()
     spline = _Scaled(truth_model, 1.0, "c_spline")
-    for network, generator in ((spline, panel_model(small_config)), (truth_model, None)):
+    for network, generator in ((spline, mechanistic_model(small_config)), (truth_model, None)):
         empty = extrapolation_metrics(network, small_config, generator, test, scale, protocol)
         assert all(np.isnan(value) for errors in empty.values() for value in errors.values())
 
