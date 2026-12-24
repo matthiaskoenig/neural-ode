@@ -11,14 +11,16 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
+
 from hybridode.data.config import DataConfig, override_data_config
 from hybridode.data.dataset import Panel
 from hybridode.data.io import dataset, runs_dir
 from hybridode.setup.config import LearningConfig, check_trained, override_learning_config
-from hybridode.setup.runs import new_run, update_record
+from hybridode.setup.io.runs import new_run, update_record
 from hybridode.tuning.fit import TrialTimeout
 from hybridode.tuning.numerics import check_numerics
-from hybridode.tuning.space import TuningConfig, sample
+from hybridode.tuning.space import TuningConfig, cells, plan
 from hybridode.tuning.train import train_run
 
 logger = logging.getLogger(__name__)
@@ -83,7 +85,7 @@ def run_study(
     data: DataConfig,
     learning: LearningConfig,
     tuning: TuningConfig,
-    variant: str = "b_simple_nn",
+    variant: str,
     regenerate: bool = False,
 ) -> Path:
     """Runs the trials of a study and returns its directory.
@@ -105,11 +107,12 @@ def run_study(
     check_trained(variant)
     panel = dataset(data, regenerate)
     # check the whole study before the first trial trains
-    points = sample(tuning)
+    planned = plan(tuning, variant)
+    grid = cells(tuning, variant)
     # a quantity of `[numerics]` belongs to the data file, every other to the network file
     settings = []
-    for values in points:
-        both = {**tuning.fixed, **values}
+    for trial in planned:
+        both = {**tuning.fixed, **trial.values}
         numerics = {key: value for key, value in both.items() if key.startswith("numerics.")}
         network = {key: value for key, value in both.items() if key not in numerics}
         settings.append(
@@ -134,19 +137,22 @@ def run_study(
         "variant": variant,
         "started": started.isoformat(timespec="seconds"),
         "budget": {
-            "trials": tuning.trials,
+            "trials": len(planned),
+            "trials_per_cell": tuning.trials_per_cell,
+            "cells": len(grid),
             "time_limit": tuning.time_limit,
             "sampler_seed": tuning.sampler_seed,
         },
+        "cells": [{"cell": k, "arm": arm, "values": values} for k, (arm, values) in enumerate(grid)],
         "trials": trials,
     }
-    for i, (values, (trial_data, trial_learning)) in enumerate(zip(points, settings, strict=True)):
+    for i, (trial, (trial_data, trial_learning)) in enumerate(zip(planned, settings, strict=True)):
         run = new_run(trial_data, trial_learning, variant, directory=directory / f"trial-{i:03d}")
-        update_record(run, study=tuning.name, trial=i, values=values)
+        update_record(run, study=tuning.name, trial=i, values=trial.values, cell=trial.cell, arm=trial.arm)
         entry = run_trial(run, trial_data, trial_learning, panel, variant, tuning.time_limit)
-        trials.append({"trial": i, "values": values} | entry)
+        trials.append({"trial": i, "cell": trial.cell, "arm": trial.arm, "values": trial.values} | entry)
         (directory / "study.json").write_text(json.dumps(summary, indent=2) + "\n")
-        logger.info("trial %d of %d: %s", i + 1, tuning.trials, entry["failure"] or entry["select_loss"])
+        logger.info("trial %d of %d: %s", i + 1, len(planned), entry["failure"] or entry["select_loss"])
     return directory
 
 
@@ -168,3 +174,75 @@ def best_trial(study: dict) -> dict | None:
     """The trial with the lowest selection loss of those which finished, `None` if none did."""
     finished = [trial for trial in study["trials"] if trial["status"] == "ok"]
     return min(finished, key=lambda trial: trial["select_loss"]) if finished else None
+
+
+def trial_of(study: dict, trial: int | None = None) -> dict | None:
+    """The trial with this number, or the best one of the study where none is named (`None` if none did)."""
+    return best_trial(study) if trial is None else study["trials"][trial]
+
+
+def envelope(study: dict) -> list[dict]:
+    """The best trial of every scientific cell: the lower envelope which compares the scientific values.
+
+    The mean over the nuisance values would penalize a setting whose nuisance space is harder to hit; the best
+    trial of the cell is what the setting can do when its nuisance quantities are tuned
+    (`04-model-tuning.md` 3.3).
+
+    Returns:
+        One entry per cell, in the order of the study: `cell`, `arm`, `values` (its scientific values),
+        `trials`, `failed`, and `best` (the lowest selection loss of its finished trials, `None` if none).
+    """
+    result = []
+    for cell in study.get("cells", [{"cell": 0, "arm": None, "values": {}}]):
+        mine = [trial for trial in study["trials"] if trial.get("cell", 0) == cell["cell"]]
+        losses = [trial["select_loss"] for trial in mine if trial["status"] == "ok"]
+        result.append(
+            cell
+            | {
+                "trials": len(mine),
+                "failed": sum(trial["status"] == "failed" for trial in mine),
+                "best": min(losses) if losses else None,
+            }
+        )
+    return result
+
+
+def numerics_choice(study: dict, consistency: float) -> list[dict]:
+    """The solver settings of a numerics study, each with its self-consistency and cost, and the chosen one.
+
+    The setting is decided by self-consistency against a solve at a tenth of the tolerances at a tolerable
+    number of steps, not by the lowest validation loss (`04-model-tuning.md` 4.1): a loose solver can
+    lower the loss by changing what the model is. A cell is consistent if the median over its finished
+    trials of the largest difference is at most `consistency`; the chosen cell is the consistent one with
+    the fewest solver steps, the median over its trials of the mean steps of a patient.
+
+    Args:
+        study: A study, `read_study`.
+        consistency: The largest difference, in units of the scale of the observables.
+
+    Returns:
+        One entry per cell: `cell`, `values`, `self_consistency` and `steps` (the medians, `None` if no
+        trial finished with a solver), `consistent` and `chosen`.
+    """
+    result = []
+    for cell in study.get("cells", [{"cell": 0, "arm": None, "values": {}}]):
+        done = [
+            trial
+            for trial in study["trials"]
+            if trial.get("cell", 0) == cell["cell"] and trial.get("self_consistency") is not None
+        ]
+        difference = float(np.median([trial["self_consistency"] for trial in done])) if done else None
+        steps = float(np.median([trial["solver_steps"]["mean"] for trial in done])) if done else None
+        result.append(
+            cell
+            | {
+                "self_consistency": difference,
+                "steps": steps,
+                "consistent": difference is not None and difference <= consistency,
+                "chosen": False,
+            }
+        )
+    consistent = [entry for entry in result if entry["consistent"]]
+    if consistent:
+        min(consistent, key=lambda entry: entry["steps"])["chosen"] = True
+    return result

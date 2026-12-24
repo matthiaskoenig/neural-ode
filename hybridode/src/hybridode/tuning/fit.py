@@ -8,13 +8,15 @@ of a batch of patients.
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import TypeVar
 
 import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
 import optax
+
+from hybridode.setup.blocks.weights import is_trainable
 
 logger = logging.getLogger(__name__)
 
@@ -56,11 +58,6 @@ class FitSettings:
     clip: float = 1.0
     weight_decay: float = 0.0
     warmup: float = 0.0
-
-
-def is_trainable(leaf: Any) -> bool:
-    """Whether a leaf of a model is trained: floating point JAX arrays, not numpy constants."""
-    return isinstance(leaf, jax.Array) and jnp.issubdtype(leaf.dtype, jnp.inexact)
 
 
 def fit(

@@ -1,0 +1,763 @@
+# Pharmacokinetics and pharmacodynamics of a panel of simulated patients, which is
+# simulated with the mechanistic apixaban model.
+#
+# The data of the case (03-model_data.md, Tables 3.10 to 3.12; appendix_apixaban.md, A.10): model,
+# patients, observables and noise; a new substance is a new file. The network and its training are in
+# network.toml.
+#
+# M = 256 patients. The oral dose `PODOSE_api` (an initial value) and three covariates (body weight, renal
+# function, cirrhosis) vary between them; every other entry of u0 and p keeps its value in the model.
+# `regime` is `noise_free` (the full vector without noise and without missing values), `noisy` (noise as
+# below) or `studies` (the clinical studies of `[studies]` at the end of the file). `observed` is `full`
+# (the 51 states and the five primary coagulation markers) or `projected` (the 20 clinical observables of
+# A.10.3). The 24 parameters of the fit have no distribution: the patients differ by the covariates only, so
+# `vary_parameters` changes nothing here and the mechanistic model fits the 24 parameters in both cases.
+
+name = "apixaban"
+seed = 0
+regime = "noisy"  # noise_free, noisy or studies
+observed = "full"  # full or projected
+vary_parameters = false  # no parameter has a distribution here: the parameters are fitted in both cases
+
+# the SBML model: pinned (url with {ref}, commit, checksum) or a local `path`
+[model]
+name = "apixaban"
+url = "https://raw.githubusercontent.com/matthiaskoenig/apixaban-model/{ref}/models/apixaban_body_flat.xml"
+ref = "d0e3277f3ebf389fe8ed8c9bc63be567ba929d3d"
+sha256 = "eeba5a98213ee4b32c2c2320b61c8409a5f427d59761c406738c6e21e741c6bb"
+
+[simulation]
+# sampling times of every patient [min]: every minute over 24 hours. A list of
+# times works as well, e.g. dense after the dose and sparse later.
+times = { start = 0, stop = 1440, step = 1 }
+batch_size = 64  # patients simulated at once
+
+# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
+# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
+# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+[numerics]
+rtol = 1e-4  # relative tolerance of the solver
+atol = 1e-6  # absolute tolerance of the solver
+max_steps = 4096  # solver steps of one curve
+
+# The initial values `u0` which vary between the patients: states or constants of the model, set at the
+# first time. The other initial values keep their value in the model (the other dose states are 0).
+[initial.PODOSE_api]  # oral tablet dose [mg]
+distribution = "choice"
+values = [2.5, 5.0, 10.0, 20.0]
+
+# The known properties of the patients which always differ between them: inputs of the model, a known input
+# of every variant.
+[covariates.BW]  # body weight [kg]
+distribution = "uniform"
+low = 50.0
+high = 110.0
+
+[covariates.KI__f_renal_function]  # renal function, 1 is healthy
+distribution = "loguniform"
+low = 0.2
+high = 1.2
+
+[covariates.f_cirrhosis]  # degree of cirrhosis, 0 is healthy
+distribution = "uniform"
+low = 0.0
+high = 0.6
+
+# The observables with the noise sigma = additive + proportional * value. `role` is `state` for a dynamic
+# state u (also as concentration) and `derived` for an algebraic state w = h(u, p). `full` says that the
+# observable is in the full vector, `projected` that it is one of the 20 clinical observables y (both are
+# true if left out). `fit` names the stage of the fit of the published model which uses its curves;
+# `cumulative = true` marks an amount which cannot decrease.
+
+# the 51 dynamic states (A.10.1). The floors `additive` of the 42 states which are no clinical observable are 1 %
+# of their typical maximum (03-model_data.md 2.3.2): the median over the patients of the maximum of a trajectory
+# in a reference simulation of the model (16 patients of this file, without noise), to two digits.
+[observables.PODOSE_api]
+role = "state"
+proportional = 0.1
+additive = 0.1
+projected = false
+
+[observables.SOLDOSE_api]
+role = "state"
+proportional = 0.0
+additive = 0.0
+projected = false
+
+[observables.IVDOSE_api]
+role = "state"
+proportional = 0.0
+additive = 0.0
+projected = false
+
+[observables.Cki_plasma_api_amount]
+role = "state"
+proportional = 0.1
+additive = 1.3e-08
+projected = false
+
+[observables.Cli_plasma_api_amount]
+role = "state"
+proportional = 0.1
+additive = 6.1e-08
+projected = false
+
+[observables.Clu_plasma_api_amount]
+role = "state"
+proportional = 0.1
+additive = 2.3e-08
+projected = false
+
+[observables.Cgu_plasma_api_amount]
+role = "state"
+proportional = 0.1
+additive = 5.3e-08
+projected = false
+
+[observables.Cre_plasma_api_amount]
+role = "state"
+proportional = 0.1
+additive = 2.6e-06
+projected = false
+
+[observables.Car_api_amount]
+role = "state"
+proportional = 0.1
+additive = 6e-06
+projected = false
+
+[observables.Cve_api_amount]
+role = "state"
+proportional = 0.1
+additive = 1.2e-05
+projected = false
+
+[observables.Cpo_api_amount]
+role = "state"
+proportional = 0.1
+additive = 1.2e-07
+projected = false
+
+[observables.Chv_api_amount]
+role = "state"
+proportional = 0.1
+additive = 1.2e-07
+projected = false
+
+[observables.Clu_api_amount]
+role = "state"
+proportional = 0.1
+additive = 4.2e-07
+projected = false
+
+[observables.Cre_api_amount]
+role = "state"
+proportional = 0.1
+additive = 4.7e-05
+projected = false
+
+[observables.Aurine_api]
+role = "state"
+proportional = 0.1
+additive = 1e-05
+cumulative = true
+fit = "PK"
+
+[observables.Afeces_api]
+role = "state"
+proportional = 0.1
+additive = 7e-05
+cumulative = true
+fit = "PK"
+
+[observables.Cki_plasma_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 8.8e-10
+projected = false
+
+[observables.Cli_plasma_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 4.7e-09
+projected = false
+
+[observables.Clu_plasma_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 1.5e-09
+projected = false
+
+[observables.Cgu_plasma_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 3.4e-09
+projected = false
+
+[observables.Cre_plasma_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 1.8e-07
+projected = false
+
+[observables.Car_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 4e-07
+projected = false
+
+[observables.Cve_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 8e-07
+projected = false
+
+[observables.Cpo_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 7.7e-09
+projected = false
+
+[observables.Chv_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 7.7e-09
+projected = false
+
+[observables.Aurine_m1]
+role = "state"
+proportional = 0.1
+additive = 5e-07
+cumulative = true
+fit = "PK"
+
+[observables.Afeces_m1]
+role = "state"
+proportional = 0.1
+additive = 1e-07
+cumulative = true
+fit = "PK"
+
+[observables.Cki_plasma_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 2.1e-09
+projected = false
+
+[observables.Cli_plasma_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 1e-08
+projected = false
+
+[observables.Clu_plasma_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 3.7e-09
+projected = false
+
+[observables.Cgu_plasma_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 8.2e-09
+projected = false
+
+[observables.Cre_plasma_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 4.2e-07
+projected = false
+
+[observables.Car_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 9.6e-07
+projected = false
+
+[observables.Cve_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 1.9e-06
+projected = false
+
+[observables.Cpo_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 1.8e-08
+projected = false
+
+[observables.Chv_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 1.8e-08
+projected = false
+
+[observables.Aurine_m7]
+role = "state"
+proportional = 0.1
+additive = 4e-07
+cumulative = true
+fit = "PK"
+
+[observables.Afeces_m7]
+role = "state"
+proportional = 0.1
+additive = 3e-07
+cumulative = true
+fit = "PK"
+
+[observables.Afeces_m2]
+role = "state"
+proportional = 0.1
+additive = 4e-06
+cumulative = true
+fit = "PK"
+
+[observables.Cgu_m1_amount]
+role = "state"
+proportional = 0.1
+additive = 8.2e-08
+projected = false
+
+[observables.Cgu_m2_amount]
+role = "state"
+proportional = 0.1
+additive = 2e-06
+projected = false
+
+[observables.Cgu_m7_amount]
+role = "state"
+proportional = 0.1
+additive = 1.9e-07
+projected = false
+
+[observables.LI__api_amount]
+role = "state"
+proportional = 0.1
+additive = 4.9e-07
+projected = false
+
+[observables.LI__m1_amount]
+role = "state"
+proportional = 0.1
+additive = 2.5e-07
+projected = false
+
+[observables.LI__m2_amount]
+role = "state"
+proportional = 0.1
+additive = 6.5e-06
+projected = false
+
+[observables.LI__m7_amount]
+role = "state"
+proportional = 0.1
+additive = 5.7e-07
+projected = false
+
+[observables.GU__api_lumen_amount]
+role = "state"
+proportional = 0.1
+additive = 4.9e-05
+projected = false
+
+[observables.GU__api_colon]
+role = "state"
+proportional = 0.1
+additive = 0.00011
+projected = false
+
+[observables.GU__m1_colon]
+role = "state"
+proportional = 0.1
+additive = 3.8e-07
+projected = false
+
+[observables.GU__m2_colon]
+role = "state"
+proportional = 0.1
+additive = 1e-05
+projected = false
+
+[observables.GU__m7_colon]
+role = "state"
+proportional = 0.1
+additive = 1e-06
+projected = false
+
+# the volume-rescaled states: concentrations in the venous plasma, clinical observables only
+
+[observables.Cve_api]
+role = "state"
+proportional = 0.1
+additive = 2e-06
+full = false
+fit = "PK"
+
+[observables.Cve_m1]
+role = "state"
+proportional = 0.1
+additive = 3e-07
+full = false
+fit = "PK"
+
+# the derived coagulation markers, the five primary ones are in the full vector
+
+[observables.antiXa_activity]
+role = "derived"
+proportional = 0.1
+additive = 0.02
+fit = "PD"
+
+[observables.PT]
+role = "derived"
+proportional = 0.03
+additive = 0.0
+fit = "PD"
+
+[observables.aPTT]
+role = "derived"
+proportional = 0.03
+additive = 0.0
+fit = "PD"
+
+[observables.INR]
+role = "derived"
+proportional = 0.1
+additive = 0.01
+fit = "PD"
+
+[observables.mPT]
+role = "derived"
+proportional = 0.1
+additive = 1.0
+fit = "PD"
+
+[observables.antiXa_activity_gram]
+role = "derived"
+proportional = 0.1
+additive = 1.0
+full = false
+fit = "PD"
+
+[observables.PT_ratio]
+role = "derived"
+proportional = 0.03
+additive = 0.0
+full = false
+fit = "PD"
+
+[observables.aPTT_ratio]
+role = "derived"
+proportional = 0.03
+additive = 0.0
+full = false
+fit = "PD"
+
+[observables.INR_relchange]
+role = "derived"
+proportional = 0.1
+additive = 0.01
+full = false
+fit = "PD"
+
+[observables.aPTT_relchange]
+role = "derived"
+proportional = 0.1
+additive = 0.01
+full = false
+fit = "PD"
+
+[observables.mPT_relchange]
+role = "derived"
+proportional = 0.1
+additive = 0.01
+full = false
+fit = "PD"
+
+# The molar mass balance of the model (a reference simulation of `apixaban_body_flat.xml` holds it to 1e-15 of
+# the dose): the tablet, solution and intravenous dose which is not yet in the body (mg) plus the molar mass
+# `Mr_api` times the 48 molar amounts (mmol: apixaban and its metabolites M1, M2 and M7, each converted 1:1) is
+# the oral dose `PODOSE_api` at every time. A prediction of a surrogate which breaks it is not physical;
+# without all the terms among the measured observables (the projection) the check does not apply.
+[balance]
+total = "PODOSE_api"  # the initial value which the sum keeps
+
+[balance.terms]
+PODOSE_api = 1.0
+SOLDOSE_api = 1.0
+IVDOSE_api = 1.0
+Cki_plasma_api_amount = "Mr_api"
+Cli_plasma_api_amount = "Mr_api"
+Clu_plasma_api_amount = "Mr_api"
+Cgu_plasma_api_amount = "Mr_api"
+Cre_plasma_api_amount = "Mr_api"
+Car_api_amount = "Mr_api"
+Cve_api_amount = "Mr_api"
+Cpo_api_amount = "Mr_api"
+Chv_api_amount = "Mr_api"
+Clu_api_amount = "Mr_api"
+Cre_api_amount = "Mr_api"
+Aurine_api = "Mr_api"
+Afeces_api = "Mr_api"
+Cki_plasma_m1_amount = "Mr_api"
+Cli_plasma_m1_amount = "Mr_api"
+Clu_plasma_m1_amount = "Mr_api"
+Cgu_plasma_m1_amount = "Mr_api"
+Cre_plasma_m1_amount = "Mr_api"
+Car_m1_amount = "Mr_api"
+Cve_m1_amount = "Mr_api"
+Cpo_m1_amount = "Mr_api"
+Chv_m1_amount = "Mr_api"
+Aurine_m1 = "Mr_api"
+Afeces_m1 = "Mr_api"
+Cki_plasma_m7_amount = "Mr_api"
+Cli_plasma_m7_amount = "Mr_api"
+Clu_plasma_m7_amount = "Mr_api"
+Cgu_plasma_m7_amount = "Mr_api"
+Cre_plasma_m7_amount = "Mr_api"
+Car_m7_amount = "Mr_api"
+Cve_m7_amount = "Mr_api"
+Cpo_m7_amount = "Mr_api"
+Chv_m7_amount = "Mr_api"
+Aurine_m7 = "Mr_api"
+Afeces_m7 = "Mr_api"
+Afeces_m2 = "Mr_api"
+Cgu_m1_amount = "Mr_api"
+Cgu_m2_amount = "Mr_api"
+Cgu_m7_amount = "Mr_api"
+LI__api_amount = "Mr_api"
+LI__m1_amount = "Mr_api"
+LI__m2_amount = "Mr_api"
+LI__m7_amount = "Mr_api"
+GU__api_lumen_amount = "Mr_api"
+GU__api_colon = "Mr_api"
+GU__m1_colon = "Mr_api"
+GU__m2_colon = "Mr_api"
+GU__m7_colon = "Mr_api"
+
+[population]
+n_subjects = 256
+missing_fraction = 0.0  # of the measurements, dropped at random in the regime noisy
+
+# The split of the patients into the parts of every model (`train`, `valid`, `test`), the same for the
+# mechanistic model and the networks: they are fitted and trained on the same patients and measured on the same
+# test patients. The model is fitted or trained on `train`, its setting is chosen on `valid`, and only the final
+# evaluation uses `test`. The scaling of a network is fitted on `train` only.
+[split]
+validation_fraction = 0.2  # of the patients: the setting of the model is chosen on them
+test_fraction = 0.2  # of the patients: only the final evaluation uses them
+seed = 0  # of the random split by patient
+
+# The global parameters `p_model` which the fit of the mechanistic model adjusts, with the bounds and the first
+# start of the fit of the published model (apixaban model 0.7.0, which fitted the pharmacokinetic and the
+# pharmacodynamic parameters in two fits, both on log10); none of them has a distribution, they are the same
+# for every patient; `stage` names the fit of the published model of a parameter, which is also the name of
+# its measurements in `[studies.source.measurements]` below. `strategy` is `sequential` (the stages in order)
+# or `global` (all parameters against all curves at once).
+[fit]
+strategy = "sequential"
+
+[parameters.ftissue_api]  # PK: tissue flow [l/min]
+stage = "PK"
+lower = 0.02
+upper = 5
+start = 0.85
+
+[parameters.Kp_api]  # PK: partition coefficient
+stage = "PK"
+lower = 0.3
+upper = 15
+start = 2.43
+
+[parameters.LI__API2M_k]  # PK: hepatic metabolism, 1/min
+stage = "PK"
+lower = 0.005
+upper = 1
+start = 0.094
+
+[parameters.KI__APIEX_f]  # PK: renal excretion, factor
+stage = "PK"
+lower = 0.3
+upper = 3
+start = 1.04
+
+[parameters.GU__APISEC_k]  # PK: intestinal secretion [l/min]
+stage = "PK"
+lower = 0.001
+upper = 10
+start = 0.55
+
+[parameters.GU__APIABS_k]  # PK: absorption [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 1
+start = 0.0139
+
+[parameters.GU__SITRANS_k]  # PK: small intestine transit [1/min]
+stage = "PK"
+lower = 0.0020833333333333333
+upper = 0.016666666666666666
+start = 0.004761904761904762
+
+[parameters.GU__Ka_dis_api]  # PK: dissolution rate [1/hr]
+stage = "PK"
+lower = 0.05
+upper = 10
+start = 1.0
+
+[parameters.GU__Ka_sol_api]  # PK: solubility rate [1/hr]
+stage = "PK"
+lower = 0.1
+upper = 20
+start = 2.0
+
+[parameters.GU__PODOSE_50]  # PK: dose of half dissolution [mg]
+stage = "PK"
+lower = 1
+upper = 500
+start = 50
+
+[parameters.KI__M1EX_f]  # PK: renal excretion of M1, factor
+stage = "PK"
+lower = 0.01
+upper = 10
+start = 0.21
+
+[parameters.KI__M7EX_f]  # PK: renal excretion of M7, factor
+stage = "PK"
+lower = 0.01
+upper = 10
+start = 0.064
+
+[parameters.LI__MXEXBI_k]  # PK: biliary excretion [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 1
+start = 0.0107
+
+[parameters.LI__M22M1_k]  # PK: M2 to M1 [1/min]
+stage = "PK"
+lower = 0.0001
+upper = 0.1
+start = 0.002
+
+[parameters.Emax_INR]  # PD: maximal effect on INR
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 1.04
+
+[parameters.Emax_PT]  # PD: maximal effect on PT
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 1.66
+
+[parameters.Emax_mPT]  # PD: maximal effect on mPT
+stage = "PD"
+lower = 0.1
+upper = 10
+start = 2.02
+
+[parameters.Emax_aPTT]  # PD: maximal effect on aPTT
+stage = "PD"
+lower = 0.05
+upper = 5
+start = 0.58
+
+[parameters.EC50_api_INR]  # PD: EC50 for INR [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00148
+
+[parameters.EC50_api_PT]  # PD: EC50 for PT [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00141
+
+[parameters.EC50_api_mPT]  # PD: EC50 for mPT [mM]
+stage = "PD"
+lower = 1e-05
+upper = 0.01
+start = 0.000427
+
+[parameters.EC50_api_aPTT]  # PD: EC50 for aPTT [mM]
+stage = "PD"
+lower = 0.0001
+upper = 0.01
+start = 0.00117
+
+[parameters.antiXa_slope]  # PD: anti-Xa activity per concentration [1/ml/mM]
+stage = "PD"
+lower = 500
+upper = 50000
+start = 5341
+
+[parameters.antiXa_gram_slope]  # PD: anti-Xa in ng/ml per concentration
+stage = "PD"
+lower = 200000
+upper = 1000000
+start = 339800
+
+# --- regime = "studies": the measurements of clinical studies (03-model_data.md 1.3) ---
+# Measurements of clinical studies of the apixaban model (version 0.7.0) and the conditions of their groups,
+# read from a local copy of its repository: the tables of the fits (`datapoints.tsv`, in model units, with the
+# prediction of the model) and the exported simulation files `simulations/<study>/<study>.json`. Nothing of it
+# is part of this repository; `root` is relative to this file, the environment variable HYBRIDODE_STUDIES
+# replaces it. It is read only for `regime = "studies"`.
+
+[studies.source]
+root = "../../local/models/apixaban-model-0.7.0"
+experiments = "simulations"
+
+[studies.source.measurements]
+PK = "fit/PK_20261017_103232__85dfa/datapoints.tsv"
+PD = "fit/PD_20261017_121913__2536d/datapoints.tsv"
+
+# the name of the column of each role
+[studies.columns]
+study = "experiment"
+series = "mapping"
+time = "x"  # [min]
+value = "DV"
+prediction = "PRED"
+sd = "DV_SD"
+n = "N"
+observable = "observable"
+kind = "kind"  # training, validation or outlier
+metadata = [
+    "tissue", "route", "application_form", "dosing", "fasting", "health", "coadministration",
+]
+
+# the split of the studies into train, valid and test (with the fractions and the seed of [split] of the data
+# file): by study, stratified by the rarest of the conditions of a study, a value of one of these columns
+# (the tissue is no condition of a group, it says what was measured)
+[studies.split]
+stratify_by = ["route", "application_form", "dosing", "fasting", "health", "coadministration"]
+
+# the unit of the model where it differs from the unit in the simulation files
+[studies.units]
+HEIGHT = "centimeter"
+
+# the group of a series whose name does not tell it (study, then series = group)
+[studies.groups.Frost2014a]  # without naproxen
+fm_Anti_factor_Xa_activity_healthy = "API10"
+fm_apixaban_healthy = "API10"
+fm_inr_healthy = "API10"
+
+[studies.groups.Frost2015]
+fm_antiXa_activity_gram_elderly1 = "elderly"
+fm_antiXa_activity_gram_young1 = "young"
+
+[studies.groups.Frost2015b]
+fm_api_apixaban_M1_PO10 = "api_PO10"
+fm_api_apixaban_M1_PO50 = "api_PO50"
+fm_api_apixaban_PO10 = "api_PO10"
+fm_api_apixaban_PO50 = "api_PO50"
+
+[studies.groups.VandenBosch2021]
+fm_api_apixaban_PO2p5 = "api_PO2p5"
+fm_api_apixaban_PO5 = "api_PO5"

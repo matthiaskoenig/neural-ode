@@ -1,4 +1,4 @@
-"""The fit strategies (sequential or global) and the model validation which decides on them."""
+"""The stages of a fit, the fit strategies and the model validation which decides on them."""
 
 import dataclasses
 import json
@@ -13,10 +13,16 @@ from hybridode.data.dataset import Panel
 from hybridode.data.fitdata import from_panel
 from hybridode.data.simulate import panel_model
 from hybridode.data.studies import StudiesConfig, load_studies
-from hybridode.mechanistic.predict import Predictor
-from hybridode.mechanistic.report import write_fit_report
-from hybridode.mechanistic.stages import ALL_STAGE, stages_of_panel, stages_of_studies
-from hybridode.mechanistic.strategy import (
+from hybridode.evaluation.fit_metrics import fit_tables
+from hybridode.setup.variants.a_mechanistic import Predictor
+from hybridode.tuning.fitting.stages import (
+    ALL_STAGE,
+    read_published_fit,
+    reproduction,
+    stages_of_panel,
+    stages_of_studies,
+)
+from hybridode.tuning.fitting.strategy import (
     Validation,
     choose,
     final_model,
@@ -24,10 +30,8 @@ from hybridode.mechanistic.strategy import (
     validate,
     write_validation,
 )
-from hybridode.shared.fit_metrics import fit_tables
 
 from .conftest import CONFIGS, write_data
-from .test_studies import made_up  # noqa: F401  (the fixture of the made-up studies)
 
 KINDS = {"train": "training", "valid": "validation"}
 
@@ -42,7 +46,7 @@ def data(small_panel: Panel, small_config: DataConfig):
 
 
 def test_the_strategy_is_sequential_unless_the_data_file_says_global(tmp_path: Path) -> None:
-    assert read_data_config(CONFIGS / "data" / "apixaban.toml").fit_strategy == "sequential"
+    assert read_data_config(CONFIGS / "apixaban.toml").fit_strategy == "sequential"
     base = write_data(tmp_path)
     assert read_data_config(base).fit_strategy == "sequential"
     text = base.read_text()
@@ -63,8 +67,11 @@ def test_the_strategy_is_sequential_unless_the_data_file_says_global(tmp_path: P
 
 
 def test_the_observables_of_absorption_name_the_fit_which_uses_them(small_config: DataConfig) -> None:
-    assert _fits(small_config) == {"C": "PK", "E": "PD", "Aelim": "PK"}
+    # `Agut` is measured but has no stage: no parameter is fitted to it
+    assert _fits(small_config) == {"Agut": "", "C": "PK", "E": "PD", "Aelim": "PK"}
     assert {name: p.stage for name, p in small_config.fit_parameters.items()} == {
+        "ka": "PK",
+        "CL": "PK",
         "Vplasma": "PK",
         "Emax": "PD",
         "EC50": "PD",
@@ -77,16 +84,19 @@ def test_sequential_stages_of_a_panel_fit_the_curves_of_their_observables(
     stages, skipped = stages_of_panel(data, small_config.fit_parameters, _fits(small_config))
     assert [s.name for s in stages] == ["PK", "PD"] and not skipped
     pk, pd = stages
-    assert list(pk.parameters) == ["Vplasma"] and list(pd.parameters) == ["Emax", "EC50"]
+    assert list(pk.parameters) == ["ka", "CL", "Vplasma"] and list(pd.parameters) == ["Emax", "EC50"]
     assert set(pk.data.observables[k] for k in set(pk.data.point_observable)) == {"C", "Aelim"}
     assert set(pd.data.observables[k] for k in set(pd.data.point_observable)) == {"E"}
-    assert len(pk.data) + len(pd.data) == len(data)
+    # the points of an observable without a stage belong to no stage
+    unstaged = int((np.asarray(data.point_observable) == data.observables.index("Agut")).sum())
+    assert unstaged > 0 and len(pk.data) + len(pd.data) == len(data) - unstaged
 
 
 def test_the_global_strategy_is_one_stage_with_everything(data, small_config: DataConfig) -> None:
     stages, skipped = stages_of_panel(data, small_config.fit_parameters, _fits(small_config), "global")
     assert [s.name for s in stages] == [ALL_STAGE] and not skipped
-    assert set(stages[0].parameters) == {"Vplasma", "Emax", "EC50"} and len(stages[0].data) == len(data)
+    assert set(stages[0].parameters) == {"ka", "CL", "Vplasma", "Emax", "EC50"}
+    assert len(stages[0].data) == len(data)
 
 
 def test_a_fit_which_no_parameter_names_or_an_unknown_strategy_is_an_error(
@@ -100,7 +110,7 @@ def test_a_fit_which_no_parameter_names_or_an_unknown_strategy_is_an_error(
         stages_of_panel(data, {"a": FitParameter(0.1, 1, stage="PK"), "b": FitParameter(0.1, 1)}, {})
 
 
-def test_the_global_strategy_ignores_the_stage_of_studies(made_up: StudiesConfig) -> None:  # noqa: F811
+def test_the_global_strategy_ignores_the_stage_of_studies(made_up: StudiesConfig) -> None:
     parameters = {
         f"p{k}": FitParameter(lower=0.1, upper=10, stage=s) for k, s in enumerate(("PK", "PK", "PD"))
     }
@@ -129,7 +139,13 @@ def test_a_later_stage_is_fitted_with_the_estimates_of_the_earlier_one(both) -> 
     assert first.stage.name == "PK" and second.stage.name == "PD"
     volume = float(second.model.p[second.model.module.INPUTS.index("Vplasma")])
     assert volume == pytest.approx(float(first.best[first.objective.names.index("Vplasma")]), rel=1e-12)
-    assert len(both["global"]) == 1 and both["global"][0].objective.names == ("Vplasma", "Emax", "EC50")
+    assert len(both["global"]) == 1 and both["global"][0].objective.names == (
+        "ka",
+        "CL",
+        "Vplasma",
+        "Emax",
+        "EC50",
+    )
     for fits in both.values():
         for f in fits:
             assert f.prediction.shape == (len(f.stage.data),) and np.isfinite(f.result.best.cost)
@@ -186,24 +202,66 @@ def test_the_decision_is_recorded(tmp_path: Path) -> None:
     assert record["decisions"][1]["ratio"] == 3.0 and record["decisions"][1]["accepted"] is False
 
 
-def test_the_report_of_a_fit_holds_the_estimates_the_decision_and_the_test_measures(
-    both, data, small_config: DataConfig, tmp_path: Path
+def _parameters(*stages: str) -> dict[str, FitParameter]:
+    return {f"p{k}": FitParameter(lower=0.1, upper=10, stage=stage) for k, stage in enumerate(stages)}
+
+
+def test_a_stage_is_the_data_of_one_fit_and_its_parameters(made_up: StudiesConfig) -> None:
+    studies = load_studies(made_up)
+    stages, skipped = stages_of_studies(studies, _parameters("PK", "PK", "PD"))
+    # the made-up measurements are all of the fit PK, so PD has no curve and is left out
+    assert [s.name for s in stages] == ["PK"] and skipped == ["PD"]
+    assert list(stages[0].parameters) == ["p0", "p1"]
+    assert len(stages[0].data) == 4  # the repeated group is left out
+
+
+def test_parameters_without_a_stage_are_fitted_at_once_to_all_the_data(made_up: StudiesConfig) -> None:
+    stages, skipped = stages_of_studies(load_studies(made_up), _parameters("", ""))
+    assert [s.name for s in stages] == [ALL_STAGE] and not skipped
+    assert list(stages[0].parameters) == ["p0", "p1"]
+
+
+def test_some_stages_and_some_none_is_an_error(made_up: StudiesConfig) -> None:
+    with pytest.raises(ValueError, match="every fitted parameter"):
+        stages_of_studies(load_studies(made_up), _parameters("PK", ""))
+
+
+def test_the_apixaban_parameters_are_two_stages() -> None:
+    parameters = read_data_config(CONFIGS / "apixaban.toml").fit_parameters
+    stages = {p.stage for p in parameters.values()}
+    assert stages == {"PK", "PD"}
+    assert sum(p.stage == "PK" for p in parameters.values()) == 14
+    assert sum(p.stage == "PD" for p in parameters.values()) == 10
+
+
+def test_reproduction_is_zero_for_the_model_which_made_the_prediction(
+    small_panel: Panel, small_config
 ) -> None:
+    data = from_panel(small_panel, small_config, kinds={"train": "training", "valid": "validation"})
+    model = panel_model(small_config)
     settings = SolverSettings(rtol=small_config.rtol, atol=small_config.atol)
-    fits = both["sequential"]
-    decision = validate(final_model(fits), data, settings, "sequential")
-    test = fit_tables(data, np.asarray(Predictor(final_model(fits), data, settings)()))
-    budget = {"starts": 2, "iterations": 40, "ratio": 2.0}
-    text = write_fit_report(
-        tmp_path / "report.md", "absorption", "simulated", budget, fits, [decision], decision, test
-    ).read_text()
-    assert "strategy which holds: `sequential`" in text
-    for stage_fit in fits:
-        for name in stage_fit.objective.names:
-            assert f"| {stage_fit.stage.name} | {name} |" in text
-    assert f"| sequential | {decision.training:.4g}" in text
-    assert "| training |" in text and "| validation |" in text
-    without = write_fit_report(
-        tmp_path / "none.md", "absorption", "simulated", budget, fits, [decision], decision, None
-    ).read_text()
-    assert "Not evaluated" in without
+    ours = np.asarray(Predictor(model, data, settings)())
+    same = reproduction(model, dataclasses.replace(data, published=ours), settings)
+    assert same["n"] == len(data) and same["max"] == 0.0
+    assert same["cost"] == pytest.approx(same["cost_published"])
+    # a published prediction which is ten percent higher shows as that difference
+    off = reproduction(model, dataclasses.replace(data, published=1.1 * ours), settings)
+    assert off["median"] == pytest.approx(0.1 / 1.1, rel=1e-6) and off["max"] < 0.1
+    # points without a published prediction are not compared
+    half = data.published.copy()
+    half[::2] = ours[::2]
+    assert (
+        reproduction(model, dataclasses.replace(data, published=half), settings)["n"] == (len(data) + 1) // 2
+    )
+
+
+def test_the_best_start_of_a_published_fit_is_read(tmp_path) -> None:
+    table = tmp_path / "optimization_result.tsv"
+    table.write_text(
+        "run\tsuccess\tduration\tcost\tk\tf\tmessage\tx0.k\tx0.f\n"
+        "0\tTrue\t5\t12.5\t0.3\t2\tdone\t1\t1\n"
+        "1\tTrue\t5\t10.0\t0.4\t3\tdone\t1\t1\n",
+        encoding="utf-8",
+    )
+    estimates, cost = read_published_fit(table)
+    assert estimates == {"k": 0.4, "f": 3.0} and cost == 10.0

@@ -12,9 +12,10 @@ commands of a module from its directory.
 - `hybridode/`: neural networks in the mechanistic model, data generation and
   training (work package 2), see `hybridode/CLAUDE.md`. Its source follows the
   data and the three parts of a model: `data/`, then `setup/` (configuration,
-  networks, variants, the saved model), `tuning/` (loss, training, choice of the
-  setting) and `evaluation/` (the final assessment on the test patients). The mechanistic baseline, which is fitted
-  and not trained, is `mechanistic/` (prediction, cost, multistart, profiles).
+  building blocks, variants, the saved model), `tuning/` (loss, training, the
+  fit of the mechanistic baseline in `tuning/fitting/`, choice of the setting)
+  and `evaluation/` (the final assessment on the test patients); `reporting/`
+  sits on top. The configuration is flat in `hybridode/configs/`.
 - `docs/`: the documentation site, not a module: pages in `docs/content/`,
   `zensical.toml` and the build tools (`pyproject.toml`, `uv.lock`); run
   `uv sync`, `sh walkthroughs.sh` (pages from the walk-through notebooks of
@@ -29,3 +30,5 @@ thesis, `local/models/` local copies of model repositories and
 `local/tools/` local helpers. Never commit any of it or put it into `docs/`.
 `.pre-commit-config.yaml` at the root serves all modules; ruff uses the
 `.ruff.toml` of each module.
+Development runs on a personal fork (`origin`) of `matthiaskoenig/neural-ode`;
+keep branches synced with `upstream` and never push directly to `upstream`.

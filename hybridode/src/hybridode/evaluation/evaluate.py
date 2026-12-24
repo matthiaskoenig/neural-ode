@@ -9,11 +9,12 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from hybridode.data.config import ConfigError
+from hybridode.data.config import DataConfig
 from hybridode.data.dataset import SPLITS, TEST, TRAIN, VALID, Panel
 from hybridode.data.fitdata import from_panel, panel_points
-from hybridode.data.io import reference_scale
-from hybridode.data.simulate import panel_model, simulate_panel
+from hybridode.data.io import reference_scale, runs_dir
+from hybridode.data.simulate import simulate_panel
+from hybridode.evaluation.extrapolation import extrapolation_metrics
 from hybridode.evaluation.figures import (
     extreme_rows,
     field_values,
@@ -25,7 +26,17 @@ from hybridode.evaluation.figures import (
     plot_pkpd_parity,
     plot_scans,
     plot_solver_steps,
+    plot_speed_accuracy,
+    plot_violations,
     scan_inputs,
+)
+from hybridode.evaluation.fit_metrics import fit_tables
+from hybridode.evaluation.fit_plots import (
+    plot_bland_altman,
+    plot_curve_grid,
+    plot_goodness_of_fit,
+    plot_residual_boxplot,
+    select_runs,
 )
 from hybridode.evaluation.information import (
     fit_error_model,
@@ -33,21 +44,26 @@ from hybridode.evaluation.information import (
     mean_nll,
     sigma_of,
 )
-from hybridode.evaluation.layer1 import Layer1, read_layer1
 from hybridode.evaluation.pkpd_metrics import negative_share, pkpd_metrics, structure_checks
 from hybridode.evaluation.plots import plot_fits, plot_parity, spread_subjects
+from hybridode.evaluation.protocol import Protocol, read_protocol
+from hybridode.evaluation.recovery import recovery
 from hybridode.evaluation.report import render_report
 from hybridode.evaluation.solver_checks import runtime, solver_checks
-from hybridode.setup.load import load
-from hybridode.shared.fit_metrics import fit_tables
-from hybridode.shared.fit_plots import (
-    plot_bland_altman,
-    plot_curve_grid,
-    plot_goodness_of_fit,
-    plot_residual_boxplot,
-    select_runs,
+from hybridode.evaluation.surrogates import balance_terms, mass_balance, speed, violations
+from hybridode.evaluation.uncertainty import (
+    parameter_members,
+    plot_interval_calibration,
+    predictive_sources,
+    score_sources,
 )
-from hybridode.shared.metrics import panel_metrics, skill_score
+from hybridode.setup.blocks.metrics import nan_mean, panel_metrics, skill_score
+from hybridode.setup.blocks.weights import count_weights
+from hybridode.setup.config import LearningConfig
+from hybridode.setup.io.load import load
+from hybridode.setup.io.runs import COVARIANCE_FILE
+from hybridode.setup.variants import REGISTRY
+from hybridode.setup.variants.a_mechanistic import VARIANT, MechanisticModel, case_model
 
 #: the kind of the curves of every part of the split in the tables and figures of the fit
 KINDS = {TRAIN: "training", VALID: "validation", TEST: "test"}
@@ -62,7 +78,8 @@ def split_metrics(
     error_model: tuple[np.ndarray, np.ndarray],
     scale: np.ndarray | None = None,
     cumulative: tuple[str, ...] = (),
-    layer1: Layer1 | None = None,
+    protocol: Protocol | None = None,
+    reference: np.ndarray | None = None,
 ) -> dict:
     """The full set of measures of the predictions of one part of the split, per observable.
 
@@ -71,19 +88,22 @@ def split_metrics(
     names the observables which only accumulate), the negative log-likelihood per measurement, and the error
     against the data of the model which generated the data (the noise floor) with the skill against it.
     `scale` is the spread of the population which the normalized error and R2 relate to. The thresholds
-    of the fold errors and of the coverage are those of `layer1`, by default the file of the repository.
+    of the fold errors and of the coverage are those of `protocol`, by default the file of the repository.
+    `reference` is the prediction of the fitted mechanistic model (variant A) on the same patients: with it
+    the error against the truth of A and the skill against it are added.
     """
-    layer1 = read_layer1() if layer1 is None else layer1
+    protocol = read_protocol() if protocol is None else protocol
     metrics = panel_metrics(
         prediction,
         part,
         floors,
         sigma_of(prediction, *error_model),
         scale,
-        layer1.folds,
-        layer1.coverage_sd,
+        protocol.layer1.fold_factors,
+        protocol.layer1.coverage_sd,
     )
     oracle = panel_metrics(part.y_clean, part)
+    fitted = None if reference is None else panel_metrics(reference, part, scale=scale)["observables"]
     nll, negative = mean_nll(prediction, part, *error_model), negative_share(prediction, part)
     structure = structure_checks(prediction, part, floors, cumulative)
     for name, errors in pkpd_metrics(prediction, part).items():
@@ -91,26 +111,101 @@ def split_metrics(
         entry |= errors | structure[name] | {"negative_share": negative[name], "nll": nll[name]}
         entry["rmse_data_oracle"] = oracle["observables"][name]["rmse_data"]
         entry["skill_data"] = skill_score(entry["rmse_data"], entry["rmse_data_oracle"])
+        if fitted is not None:
+            entry["rmse_truth_mechanistic"] = fitted[name]["rmse_truth"]
+            entry["skill_truth_mechanistic"] = skill_score(entry["rmse_truth"], fitted[name]["rmse_truth"])
     metrics["nll"] = nll["all"]
     return metrics
 
 
-def _mechanistic_model(data, run: dict):
-    """The mechanistic model of a run, or `None` if its file is not found.
+def load_run(directory: Path) -> tuple[DataConfig, LearningConfig | None, Panel, object]:
+    """The data, the learning configuration, the panel and the predictor of a run of any variant.
 
-    The copy of the data file in a run can lie where its path to the model does not lead, so the place where
-    the model was found when the run was made (`model_path` of `run.json`) is tried second.
+    The predictor has `predict(times, x)` and `output`. A run of the mechanistic model has no learning
+    configuration (`None`) and its predictor is the ODE system with the fitted parameters.
     """
-    try:
-        return panel_model(data)
-    except ConfigError:
-        path = run.get("model_path")
-        if path is None or not Path(path).is_file():
-            return None
-        return panel_model(dataclasses.replace(data, model=dataclasses.replace(data.model, path=Path(path))))
+    data, learning, panel, model = load(directory)
+    return data, learning, panel, model.predictor
 
 
-def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
+def find_mechanistic(data: DataConfig, record: dict) -> Path | None:
+    """The newest fit of variant A on the same panel as a run, or `None` if there is none."""
+    parent = runs_dir() / data.name / VARIANT
+    for candidate in sorted(parent.iterdir(), reverse=True) if parent.is_dir() else []:
+        path = candidate / "run.json"
+        if path.is_file():
+            found = json.loads(path.read_text())
+            if found.get("dataset") == record["dataset"] and "fit" in found:
+                return candidate
+    return None
+
+
+def surrogate_checks(
+    directory: Path,
+    data: DataConfig,
+    panel: Panel,
+    network,
+    generator,
+    parts: dict[str, Panel],
+    prediction: np.ndarray,
+    metrics: dict,
+    floors: np.ndarray,
+    cumulative: tuple[str, ...],
+    scale: np.ndarray,
+    protocol: Protocol,
+    reference: np.ndarray | None,
+) -> dict:
+    """The speed against the mechanistic model, the mass balance and the violations of a surrogate.
+
+    Writes `speed_accuracy.png` (with the model file, which the timing of the mechanistic model needs) and,
+    if a patient breaks a rule, `violations.png` (an old file of
+    a former evaluation is removed if none does). `reference` is the prediction of the fitted
+    mechanistic model on the test patients, if there is one, which gives its point in `speed_accuracy.png`.
+    """
+    test = parts[TEST]
+    terms = balance_terms(data.balance, test, generator)
+    tolerance = protocol.surrogates.mass_balance_tolerance
+    found = violations(prediction, test, floors, cumulative, terms, tolerance)
+    shown = directory / "violations.png"
+    if not plot_violations(
+        shown,
+        test,
+        prediction,
+        found,
+        terms,
+        protocol.surrogates.violations_shown,
+        f"{data.name}: test patients",
+    ):
+        shown.unlink(missing_ok=True)
+    # the speed against the mechanistic model needs the model file; without it there is nothing to time
+    timing = None
+    if generator is not None:
+        timing = speed(network, MechanisticModel.create(data, panel, {}, generator), test, protocol)
+        error = float(nan_mean(np.array([entry["nrmse_truth"] for entry in metrics["observables"].values()])))
+        points = {
+            "mechanistic (A)": (timing["mechanistic_seconds_per_patient"], float("nan")),
+            network.output: (timing["seconds_per_patient"], error),
+        }
+        if reference is not None:
+            fitted = panel_metrics(reference, test, scale=scale)["observables"]
+            points["mechanistic (A)"] = (
+                timing["mechanistic_seconds_per_patient"],
+                float(nan_mean(np.array([entry["nrmse_truth"] for entry in fitted.values()]))),
+            )
+        plot_speed_accuracy(directory / "speed_accuracy.png", points, f"{data.name}: {network.output}")
+    kinds = sorted({violation.kind for violation in found})
+    return {
+        "speed": timing,
+        "mass_balance": mass_balance(prediction, test, terms, tolerance),
+        "violations": {
+            "patients": len({violation.row for violation in found}),
+            "share": len({violation.row for violation in found}) / len(test.x),
+            "kinds": kinds,
+        },
+    }
+
+
+def evaluate(directory: Path, protocol: Protocol | None = None, mechanistic: Path | None = None) -> dict:
     """Evaluates a trained run on the test patients, from its saved weights.
 
     Adds `test` and `evaluation` to `metrics.json` (`evaluation`: the same measures on the training
@@ -120,35 +215,62 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     the format of the mechanistic baseline) and the figures `goodness_of_fit.png`, `bland_altman.png`,
     `residual_boxplot.png` and `curves.png` of them, and the two figures of the curve against the truth,
     `test_fits.png` (a few test patients between the sampling times) and `curve_parity.png` (all sampling
-    times). Run it once the model and its setting are
-    chosen: the test patients are for no decision. The measures are those of `layer1`, by default the file
-    `configs/evaluation/layer1.toml`, which every variant is evaluated with.
+    times). Run it once the model and its setting are chosen: the test patients are for no decision. A run of
+    variant A (the fitted mechanistic model) is evaluated the same way, with the fitted parameters in place of
+    the weights. The skill against the fitted model uses the fit `mechanistic` of variant A on the same
+    panel, by default the newest one there is. The measures are those of `protocol`, by default the file
+    `configs/evaluation.toml`, which every variant is evaluated with.
 
     Returns:
         The measures per observable on the test patients, with the part of the split and the
         number of patients they were computed on.
     """
-    data, learning, panel, model = load(directory)
-    predict = jax.jit(lambda times, x: model.network.predict(times, x))
+    data, learning, panel, network = load_run(directory)
+    spec = REGISTRY[network.output]
+    is_a = spec.role == "mechanistic"
+    predict = jax.jit(lambda times, x: network.predict(times, x))
     times = jnp.asarray(panel.times)
     parts = {name: panel.subset(name) for name in SPLITS}
     predictions = {name: np.asarray(predict(times, jnp.asarray(part.x))) for name, part in parts.items()}
-    layer1 = read_layer1() if layer1 is None else layer1
-    floors = np.asarray(
-        [layer1.floor_factor * observable.additive for observable in data.observables.values()]
-    )
+    protocol = read_protocol() if protocol is None else protocol
+    # the columns of the panel are the measured observables, which in a projection are not all of the file
+    measured = [data.observables[name] for name in panel.y_names]
+    floors = np.asarray([protocol.layer1.floor_factor * observable.additive for observable in measured])
     additive, proportional = fit_error_model(predictions[TRAIN], parts[TRAIN])
     scale = reference_scale(data)
-    cumulative = tuple(name for name, observable in data.observables.items() if observable.cumulative)
+    cumulative = tuple(
+        name for name, observable in zip(panel.y_names, measured, strict=True) if observable.cumulative
+    )
+    # the fitted mechanistic model of the same panel is the comparator of every other variant
+    references = None
+    if not is_a and "mechanistic" in protocol.layer2.skill_references:
+        fitted = (
+            find_mechanistic(data, json.loads((directory / "run.json").read_text()))
+            if mechanistic is None
+            else mechanistic
+        )
+        if fitted is not None:
+            reference = load_run(fitted)[3]
+            references = {
+                name: np.asarray(reference.predict(times, jnp.asarray(part.x)))
+                for name, part in parts.items()
+            }
     splits = {
         name: split_metrics(
-            predictions[name], parts[name], floors, (additive, proportional), scale, cumulative, layer1
+            predictions[name],
+            parts[name],
+            floors,
+            (additive, proportional),
+            scale,
+            cumulative,
+            protocol,
+            None if references is None else references[name],
         )
         for name in SPLITS
     }
-    n_weights = sum(leaf.size for leaf in jax.tree.leaves(eqx.filter(model.network, eqx.is_inexact_array)))
-    true_additive = np.asarray([observable.additive for observable in data.observables.values()])
-    true_proportional = np.asarray([observable.proportional for observable in data.observables.values()])
+    n_weights = count_weights(network)
+    # the standard deviation of the measurements which were drawn: zero in the regime without noise
+    true_additive, true_proportional = data.noise(panel.y_names)
     information = information_criteria(
         predictions[TRAIN],
         parts[TRAIN],
@@ -164,26 +286,83 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         "floors": dict(zip(panel.y_names, floors.tolist(), strict=True)),
     }
 
+    generator = case_model(data, json.loads((directory / "run.json").read_text()))
     test, metrics = parts[TEST], splits[TEST]
+    # the error beyond the sampling window, where the model file gives the truth
+    for name, errors in extrapolation_metrics(network, data, generator, test, scale, protocol).items():
+        metrics["observables"][name] |= errors
     # what the solver costs and a prediction costs: on the test patients, and a batch of training patients
-    solver = solver_checks(model.network, test, scale) if hasattr(model.network, "steps") else None
-    cost = runtime(model.network, test, parts[TRAIN], learning.training.batch_size)
+    solver = solver_checks(network, test, scale, protocol) if spec.trained and spec.uses_solver else None
+    cost = runtime(
+        network,
+        test,
+        parts[TRAIN],
+        data.simulation_batch_size if is_a else learning.training.batch_size,
+        protocol.surrogates.speed_repeats,
+    )
+    # the intervals of the test patients, each with its source of the uncertainty
+    spread = None
+    if is_a and (directory / COVARIANCE_FILE).is_file():
+        draws = parameter_members(directory, data, network, panel, test.x, protocol)
+        spread = draws.var(axis=0, ddof=1)
+    sources = predictive_sources(predictions[TEST], spread, additive, proportional)
+    uncertainty = score_sources(sources, test, protocol)
+    plot_interval_calibration(
+        directory / "interval_calibration.png", sources, test, f"{data.name}: intervals of the test patients"
+    )
+    surrogate = None
+    if not is_a:
+        surrogate = surrogate_checks(
+            directory,
+            data,
+            panel,
+            network,
+            generator,
+            parts,
+            predictions[TEST],
+            metrics,
+            floors,
+            cumulative,
+            scale,
+            protocol,
+            None if references is None else references[TEST],
+        )
     path = directory / "metrics.json"
     record = json.loads(path.read_text()) if path.is_file() else {}
     record[TEST] = metrics
-    record["evaluation"] = {"information": information, "solver": solver, "runtime": cost} | {
-        name: splits[name] for name in SPLITS if name != TEST
-    }
+    run = json.loads((directory / "run.json").read_text())
+    recovered = (
+        recovery(run["fit"]["recovery"], protocol.hybrids.recovery_fold)
+        if is_a and run["fit"].get("recovery")
+        else None
+    )
+    record["evaluation"] = {
+        "information": information,
+        "solver": solver,
+        "runtime": cost,
+        "surrogate": surrogate,
+        "recovery": recovered,
+        "uncertainty": uncertainty,
+    } | {name: splits[name] for name in SPLITS if name != TEST}
     path.write_text(json.dumps(record, indent=2) + "\n")
 
-    run = json.loads((directory / "run.json").read_text())
-    title = f"{data.name}, {learning.name}, {model.network.output}: test patients"
+    name = data.name if is_a else f"{data.name}, {learning.name}"
+    title = f"{name}, {network.output}: test patients"
+    how = (
+        f"fitted, not trained: the parameters {', '.join(run['fit']['estimates'])} by the strategy "
+        f"`{run['fit']['strategy']}`; the measures below are those of the fitted model"
+        if is_a
+        else f"trained with loss `{learning.training.loss}`, "
+        f"checkpoint chosen by `{learning.training.select}`, noise `{learning.training.noise}`; "
+        "the measures below are not the loss it optimized"
+    )
     header = [
-        f"- data `{data.name}`, network `{learning.name}`, variant `{model.network.output}`,"
+        f"- data `{data.name}`, "
+        + ("no network, " if is_a else f"network `{learning.name}`, ")
+        + f"variant `{network.output}`,"
         f" commit `{run['commit'][:7]}`, training seed {run['training_seed']}",
         f"- patients: {', '.join(f'{name} {len(part.x)}' for name, part in parts.items())}",
-        f"- trained with loss `{learning.training.loss}`, checkpoint chosen by `{learning.training.select}`, "
-        f"noise `{learning.training.noise}`; the measures below are not the loss it optimized",
+        f"- {how}",
         "- tables of the measures at the measured points: `metrics.tsv`, `metrics_observables.tsv`, "
         "`metrics_mappings.tsv`",
         "- figures: `goodness_of_fit.png`, `bland_altman.png`, `residual_boxplot.png`, `curves.png` (every "
@@ -197,7 +376,16 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
     ]
     (directory / "report.md").write_text(
         render_report(
-            f"Evaluation of {data.name}, {learning.name}", header, splits, information, solver, cost
+            f"Evaluation of {name}",
+            header,
+            splits,
+            information,
+            solver,
+            cost,
+            protocol,
+            surrogate=surrogate,
+            recovery=recovered,
+            uncertainty=uncertainty,
         )
     )
 
@@ -245,12 +433,11 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
         column_titles=("best", "median", "worst"),
     )
     # the dose dependence and the covariate effects, against the mechanistic model, which needs its file
-    mechanistic = _mechanistic_model(data, run)
-    if mechanistic is not None:
+    if generator is not None:
         inputs = scan_inputs(parts[TRAIN].x)
         flat = inputs.reshape(-1, inputs.shape[-1])
         at_shown = dataclasses.replace(data, times=tuple(float(t) for t in shown))
-        truth = simulate_panel(mechanistic, at_shown, flat)
+        truth = simulate_panel(generator, at_shown, flat)
         hat = np.asarray(predict(jnp.asarray(shown), jnp.asarray(flat)))
         shape = (*inputs.shape[:2], len(shown), -1)
         plot_scans(
@@ -264,19 +451,17 @@ def evaluate(directory: Path, layer1: Layer1 | None = None) -> dict:
             f"{title}: scans of the inputs",
         )
     # what is particular to the class of the model
-    network = model.network
-    if hasattr(network, "steps"):
+    if spec.trained and spec.uses_solver:
         steps = np.asarray(eqx.filter_jit(network.steps)(times, jnp.asarray(test.x)))
         plot_solver_steps(directory / "solver_steps.png", steps, f"{title}: solver steps")
-    if hasattr(network, "latent_start"):
+    if "latent_inputs" in spec.diagnostics and network.encoder is not None:
         # the latent start depends on the patient only where an observable is part of the input vector
         # and an encoder reads it; without one it is a single vector and there is nothing to show
-        if network.encoder is not None:
-            z0 = np.asarray(jax.vmap(network.latent_start)(jnp.asarray(test.x)))
-            plot_latent_inputs(
-                directory / "latent_inputs.png", z0, test.x, panel.x_names, f"{title}: latent start"
-            )
-    elif hasattr(network, "initial"):
+        z0 = np.asarray(jax.vmap(network.latent_start)(jnp.asarray(test.x)))
+        plot_latent_inputs(
+            directory / "latent_inputs.png", z0, test.x, panel.x_names, f"{title}: latent start"
+        )
+    if "field_check" in spec.diagnostics:
         true, learned = field_values(network, test)
         plot_field_check(
             directory / "field_check.png", true, learned, panel.y_names, f"{title}: learned field"

@@ -1,4 +1,4 @@
-# G, PK dynamics: learned rate terms
+# G, differential equation proxy, UDE: learned rate terms
 
 !!! info "Planned"
     Variant G is specified but not built yet. The walk-through follows with the implementation.
@@ -7,10 +7,10 @@ Variant G puts a network inside the ODE system. The structure of the model, its 
 
 ## Two forms
 
-A term of the right-hand side which depends on the state is replaced by a network and evaluated in **every solver step**. A parameter which depends on the covariates $c$ instead gets a learned factor and is evaluated **once before the simulation**:
+A term of the right-hand side which depends on the state is replaced by a network and evaluated in **every solver step**. A parameter $p$ which depends on the quantities $c$ of a patient (covariates) instead gets a learned factor and is evaluated **once before the simulation**:
 
 $$
-\frac{\mathrm{d} y}{\mathrm{d} t} = f\bigl(t, y; p, \mathrm{NN}_\theta(y)\bigr)
+\frac{\mathrm{d} u}{\mathrm{d} t} = f\bigl(u(t), p, \mathrm{NN}_\theta(u)\bigr)
 \qquad \text{or} \qquad
 p(c) = p^\text{mech}(c) \cdot \exp\bigl(\mathrm{NN}_\theta(c)\bigr)
 $$
@@ -56,7 +56,7 @@ $D_\text{tab}$ is a state, so the network is evaluated in every solver step and 
 
 **Open**: whether the time since the dose stays an input. It lets the rate change during the dissolution, which the state alone cannot express, but it weakens the interpretation as a rate law of the state, and with several doses it needs a definition.
 
-Data: the dose escalation studies from 2.5 to 50 mg, which show the saturation, and tablet against oral solution, where the solution bypasses the dissolution and so fixes the rest of the absorption. A test on Simulated Data simulates data with a *different* saturation law and checks that the network recovers it; in work package 3 the learned rate is plotted against $D_\text{tab}$ and compared with the assumed law.
+Data: the dose escalation studies from 2.5 to 50 mg, which show the saturation, and tablet against oral solution, where the solution bypasses the dissolution and so fixes the rest of the absorption. A test on Synthetic Data simulates data with a *different* saturation law and checks that the network recovers it; in work package 3 the learned rate is plotted against $D_\text{tab}$ and compared with the assumed law.
 
 ## References
 

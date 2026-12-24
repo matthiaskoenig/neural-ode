@@ -1,7 +1,8 @@
 """Measurements of studies and the conditions of their groups, from files of a model repository.
 
 A study measures groups of subjects (groups) which got a dose under given
-conditions. The loader joins two kinds of files, described in `configs/studies/`:
+conditions. The loader joins two kinds of files, described by the table `[studies]` of the data file of the
+case (`configs/apixaban.toml`, read for `regime = "studies"`):
 
 - a table of measurements (one row per point: series, time, value, standard
   deviation, number of subjects, metadata), already in the units of the model;
@@ -167,17 +168,20 @@ class StudyData:
 
 
 def read_studies_config(path: Path) -> StudiesConfig:
-    """Reads a configuration of `configs/studies/`.
+    """Reads the table `[studies]` of a data file of `configs/`.
 
-    A relative `root` is relative to the configuration file; the environment
-    variable `HYBRIDODE_STUDIES` replaces it.
+    A relative `root` is relative to the data file; the environment variable `HYBRIDODE_STUDIES` replaces
+    it. Nothing is read from `root` here: the directory is checked when the studies are loaded.
 
     Raises:
-        ConfigError: A key is missing or a column role is unknown.
+        ConfigError: The file has no table `[studies]`, a key is missing or a column role is unknown.
     """
     path = Path(path)
     with path.open("rb") as file:
-        raw = tomllib.load(file)
+        data = tomllib.load(file)
+    if "studies" not in data:
+        raise ConfigError(f"{path}: the data file has no [studies] table")
+    raw = data["studies"]
     try:
         source, columns = raw["source"], dict(raw["columns"])
         roles = {role: columns.pop(role) for role in COLUMN_ROLES}
@@ -193,7 +197,7 @@ def read_studies_config(path: Path) -> StudiesConfig:
     if not root.is_absolute():
         root = (path.parent / root).resolve()
     return StudiesConfig(
-        name=raw.get("name", path.stem),
+        name=str(data.get("name", path.stem)),
         root=root,
         experiments=experiments,
         measurements=measurements,

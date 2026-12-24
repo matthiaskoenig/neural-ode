@@ -32,6 +32,13 @@ The publications behind the models, standards and tools of the project. Cite the
 > *arXiv.* 2020;2001.04385.
 > [arXiv:2001.04385](https://arxiv.org/abs/2001.04385)
 
+**Physics-informed neural networks.** The ODE as a soft constraint on a state surrogate, without a solver in the training loop; the form of variant H.
+
+> Raissi M, Perdikaris P, Karniadakis GE.
+> **Physics-informed neural networks: a deep learning framework for solving forward and inverse problems involving nonlinear partial differential equations.**
+> *Journal of Computational Physics.* 2019;378:686-707.
+> [doi:10.1016/j.jcp.2018.10.045](https://doi.org/10.1016/j.jcp.2018.10.045)
+
 **Neural ordinary differential equations.** A neural network as the right-hand side of an ODE, with the gradient running through the solver; the form of variant D, whose state are the observables themselves.
 
 > Chen RTQ, Rubanova Y, Bettencourt J, Duvenaud D.

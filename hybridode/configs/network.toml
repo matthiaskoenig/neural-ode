@@ -1,0 +1,34 @@
+# The neutral starting configuration of every network variant (04-model-tuning.md, section 2.1): a simple
+# multilayer perceptron with a smooth activation, Adam with a cosine decay followed by L-BFGS, and the mean
+# squared error of the measurements, which serves the noise-free and the noisy data alike. Tuning refines
+# this file, it does not replace it; a quick test overrides the budget of the steps only.
+#
+# A network file describes the network and its training only, never a variant:
+# `--variant` of `hybridode train` says how the network is used.
+
+name = "network"
+
+[network]
+width = 32  # units of a hidden layer
+depth = 2  # hidden layers
+activation = "silu"  # tanh, silu, relu, gelu or softplus
+basis_functions = 12  # cubic B-splines of a curve, only for --variant c_spline
+# the keys below are used by the variants which solve an ODE; the tolerances of the solver are the [numerics] of the data file
+# output_scale = 0.01  # factor on the last layer at initialization; without it each variant keeps its own start
+latent_size = 4  # components of the latent state, only for --variant e_latent_ode
+
+[training]
+batch_size = 32  # patients per Adam step
+adam_steps = 1500
+learning_rate = 3e-3  # decays on a cosine to 1 %
+lbfgs_steps = 100
+eval_every = 100  # Adam steps between two evaluations
+loss = "mse"  # nll: negative log-likelihood; mse: mean squared error; mse_log: mean squared error of the logarithms
+select = "mse"  # what chooses the checkpoint on the validation patients: objective (the loss) or mse (standardized)
+weight_decay = 0.0  # decay of the weight matrices in the Adam phase (AdamW); 0 is plain Adam
+horizons = [1.0]  # parts of the time courses trained one after the other, e.g. [0.25, 0.5, 1.0]; only for the variants which solve an ODE
+# seed = 1  # of the initial weights and the batches; without it the seed of the data
+# warmup = 0.1  # fraction of the Adam steps in which the learning rate rises from zero; 0 starts at the full rate
+# noise = "fixed"  # fixed: the error model is the noise of the data and not trained; free: trained with the network
+# [training.weights]  # weight of an observable in the loss by name, 1 where not named
+# C = 2.0

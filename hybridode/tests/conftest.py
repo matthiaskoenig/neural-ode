@@ -1,6 +1,7 @@
 """Shared fixtures: the configurations of `configs/`, and a small run which trains in seconds."""
 
 import dataclasses
+import json
 import re
 from pathlib import Path
 
@@ -11,24 +12,25 @@ from matplotlib.figure import Figure
 from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.dataset import Panel, generate_panel
 from hybridode.data.io import RUNS_ENV
+from hybridode.data.studies import STUDIES_ENV, StudiesConfig, read_studies_config
 from hybridode.reporting.summary_report import REPORTS_ENV
+from hybridode.setup.blocks.plotting import save_figure
 from hybridode.setup.config import LearningConfig, read_learning_config
-from hybridode.shared.plotting import save_figure
+from hybridode.tuning.train import train
 
 CONFIGS = Path(__file__).parents[1] / "configs"
-DATA = CONFIGS / "data"
-NETWORKS = CONFIGS / "networks"
-#: the data and the network which belong together, as the walk-through and the documentation use them
-PAIRS = (("absorption", "mlp_32x2_nll"), ("apixaban", "mlp_64x3_nll"))
-#: the walk-throughs of the networks: B and C on both pairs, D and E on the small model, as
-#: (notebook, data, network); the notebooks of A, of the Lotka-Volterra bench and of the data loading
-#: are run by `test_walkthrough.py` with their own parameters
+#: the six files of `configs/` are flat: the three systems, the network, the tuning and the evaluation
+DATA = NETWORKS = CONFIGS
+SYSTEMS = ("absorption", "apixaban", "lotka_volterra")
+#: the walk-throughs of the networks: B and C on absorption and apixaban, D and E on the small model, as
+#: (notebook, data); the notebooks of A, of the Lotka-Volterra bench and of the study data are run by
+#: `test_walkthrough.py` with their own parameters
 _NOTEBOOKS = Path(__file__).parents[1] / "notebooks"
 WALKTHROUGHS = (
-    *((_NOTEBOOKS / "walkthrough_b_simple_nn.ipynb", data, network) for data, network in PAIRS),
-    (_NOTEBOOKS / "walkthrough_c_spline.ipynb", *PAIRS[0]),
-    (_NOTEBOOKS / "walkthrough_d_neural_ode.ipynb", *PAIRS[0]),
-    (_NOTEBOOKS / "walkthrough_e_latent_ode.ipynb", *PAIRS[0]),
+    *((_NOTEBOOKS / "walkthrough_b_simple_nn.ipynb", data) for data in ("absorption", "apixaban")),
+    (_NOTEBOOKS / "walkthrough_c_spline.ipynb", "absorption"),
+    (_NOTEBOOKS / "walkthrough_d_neural_ode.ipynb", "absorption"),
+    (_NOTEBOOKS / "walkthrough_e_latent_ode.ipynb", "absorption"),
 )
 #: sampling times of the small data of the tests
 SMALL_TIMES = "[0, 5, 10, 20, 30, 45, 60, 90, 120, 180, 240]"
@@ -54,12 +56,12 @@ def _copy(source: Path, directory: Path, values: dict[str, object], sbml: Path =
 def write_data(
     directory: Path, source: str = "absorption.toml", sbml: Path = ABSORPTION_SBML, **values: object
 ) -> Path:
-    """Copies a data file of `configs/data/` with other values of keys, and the model file `sbml`."""
+    """Copies a data file of `configs/` with other values of keys, and the model file `sbml`."""
     return _copy(DATA / source, directory, values, sbml)
 
 
-def write_network(directory: Path, source: str = "mlp_32x2_nll.toml", **values: object) -> Path:
-    """Copies a file of `configs/networks/` with other values of keys."""
+def write_network(directory: Path, source: str = "network.toml", **values: object) -> Path:
+    """Copies the network file of `configs/` with other values of keys."""
     return _copy(NETWORKS / source, directory, values)
 
 
@@ -111,8 +113,8 @@ def small_panel(small_config: DataConfig) -> Panel:
 FIGURE_MODULES = (
     "hybridode.evaluation.figures",
     "hybridode.evaluation.plots",
-    "hybridode.shared.fit_plots",
-    "hybridode.mechanistic.plots",
+    "hybridode.evaluation.fit_plots",
+    "hybridode.tuning.fitting.plots",
     "hybridode.tuning.diagnostics",
     "hybridode.tuning.learning_curve",
     "hybridode.tuning.study_plots",
@@ -140,31 +142,58 @@ def drawn(monkeypatch: pytest.MonkeyPatch) -> dict[str, Figure]:
 
 #: the number of observables of apixaban, the largest case: a figure must show all of them
 N_MANY = 15
+#: the 51 states and 5 primary markers of apixaban
+N_FULL = 56
+
+
+def _with_observables(config: DataConfig, n: int) -> DataConfig:
+    """The configuration with `n` observables (the first one repeated)."""
+    names = tuple(f"observable_{k:02d}" for k in range(n))
+    one = next(iter(config.observables.values()))
+    return dataclasses.replace(config, observables=dict.fromkeys(names, one))
+
+
+def _with_observables_panel(panel: Panel, config: DataConfig) -> Panel:
+    """The panel with the observables of `config` (the measured ones repeated)."""
+    n = len(config.observables)
+    repeats = -(-n // panel.y.shape[-1])
+
+    def tile(array: np.ndarray) -> np.ndarray:
+        return np.tile(array, (1, 1, repeats))[..., :n]
+
+    return dataclasses.replace(
+        panel,
+        y=tile(panel.y),
+        y_clean=tile(panel.y_clean),
+        mask=tile(panel.mask),
+        y_names=tuple(config.observables),
+        u0=np.zeros((len(panel.x), 0)),
+        u0_names=(),
+    )
 
 
 @pytest.fixture(scope="session")
 def many_config(small_config: DataConfig) -> DataConfig:
     """The configuration of the small case with `N_MANY` observables (the measured ones repeated)."""
-    names = tuple(f"observable_{k:02d}" for k in range(N_MANY))
-    one = next(iter(small_config.observables.values()))
-    return dataclasses.replace(small_config, observables=dict.fromkeys(names, one))
+    return _with_observables(small_config, N_MANY)
 
 
 @pytest.fixture(scope="session")
 def many_panel(small_panel: Panel, many_config: DataConfig) -> Panel:
     """The panel of the small case with `N_MANY` observables."""
-    repeats = -(-N_MANY // small_panel.y.shape[-1])
+    return _with_observables_panel(small_panel, many_config)
 
-    def tile(array: np.ndarray) -> np.ndarray:
-        return np.tile(array, (1, 1, repeats))[..., :N_MANY]
 
-    return dataclasses.replace(
-        small_panel,
-        y=tile(small_panel.y),
-        y_clean=tile(small_panel.y_clean),
-        mask=tile(small_panel.mask),
-        y_names=tuple(many_config.observables),
-    )
+@pytest.fixture(scope="session")
+def full_config(small_config: DataConfig) -> DataConfig:
+    """The configuration of the small case with `N_FULL` observables, the size of the apixaban vector."""
+    return _with_observables(small_config, N_FULL)
+
+
+@pytest.fixture(scope="session")
+def full_panel(small_panel: Panel, full_config: DataConfig) -> Panel:
+    """The panel of the small case with `N_FULL` observables."""
+    return _with_observables_panel(small_panel, full_config)
 
 
 @pytest.fixture(scope="session")
@@ -192,3 +221,97 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     The fast tests then finish first and a failure in them shows early; the notebooks run last.
     """
     items.sort(key=lambda item: item.path.name == "test_walkthrough.py")
+
+
+# the made-up study data: two studies' worth of files, read by the tests of the loading, of the
+# measures and of the fits in stages
+
+HEADER = [
+    *("experiment", "mapping", "x", "DV", "PRED", "DV_SD", "N", "observable", "kind"),
+    *("tissue", "route", "application_form", "dosing", "fasting", "health", "coadministration"),
+]
+CONFIG = """
+name = "made-up"
+[studies.source]
+root = "{root}"
+experiments = "simulations"
+[studies.source.measurements]
+PK = "pk.tsv"
+[studies.columns]
+study = "experiment"
+series = "mapping"
+time = "x"
+value = "DV"
+prediction = "PRED"
+sd = "DV_SD"
+n = "N"
+observable = "observable"
+kind = "kind"
+metadata = ["dosing", "health"]
+[studies.units]
+HEIGHT = "centimeter"
+[studies.groups.S1]
+fm_late = "D10"
+"""
+
+
+def _row(series: str, time: float, value: float, sd: str = "", dosing: str = "SINGLE") -> list[str]:
+    fields = {
+        "experiment": "S1",
+        "mapping": series,
+        "x": time,
+        "DV": value,
+        "PRED": value * 2,
+        "DV_SD": sd,
+        "N": 6,
+    }
+    fields |= {"observable": "[Cve]", "kind": "training", "tissue": "PLASMA", "route": "PO"}
+    fields |= {"application_form": "TABLET", "dosing": dosing, "fasting": "FASTED", "health": "HEALTHY"}
+    fields |= {"coadministration": "NONE"}
+    return [str(fields[name]) for name in HEADER]
+
+
+def _simulation(initial: dict, changes: list | None = None, shift: float = 0.0) -> dict:
+    return {
+        "type": "Simulation",
+        "time_unit": "hr",
+        "start": 0.0,
+        "end": 48,
+        "preinit_changes": {name: {"value": value, "unit": unit} for name, (value, unit) in initial.items()},
+        "changes": changes or [],
+        "time_shift": shift,
+    }
+
+
+@pytest.fixture
+def made_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StudiesConfig:
+    """Two studies' worth of files: groups `D1`, `D10` and a repeated `R`, measured in series."""
+    monkeypatch.delenv(STUDIES_ENV, raising=False)
+    rows = [
+        _row("fm_D1", 30, 1.0, sd="0.1"),
+        _row("fm_D1", 60, 2.0),
+        _row("fm_D10", 30, 3.0),
+        _row("fm_R", 60, 4.0, dosing="MULTIPLE"),
+        _row("fm_late", 90, 5.0),
+    ]
+    lines = ["\t".join(HEADER), *("\t".join(row) for row in rows)]
+    (tmp_path / "pk.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (tmp_path / "simulations" / "S1").mkdir(parents=True)
+    repeated = [{"times": [12, 24], "values": {"DOSE": "DOSE + 5.0"}}]
+    simulations = {
+        "D1": _simulation({"DOSE": (1, "milligram"), "HEIGHT": (1.8, "meter"), "BW": (70, "kilogram")}),
+        "D10": _simulation({"DOSE": (10, "milligram")}),
+        "R": _simulation({"DOSE": (5, "milligram")}, repeated, shift=-24),
+        "scan": {"type": "Scan"},
+    }
+    document = {"experiment_id": "S1", "simulations": simulations}
+    (tmp_path / "simulations" / "S1" / "S1.json").write_text(json.dumps(document), encoding="utf-8")
+    path = tmp_path / "studies.toml"
+    path.write_text(CONFIG.format(root=tmp_path.as_posix()), encoding="utf-8")
+    return read_studies_config(path)
+
+
+@pytest.fixture
+def run(small_config: DataConfig, small_learning: LearningConfig) -> Path:
+    """A trained and diagnosed run of variant B on the small data."""
+    return train(small_config, small_learning, variant="b_simple_nn")

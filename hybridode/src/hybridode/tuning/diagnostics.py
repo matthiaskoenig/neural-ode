@@ -15,13 +15,23 @@ from matplotlib.figure import Figure
 
 from hybridode.data.dataset import TRAIN, VALID
 from hybridode.data.io import reference_scale
-from hybridode.setup.load import load
-from hybridode.shared.metrics import panel_metrics
-from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
+from hybridode.setup.blocks.metrics import panel_metrics
+from hybridode.setup.blocks.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
+from hybridode.setup.io.load import load
+
+#: what the loss which is trained measures, by name of the loss (`TrainingConfig.loss`)
+LOSS_LABELS = {
+    "nll": "negative log-likelihood per measurement",
+    "mse": "mean squared error of the scaled values",
+    "mse_log": "mean squared error of the logarithms",
+}
 
 
-def plot_learning(path: Path, log: list[dict], title: str) -> None:
-    """Training and validation loss over the steps; a line marks the start of L-BFGS."""
+def plot_learning(path: Path, log: list[dict], title: str, loss: str = "nll") -> None:
+    """Training and validation loss over the steps; a line marks the start of L-BFGS.
+
+    The axis is named after the loss which was trained (`loss`, `nll` or `mse`).
+    """
     figure = Figure(figsize=(5.2, 3.2), layout="constrained")
     axis = figure.subplots()
     style_axis(axis)
@@ -44,7 +54,7 @@ def plot_learning(path: Path, log: list[dict], title: str) -> None:
             " L-BFGS", (start, 1.0), xycoords=("data", "axes fraction"), va="top", fontsize=7, color=MUTED
         )
     axis.set_xlabel("step", fontsize=8, color=INK)
-    axis.set_ylabel("negative log-likelihood per measurement", fontsize=8, color=INK)
+    axis.set_ylabel(LOSS_LABELS[loss], fontsize=8, color=INK)
     axis.legend(frameon=False, fontsize=8, labelcolor=INK)
     axis.set_title(title, fontsize=10, color=INK, loc="left")
     save_figure(figure, path)
@@ -75,7 +85,7 @@ def diagnose(directory: Path) -> dict:
         the gap between the two, and the trained error model next to the one of the data.
     """
     data, learning, panel, model = load(directory)
-    predict = jax.jit(lambda times, x: model.network.predict(times, x))
+    predict = jax.jit(lambda times, x: model.predictor.predict(times, x))
     times = jnp.asarray(panel.times)
     scale = reference_scale(data)
     metrics: dict = {}
@@ -83,7 +93,8 @@ def diagnose(directory: Path) -> dict:
         part = panel.subset(name)
         metrics[name] = panel_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part, scale=scale)
     metrics["error_model"] = {}
-    for k, (name, observable) in enumerate(data.observables.items()):
+    for k, name in enumerate(data.measured_names):
+        observable = data.observables[name]
         metrics["error_model"][name] = {
             "proportional": float(model.error.proportional[k]),
             "proportional_data": observable.proportional,
@@ -107,5 +118,7 @@ def diagnose(directory: Path) -> dict:
     metrics["gap"] = _gap(metrics, log, chosen)
     (directory / "metrics.json").write_text(json.dumps(metrics, indent=2) + "\n")
     if log:
-        plot_learning(directory / "learning.png", log, f"{data.name}, {learning.name}: training")
+        plot_learning(
+            directory / "learning.png", log, f"{data.name}, {learning.name}: training", learning.training.loss
+        )
     return metrics

@@ -28,6 +28,8 @@ ys = model.simulate(ts)
 cve = ys[:, model.module.OUTPUTS.index("Cve_api")]
 ```
 
+`simulate_states(ts, segments=None, settings=None)` takes the same arguments and returns the ODE state vector and the constants at the times `ts`, arrays of shape `(len(ts), len(STATES))` and `(len(ts), len(CONSTANTS))`. A species is a state as its amount `<id>_amount`, not as its concentration. `simulate` is `jax.vmap(module.outputs)(ts, *simulate_states(ts, ...))`; the constants are returned because segments and events may change them.
+
 ## Segments
 
 A timecourse is a sequence of [`Segment`](../api/model.md#sbml2jax.model.Segment)s. A segment runs from the end of the previous one (or from `ts[0]`) to its `end`; its `changes` set states or constants to new values at its start, and the integration restarts from there. This is how doses are given, as in roadrunner and sbmlsim timecourses, without SBML events:

@@ -1,1 +1,1 @@
-"""Setting up a model: configuration, networks, the variants, the saved model and where runs go."""
+"""Setting up a model: configuration, building blocks, the variants and the saved model."""

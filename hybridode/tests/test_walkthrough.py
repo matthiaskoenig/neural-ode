@@ -24,14 +24,14 @@ SPLINE = NOTEBOOKS / "walkthrough_c_spline.ipynb"
 NEURAL_ODE = NOTEBOOKS / "walkthrough_d_neural_ode.ipynb"
 LATENT_ODE = NOTEBOOKS / "walkthrough_e_latent_ode.ipynb"
 LOTKA_VOLTERRA = NOTEBOOKS / "walkthrough_lotka_volterra.ipynb"
-DATALOADING = NOTEBOOKS / "walkthrough_dataloading.ipynb"
+STUDY_DATA = NOTEBOOKS / "walkthrough_a_studydataexploration.ipynb"
 #: the study data of two of the notebooks; a local copy, not part of the repository
-STUDIES = CONFIGS / "studies" / "apixaban.toml"
+STUDIES = CONFIGS / "apixaban.toml"
 
 
-#: the budget of the tuning: a round (a file of `configs/tuning/`) with trials, seconds per trial, seeds and
-#: (Adam, L-BFGS) steps, on a tiny scale
-TUNING = {"TUNING": "'capacity'", "TRIALS": "2", "TIME_LIMIT": "900", "SEEDS": "2", "STEPS": "(60, 5)"}
+#: the budget of each round of the tuning: trials, seconds per trial, seeds and (Adam, L-BFGS) steps, on a
+#: tiny scale
+TUNING = {"TRIALS": "2", "TIME_LIMIT": "900", "SEEDS": "2", "STEPS": "(60, 5)"}
 
 #: seconds a cell may take. Generous, because the notebooks run in parallel with each other and
 #: with the rest of the suite, and a cell which takes seconds alone can take minutes under that load.
@@ -58,20 +58,18 @@ def _run(notebook: Path, **values: object) -> None:
     NotebookClient(document, timeout=CELL_TIMEOUT, resources=resources).execute()
 
 
-@pytest.mark.parametrize(
-    ("notebook", "data", "network"), WALKTHROUGHS, ids=lambda value: getattr(value, "stem", value)
-)
-def test_walkthrough_runs(notebook: Path, data: str, network: str) -> None:
-    """B and C on both pairs, D and E on the small model: configuration to report on a tiny budget."""
-    _run(notebook, DATA=repr(data), NETWORK=repr(network), **TUNING)
+@pytest.mark.parametrize(("notebook", "data"), WALKTHROUGHS, ids=lambda value: getattr(value, "stem", value))
+def test_walkthrough_runs(notebook: Path, data: str) -> None:
+    """B and C on both cases, D and E on the small model: configuration to report on a tiny budget."""
+    _run(notebook, DATA=repr(data), **TUNING)
 
 
-def test_dataloading_walkthrough_runs() -> None:
+def test_study_data_walkthrough_runs() -> None:
     """The study data, which only run where the local copy of the model repository is."""
     root = read_studies_config(STUDIES).root
     if not root.exists():
         pytest.skip(f"no local copy of the model repository at {root}")
-    _run(DATALOADING, CASE="'apixaban'")
+    _run(STUDY_DATA, CASE="'apixaban'")
 
 
 def test_mechanistic_walkthrough_runs() -> None:
@@ -94,13 +92,13 @@ def test_mechanistic_walkthrough_runs() -> None:
 
 
 def test_lotka_volterra_walkthrough_runs() -> None:
-    """The mechanistic model, B, C, D and E with their tuning and evaluation, on a tiny budget."""
-    _run(LOTKA_VOLTERRA, DATA="'lotka_volterra'", NETWORK="'mlp_32x2_nll'", **TUNING)
+    """The mechanistic model, B, C, D and E with their tuning and evaluation, on a tiny budget, noise-free."""
+    _run(LOTKA_VOLTERRA, DATA="'lotka_volterra'", REGIME="'noise_free'", **TUNING)
 
 
 @pytest.mark.parametrize(
     "notebook",
-    [MECHANISTIC, SIMPLE_NN, SPLINE, NEURAL_ODE, LATENT_ODE, LOTKA_VOLTERRA, DATALOADING],
+    [MECHANISTIC, SIMPLE_NN, SPLINE, NEURAL_ODE, LATENT_ODE, LOTKA_VOLTERRA, STUDY_DATA],
     ids=lambda path: path.stem,
 )
 def test_notebook_has_no_outputs(notebook: Path) -> None:

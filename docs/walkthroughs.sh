@@ -30,4 +30,4 @@ page hybridode walkthrough_c_spline models/walkthrough-c-spline
 page hybridode walkthrough_d_neural_ode models/walkthrough-d-neural-ode
 page hybridode walkthrough_e_latent_ode models/walkthrough-e-latent-ode
 page hybridode walkthrough_lotka_volterra models/walkthrough-lotka-volterra
-# notebooks/walkthrough_dataloading.ipynb is not a page: it needs a local copy of the study data
+# notebooks/walkthrough_a_studydataexploration.ipynb is not a page: it needs a local copy of the study data

@@ -64,14 +64,17 @@ nav = [
       { "Description" = "models/e-latent-ode.md" },
       { "Walk-through" = "models/walkthrough-e-latent-ode.md" },
     ] },
-    { "F, PD observation" = [
+    { "F, algebraic equation proxy" = [
       { "Description" = "models/f-pd-observation.md" },
     ] },
-    { "G, PK dynamics" = [
+    { "G, differential equation proxy, UDE" = [
       { "Description" = "models/g-pk-dynamics.md" },
     ] },
-    { "H, coupled networks" = [
-      { "Description" = "models/h-coupled-networks.md" },
+    { "H, differential equation proxy, PINN" = [
+      { "Description" = "models/h-pinn.md" },
+    ] },
+    { "I, coupled networks" = [
+      { "Description" = "models/i-coupled-networks.md" },
     ] },
     { "Lotka-Volterra bench" = [
       { "Walk-through" = "models/walkthrough-lotka-volterra.md" },

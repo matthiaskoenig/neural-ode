@@ -6,22 +6,24 @@ printed beside them, and states which parts of the evaluation protocol it does n
 """
 
 from hybridode.data.dataset import SPLITS
+from hybridode.evaluation.protocol import Protocol, default_protocol
 
 #: layer of the protocol, label, key path in the metrics of an observable, format. Layer 1 is the classical
 #: PK/PD layer against the measured points, layer 2 the truth of simulated data, layer 3 the add-ons
-ROWS: tuple[tuple[int, str, tuple[str, ...], str], ...] = (
+Row = tuple[int, str, tuple[str, ...], str]
+
+_HEAD: tuple[Row, ...] = (
     (1, "RMSE against the data", ("rmse_data",), ".4g"),
     (1, "MAE against the data", ("mae_data",), ".4g"),
-    (1, "geometric mean fold error", ("fold", "gmfe"), ".3f"),
-    (1, "average fold error", ("fold", "afe"), ".3f"),
-    (1, "share within 1.25-fold", ("fold", "within_1.25"), ".3f"),
-    (1, "share within 1.5-fold", ("fold", "within_1.5"), ".3f"),
-    (1, "share within 2-fold", ("fold", "within_2"), ".3f"),
+    (1, "geometric mean fold error, GMFE (spread)", ("fold", "gmfe"), ".3f"),
+    (1, "average fold error, AFE (bias)", ("fold", "afe"), ".3f"),
+)
+_MIDDLE: tuple[Row, ...] = (
     (1, "RMSE of the logarithms", ("fold", "log_rmse"), ".4g"),
     (1, "normalized absolute error", ("fold", "nae"), ".4g"),
     (1, "measurements in the fold errors", ("fold", "n"), "d"),
-    (1, "share within 1 standard deviation", ("coverage_1sd",), ".3f"),
-    (1, "share within 2 standard deviations", ("coverage_2sd",), ".3f"),
+)
+_TAIL: tuple[Row, ...] = (
     (1, "relative error of the AUC", ("auc_rel_error",), ".4g"),
     (1, "relative error of Cmax", ("cmax_rel_error",), ".4g"),
     (1, "error of tmax, in the units of the time", ("tmax_error",), ".4g"),
@@ -36,17 +38,50 @@ ROWS: tuple[tuple[int, str, tuple[str, ...], str], ...] = (
     (2, "normalized RMSE of the curve against the truth", ("nrmse_curve",), ".4g"),
     (2, "R2 of the curve against the truth", ("r2_curve",), ".5f"),
     (2, "MAE of the curve against the truth", ("mae_curve",), ".4g"),
+    (2, "RMSE beyond the sampling window against the truth", ("rmse_extrap",), ".4g"),
+    (2, "normalized RMSE beyond the sampling window", ("nrmse_extrap",), ".4g"),
     (3, "negative log-likelihood per measurement", ("nll",), ".4f"),
     (3, "share of negative predictions", ("negative_share",), ".4g"),
     (3, "share of patients with a prediction above the floor at the dose", ("before_dose_share",), ".4g"),
     (3, "share of patients whose cumulative amount decreases", ("decrease_share",), ".4g"),
 )
 
+#: the rows against the fitted mechanistic model (variant A), which only the other variants have
+_MECHANISTIC: tuple[Row, ...] = (
+    (2, "RMSE against the truth, fitted mechanistic model (A)", ("rmse_truth_mechanistic",), ".4g"),
+    (2, "skill against the fitted mechanistic model (A), on the truth", ("skill_truth_mechanistic",), ".3f"),
+)
+
+
+def rows(protocol: Protocol) -> tuple[Row, ...]:
+    """The rows of the report with the thresholds of the protocol: the shares within a fold and a width."""
+    folds = tuple(
+        (1, f"share within {factor:g}-fold", ("fold", f"within_{factor:g}"), ".3f")
+        for factor in protocol.layer1.fold_factors
+    )
+    widths = tuple(
+        (
+            1,
+            f"share within {width:g} standard deviation{'' if width == 1 else 's'}",
+            (f"coverage_{width:g}sd",),
+            ".3f",
+        )
+        for width in protocol.layer1.coverage_sd
+    )
+    tail = list(_TAIL)
+    if "mechanistic" in protocol.layer2.skill_references:
+        at = next(i for i, row in enumerate(tail) if row[2] == ("skill_data",)) + 1
+        tail[at:at] = _MECHANISTIC
+    return (*_HEAD, *folds, *_MIDDLE, *widths, *tail)
+
+
 SOLVER_DEFINITIONS = (
     "The evaluations of the right-hand side are counted while the solve runs, patient by patient, so the "
     "count is the patient's own and not that of the slowest patient of a batch. The backward evaluations are "
     "those of the gradient of the mean squared error on top of its own forward pass. The numerical error "
-    "compares the prediction with the one at a tenth of the tolerances. The solver swap predicts with "
+    "compares the prediction with the one at a tenth of the tolerances: `e_num` is the root mean square of "
+    "the distance over all sampling times (so a peak cannot vanish behind a decayed end), and the error "
+    "against the truth must be the same at both tolerances. The solver swap predicts with "
     "another solver of the same order, and the difference is the error with the trained solver minus the "
     "error with the other: a model which has learned to compensate the errors of its solver loses accuracy "
     "with another.",
@@ -61,17 +96,34 @@ DEFINITIONS = (
     "where nothing was measured, and checks the curve between the measurements. The noise is a lower bound "
     "of the error against the data. Layer 1 is the classical PK/PD measures against the measured points, "
     "layer 2 the truth of simulated data, layer 3 the add-ons of the model class.",
+    "The error beyond the sampling window is the RMSE against the truth at equally spaced times after the "
+    "last sampling time (the end of `[extrapolation] stop` of the data file, by default the window length "
+    "again), the model predicting window and horizon in one go. The spline (C) is defined on the window "
+    "only and has no value there; its cell is empty.",
+    "Every interval states which uncertainty it holds. `measurement` is the noise of the data, the error "
+    "model fitted to the training patients around the prediction of the model: it holds no uncertainty about "
+    "the model. `measurement + parameter` adds the spread of the parameters: for the fitted mechanistic "
+    "model the spread of predictions of parameter vectors drawn from its Fisher covariance, for the "
+    "networks the spread of the models of a deep ensemble over the fresh seeds (the final runs of a "
+    "Single-Variant Report; the spread of an ensemble is no Bayesian posterior). The structural "
+    "uncertainty of the model is held by "
+    "none of them. The coverage of an interval is the share of the measurements inside it, and is never "
+    "read without its mean width; the NLL is per measurement, the CRPS of a Gaussian predictive "
+    "distribution (the absolute error without spread), both lower is better.",
     "Normalized RMSE is the RMSE against the truth divided by the standard deviation of the simulated values "
     "of the observable in the population (patients and sampling times), the same number for every part of "
     "the split and every model; R2 is one minus its square. The population value comes from a reference "
     "sample of 5000 patients simulated from the data configuration, none of them a patient of the panel.",
     "The skill is `1 - RMSE / RMSE of the generating model`, both against the data: zero is the noise floor, "
-    "negative values are the distance to it. The generating model with the true parameters is the reference "
-    "until a fitted mechanistic model exists.",
+    "negative values are the distance to it. The skill against the fitted mechanistic model (A) is "
+    "`1 - RMSE / RMSE of A`, both against the truth, on the same patients: positive means closer to the "
+    "truth than the mechanistic model fitted to the same training patients, which is the comparator to "
+    "match or beat.",
     "Fold errors compare the prediction with the measurement. Only measurements of at least the floor (three "
     "times the additive noise of the observable) count, and a prediction below the floor is raised to it. "
-    "The geometric mean fold error is `exp(mean(ln(prediction / measurement)))`, the average fold error "
-    "`exp(mean(|ln(prediction / measurement)|))`, the normalized absolute error the mean of "
+    "The average fold error AFE is `exp(mean(ln(prediction / measurement)))`, the bias (below one the model "
+    "underpredicts), the geometric mean fold error GMFE `exp(mean(|ln(prediction / measurement)|))`, the "
+    "spread (at least one), the normalized absolute error the mean of "
     "`|prediction - measurement| / measurement`.",
     "The shares within a standard deviation use `sigma = additive + proportional * |prediction|` of the "
     "error model fitted to the training patients (below); under the true error model they are 0.68 and 0.95. "
@@ -103,7 +155,7 @@ STRUCTURE = (
     "The training patients fit the weights and the validation patients chose the setting and the "
     "checkpoint, so the numbers of both columns are optimistic and are marked as such; "
     "only the test patients took part in no decision.",
-    "A variant with a hidden state (the LatentODE-Surrogate) has no quantity to read off its state: "
+    "A variant with a hidden state (the LatentODE-Proxy) has no quantity to read off its state: "
     "the state is not unique, another encoder, right-hand side and decoder describe the same observables "
     "with a rotated or rescaled state, and it has no meaning. Only the observables are reported.",
     "Left out on purpose, with the reason: accuracy, F1 and AUROC (the outputs are continuous, not classes), "
@@ -115,11 +167,15 @@ STRUCTURE = (
 )
 
 NOT_PRODUCED = (
-    "Not produced: the mass balance and the upper bound of an excreted amount by the dose (they need the "
-    "amounts of all compartments and the dose in the unit of the observable, which the observables do not "
-    "give), the speed against the mechanistic simulation, the Jacobian norm and the kinetic energy of the "
-    "solver (left until the evaluations grow or the system turns stiff), uncertainty and "
-    "calibration, visual predictive check and NPDE (they need a population model with random effects).",
+    "Not applicable by the specification (`05-evaluation.md` 2.3): the visual predictive check and NPDE, "
+    "which need a population model with random effects, and the structural part of the uncertainty, which "
+    "no single-model method holds (side by side comparison of the variants is its proxy). Where a check "
+    "needs a statement of the data file, an empty or `not applicable` cell says it has none: the mass "
+    "balance needs `[balance]` and all its amounts among the measured observables. The intervals of a "
+    "single run hold the measurement noise only; the parameter uncertainty of a network comes from "
+    "the deep ensemble of the final runs in the Single-Variant Report, that of the mechanistic model from "
+    "its Fisher covariance (its profile "
+    "likelihoods are in the walk-through of A, not propagated).",
 )
 
 
@@ -166,7 +222,17 @@ def _solver_lines(solver: dict) -> list[str]:
         f"| largest change of the prediction at {error['factor']:g} times stricter tolerances, "
         "in units of the scale | "
         f"{error['max_difference']:.3g} |",
+        f"| numerical error e_num, root mean square of the change over all times, at {error['factor']:g} "
+        "times stricter tolerances, in units of the scale (mean over the patients, largest patient) | "
+        f"{error['e_num']:.3g}, {error['e_num_max_patient']:.3g} |",
+        "| largest change of the whole state vector at one time, in units of the scale | "
+        f"{error['max_distance']:.3g} |",
     ]
+    for name, entry in error["nrmse_truth"].items():
+        lines.append(
+            f"| normalized RMSE of {name} at the run's tolerances, at the stricter ones, the difference | "
+            f"{entry['trained']:.4g}, {entry['strict']:.4g}, {entry['delta']:+.2g} |"
+        )
     for name, entry in swap["nrmse_truth"].items():
         lines.append(
             f"| normalized RMSE of {name} with the trained solver, with {swap['solver']}, the difference | "
@@ -183,11 +249,85 @@ def _runtime_lines(cost: dict) -> list[str]:
         f"| time of a prediction per patient, after the compilation ({cost['patients']} patients at once) | "
         f"{1000 * cost['predict_seconds_per_patient']:.3g} ms |",
         f"| time of the gradient of one batch of {cost['batch']} patients, after the compilation | "
-        f"{1000 * cost['gradient_seconds_per_batch']:.3g} ms |",
+        + (
+            "none: the model has no free parameter"
+            if cost["gradient_seconds_per_batch"] is None
+            else f"{1000 * cost['gradient_seconds_per_batch']:.3g} ms"
+        )
+        + " |",
         "| peak memory | "
         + ("not reported by this device" if memory is None else f"{memory / 2**20:.0f} MiB")
         + " |",
     ]
+
+
+def _surrogate_lines(surrogate: dict) -> list[str]:
+    """The table of the speed, the mass balance and the violations of a surrogate."""
+    timing, balance, found = surrogate["speed"], surrogate["mass_balance"], surrogate["violations"]
+    lines = (
+        [
+            f"| device | {timing['device']} |",
+            "| time of a prediction per patient, the surrogate | "
+            f"{1000 * timing['seconds_per_patient']:.3g} ms |",
+            "| time of a prediction per patient, the mechanistic model, the same patients and device | "
+            f"{1000 * timing['mechanistic_seconds_per_patient']:.3g} ms |",
+            f"| speed-up of the surrogate | {timing['speedup']:.3g} times |",
+        ]
+        if timing
+        else ["| speed against the mechanistic model | not timed: the model file was not found |"]
+    )
+    if balance["applicable"]:
+        lines += [
+            f"| patients whose mass balance is off by more than {balance['tolerance']:g} of the dose | "
+            f"{balance['share']:.3f} |",
+            f"| largest deviation of the mass balance, relative to the dose (the truth: "
+            f"{balance['truth_max_relative']:.2g}) | {balance['max_relative']:.3g} |",
+        ]
+    else:
+        lines.append(
+            "| mass balance | not applicable: the data file states none, or an amount is not measured |"
+        )
+    kinds = ", ".join(found["kinds"]) if found["kinds"] else "none"
+    lines.append(f"| patients with a violation (of: {kinds}) | {found['share']:.3f} |")
+    return lines
+
+
+def _recovery_lines(recovery: dict) -> list[str]:
+    """The table of the recovery of the generating parameters."""
+    lines = [
+        f"| summed squared error of the logarithms, e_kappa | {recovery['e_kappa']:.3g} |",
+        f"| recovery rate Q, the share of the {recovery['starts']} starts with every parameter within "
+        f"{recovery['fold']:g}-fold of the reference | {recovery['q']:.3f} |",
+        f"| share of the Fisher intervals which contain the reference | {recovery['ci_coverage']:.3f} |",
+    ]
+    for row in recovery["parameters"]:
+        lines.append(
+            f"| {row['parameter']}: estimate, reference, error of the logarithm | "
+            f"{row['estimate']:.4g}, {row['truth']:.4g}, {row['error']:+.3f} |"
+        )
+    return lines
+
+
+def _uncertainty_lines(uncertainty: dict) -> list[str]:
+    """One table per source of the scores of the intervals: NLL, CRPS, coverage with the mean width."""
+    lines = []
+    for source, scores in uncertainty.items():
+        levels = list(scores["pooled"]["coverage"])
+        lines += [
+            f"## Intervals of the test patients, source of the uncertainty: {source}",
+            "",
+            "| observable | NLL | CRPS | "
+            + " | ".join(f"coverage {level}, mean width" for level in levels)
+            + " |",
+            "| --- | --- | --- |" + " --- |" * len(levels),
+        ]
+        for name, entry in {**scores["observables"], "all": scores["pooled"]}.items():
+            cells = " | ".join(
+                f"{entry['coverage'][level]:.3f}, {entry['width'][level]:.3g}" for level in levels
+            )
+            lines.append(f"| {name} | {entry['nll']:.4g} | {entry['crps']:.4g} | {cells} |")
+        lines.append("")
+    return lines
 
 
 def render_report(
@@ -197,6 +337,10 @@ def render_report(
     information: dict,
     solver: dict | None = None,
     cost: dict | None = None,
+    protocol: Protocol | None = None,
+    surrogate: dict | None = None,
+    recovery: dict | None = None,
+    uncertainty: dict | None = None,
 ) -> str:
     """The markdown report.
 
@@ -207,7 +351,13 @@ def render_report(
         information: The criteria of `information.information_criteria` with the fitted error model.
         solver: The checks of `solver_checks.solver_checks` of a model which solves an ODE, else `None`.
         cost: The cost of a prediction of `solver_checks.runtime`, or `None`.
+        protocol: The thresholds of the rows; by default those of the repository.
+        surrogate: The checks of a surrogate against the mechanistic model (`evaluate.surrogate_checks`), or
+            `None`.
+        recovery: The recovery of the generating parameters by variant A (`mechanistic.recovery`), or `None`.
+        uncertainty: The scores of the intervals by source (`uncertainty.score_sources`), or `None`.
     """
+    protocol = default_protocol() if protocol is None else protocol
     lines = [f"# {title}", "", *header, ""]
     lines += [
         "The training patients fit the weights, the validation patients chose the setting and the checkpoint,"
@@ -223,7 +373,7 @@ def render_report(
             "| layer | measure | " + " | ".join(heads) + " |",
             "| --- | --- |" + " --- |" * len(parts),
         ]
-        for layer, label, path, spec in ROWS:
+        for layer, label, path, spec in rows(protocol):
             values = [_get(splits[part]["observables"][name], path) for part in parts]
             if all(_empty(value) for value in values):
                 continue
@@ -267,6 +417,31 @@ def render_report(
             if cost
             else []
         ),
+        *(
+            [
+                "## Surrogate against the mechanistic model, on the test patients",
+                "",
+                "| measure | value |",
+                "| --- | --- |",
+                *_surrogate_lines(surrogate),
+                "",
+            ]
+            if surrogate
+            else []
+        ),
+        *(
+            [
+                "## Recovery of the generating parameters (variant A)",
+                "",
+                "| measure | value |",
+                "| --- | --- |",
+                *_recovery_lines(recovery),
+                "",
+            ]
+            if recovery
+            else []
+        ),
+        *(_uncertainty_lines(uncertainty) if uncertainty else []),
         "## Definitions",
         "",
         *[f"- {text}" for text in DEFINITIONS],

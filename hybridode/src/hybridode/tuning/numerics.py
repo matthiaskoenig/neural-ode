@@ -11,8 +11,9 @@ import jax.numpy as jnp
 import numpy as np
 
 from hybridode.data.dataset import VALID
-from hybridode.setup.load import load
-from hybridode.setup.numerics import scaled_difference, strict_network
+from hybridode.setup.blocks.numerics import scaled_difference, strict_network
+from hybridode.setup.io.load import load
+from hybridode.setup.variants import REGISTRY
 
 
 def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
@@ -29,8 +30,9 @@ def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
         units of the scale of the observable) and `difference` (the mean per observable).
     """
     data, _, panel, model = load(directory)
-    network = model.network
-    if not hasattr(network, "steps"):
+    network = model.predictor
+    spec = REGISTRY[network.output]
+    if not (spec.trained and spec.uses_solver):
         return None
     rtol, atol, _ = network.solver
     strict = strict_network(network, factor)
@@ -44,5 +46,5 @@ def check_numerics(directory: Path, factor: float = 10.0) -> dict | None:
         "steps": {"mean": float(steps.mean()), "max": int(steps.max())},
         "strict_steps": {"mean": float(strict_steps.mean()), "max": int(strict_steps.max())},
         "max_difference": float(difference.max()),
-        "difference": {name: float(difference[..., k].mean()) for k, name in enumerate(data.observables)},
+        "difference": {name: float(difference[..., k].mean()) for k, name in enumerate(data.measured_names)},
     }

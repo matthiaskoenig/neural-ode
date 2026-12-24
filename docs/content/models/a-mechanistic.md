@@ -4,8 +4,8 @@ Every model of this chapter is measured against the mechanistic model: the publi
 
 | question | the answer comes from |
 | --- | --- |
-| how good is a surrogate? | the agreement of the mechanistic model with the measurements of the clinical studies |
-| how fast is a surrogate? | the time one simulated patient costs |
+| how good is a proxy? | the agreement of the mechanistic model with the measurements of the clinical studies |
+| how fast is a proxy? | the time one simulated patient costs |
 | what has to be reproduced? | the dose dependence and the effects of the patient characteristics |
 
 ## The apixaban model
@@ -24,7 +24,7 @@ Nothing in this module may depend on one substance. A made-up one-compartment mo
 
 ## What a simulation is
 
-A simulation is one call: output times in, the outputs of the model at those times out. The dose is a **segment**, which starts the integration with the dose set; the covariates of a patient are **inputs**, set before it. Because `JaxModel` is an equinox module whose only array field are the inputs, the whole model is one differentiable pytree:
+A simulation is one call: output times in, the outputs of the model at those times out. The initial values $u_0$ of a patient, for example the dose, are a **segment**, which starts the integration with them set; the parameters $p$ of a patient are **inputs**, set before it. Because `JaxModel` is an equinox module whose only array field are the inputs, the whole model is one differentiable pytree:
 
 - `jax.jit` compiles the simulation once, and
 - `jax.vmap` runs it for a batch of patients at once, which is how the panels of simulated patients are generated, and
@@ -38,7 +38,7 @@ A treatment group which gets **repeated doses** cannot be simulated yet: a segme
 
 ## Running it
 
-Variant A is fitted, not trained. `uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant a_mechanistic [--starts N --iterations N]` fits the parameters of `[fit.parameters]` to the training patients in the stages of the data file, validates the fit on the validation patients and writes a run directory `<data>/<network>/a_mechanistic/<time>-<commit>` with the same record (`run.json`) as the other variants, the estimates, `validation.json` and the result of the multistart of every stage. The network file is read for its name only, so that every variant of a case has the same call. The evaluation on the test patients is the step Model evaluation of the walk-through; `hybridode evaluate` does not take a run of A.
+Variant A is fitted, not trained. `uv run hybridode train configs/absorption.toml configs/network.toml --variant a_mechanistic [--starts N --iterations N]` fits the parameters of `[parameters]` to the training patients in the stages of the data file, validates the fit on the validation patients and writes a run directory `<data>/<network>/a_mechanistic/<time>-<commit>` with the same record (`run.json`) as the other variants, the estimates, `validation.json` and the result of the multistart of every stage. The network file is read for its name only, so that every variant of a case has the same call. The evaluation on the test patients is the step Model evaluation of the walk-through; `hybridode evaluate` does not take a run of A.
 
 ## Walk-through
 

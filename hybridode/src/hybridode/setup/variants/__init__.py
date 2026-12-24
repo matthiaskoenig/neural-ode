@@ -1,21 +1,31 @@
-"""The models of the variants: the network of each and the error model of the measurements."""
+"""The models of the variants, one module each, and the registry of what each variant is."""
 
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
-from hybridode.setup.config import LearningConfig, check_trained
-from hybridode.setup.variants import b_simple_nn, d_neural_ode, e_latent_ode
+from hybridode.setup.config import VARIANTS, LearningConfig, check_variant
+from hybridode.setup.variants import a_mechanistic, b_simple_nn, c_spline, d_neural_ode, e_latent_ode
+from hybridode.setup.variants.base import TrainedModel, VariantSpec
 
-#: the model of any variant: a network with `predict` and `scale_out`, and the error model
-Surrogate = b_simple_nn.SimpleNNSurrogate | d_neural_ode.NeuralODESurrogate | e_latent_ode.LatentODESurrogate
+#: what every variant declares about itself, by variant id
+REGISTRY: dict[str, VariantSpec] = {
+    spec.id: spec
+    for spec in (a_mechanistic.SPEC, b_simple_nn.SPEC, c_spline.SPEC, d_neural_ode.SPEC, e_latent_ode.SPEC)
+}
+#: the variant which is fitted, not trained: the reference of every other
+MECHANISTIC: str = next(name for name, spec in REGISTRY.items() if spec.role == "mechanistic")
+#: the variants in which a network replaces the mechanistic model
+SURROGATES: tuple[str, ...] = tuple(name for name, spec in REGISTRY.items() if spec.role == "surrogate")
+#: the variants of the thesis which are not implemented yet, the hybrids F to I
+PLANNED: tuple[str, ...] = tuple(name for name in VARIANTS if name not in REGISTRY)
 
 
 def build(
     data: DataConfig,
-    learning: LearningConfig,
+    learning: LearningConfig | None,
     panel: Panel,
     variant: str = "b_simple_nn",
-) -> Surrogate:
-    """The untrained model of a run, with the initial weights of the training seed.
+) -> TrainedModel:
+    """The untrained model of a run, with the initial weights of the training seed (A: the SBML values).
 
     The same network file serves every variant: it describes the network and its
     training, and `variant` says how the network is used.
@@ -24,14 +34,12 @@ def build(
         data: What is learned.
         learning: The network and its training.
         panel: The data, which the scaling of the network is fitted to.
-        variant: How the network is used, one of `config.TRAINED`.
+        variant: One of `config.IMPLEMENTED`: how the network is used, or `a_mechanistic`.
 
     Raises:
-        ConfigError: The variant does not exist or has no network (`a_mechanistic`).
+        ConfigError: The variant does not exist or is not implemented.
     """
-    checked = check_trained(variant)
-    if checked == "d_neural_ode":
-        return d_neural_ode.build(data, learning, panel)
-    if checked == "e_latent_ode":
-        return e_latent_ode.build(data, learning, panel)
-    return b_simple_nn.build(data, learning, panel, checked)
+    return REGISTRY[check_variant(variant)].build(data, learning, panel)
+
+
+__all__ = ["MECHANISTIC", "PLANNED", "REGISTRY", "SURROGATES", "TrainedModel", "VariantSpec", "build"]

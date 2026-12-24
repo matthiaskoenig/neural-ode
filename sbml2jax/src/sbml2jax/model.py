@@ -240,6 +240,41 @@ class JaxModel(eqx.Module):
 
         Raises:
             KeyError: a change names neither a state nor a constant.
+            equinox.EquinoxRuntimeError: as `simulate_states`.
+        """
+        ts = jnp.asarray(ts, dtype=jnp.float64)
+        ys, cs = self.simulate_states(ts, segments, settings)
+        return jax.vmap(self.module.outputs)(ts, ys, cs)
+
+    def simulate_states(
+        self,
+        ts: jax.Array,
+        segments: Sequence[Segment] | None = None,
+        settings: SolverSettings | None = None,
+    ) -> tuple[jax.Array, jax.Array]:
+        """Simulate and return the states and the constants at the times `ts`.
+
+        The states are the ODE state vector u(t) in the order of `STATES`, for
+        a species the amount `<id>_amount` and not its concentration. The
+        constants are returned as well because segments and events may change
+        them: `module.outputs(t, y, c)` of a row of both gives the outputs of
+        `simulate`.
+
+        Args:
+            ts: output times which do not decrease; the simulation starts at
+                `ts[0]`. They may be traced (`jax.jit`, `jax.vmap`).
+            segments: changes during the timecourse; default one segment to
+                `ts[-1]` without changes. The ends and the values of the
+                changes may be traced, their number not.
+            settings: solver settings, `SolverSettings()` by default.
+
+        Returns:
+            Arrays of shape `(len(ts), len(STATES))` and
+            `(len(ts), len(CONSTANTS))`. An output time at the end of a
+            segment or at an event has the values after it.
+
+        Raises:
+            KeyError: a change names neither a state nor a constant.
             equinox.EquinoxRuntimeError: decreasing output times or segment
                 ends, a failed integration or more than `max_steps` steps, an
                 infinite cascade of events, more than `max_segments`
@@ -271,7 +306,7 @@ class JaxModel(eqx.Module):
             ys, cs = self._simulate_events(ts, segments, settings, solver, adjoint, max_step, y, c, ys, cs)
         else:
             ys, cs = self._simulate_segments(ts, segments, settings, solver, adjoint, max_step, y, c, ys, cs)
-        return jax.vmap(module.outputs)(ts, ys, cs)
+        return ys, cs
 
     # without events ----------------------------------------------------------
 

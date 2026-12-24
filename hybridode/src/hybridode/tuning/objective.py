@@ -5,8 +5,8 @@ from typing import Protocol
 import jax
 import jax.numpy as jnp
 
-from hybridode.setup.error_model import ErrorModel
-from hybridode.setup.scaling import Scaler
+from hybridode.setup.blocks.error_model import ErrorModel
+from hybridode.setup.blocks.scaling import Scaler
 
 #: smallest value of the logarithmic loss, as a fraction of the scale of the observable
 LOG_FLOOR = 1e-2
@@ -32,7 +32,11 @@ def gaussian_nll(
     mask: jax.Array,
     weights: jax.Array | None = None,
 ) -> jax.Array:
-    """Mean negative log-likelihood of the measurements which exist.
+    """Mean negative log-likelihood of the measurements which exist, without the constant `0.5 ln(2 pi)`.
+
+    The constant is left out as `02-model_setup.md` Table 2.1 has it: it changes no gradient and no
+    choice. The evaluation reports the likelihood of the density, which is this plus
+    `setup.blocks.metrics.HALF_LOG_2PI`.
 
     Args:
         prediction: Predicted values.
@@ -43,7 +47,7 @@ def gaussian_nll(
         weights: Weight of every observable `(n_observables,)`, 1 where `None`.
     """
     residual = jnp.where(mask, (observation - prediction) / sigma, 0.0)
-    terms = jnp.log(sigma) + 0.5 * residual**2 + 0.5 * jnp.log(2 * jnp.pi)
+    terms = jnp.log(sigma) + 0.5 * residual**2
     return _weighted_mean(terms, mask, weights)
 
 
@@ -104,19 +108,23 @@ class Network(Protocol):
         """The time courses `(n_subjects, n_times, n_observables)` of the patients `x`."""
         ...
 
+    def start_error(self, x: jax.Array) -> jax.Array:
+        """The residual of the start of the model, zero unless the variant has one."""
+        ...
 
-class Surrogate(Protocol):
-    """What the loss needs of a model: the network and the error model of the measurements.
 
-    Every variant of `hybridode.setup.variants` satisfies this, whichever network it holds.
+class Proxy(Protocol):
+    """What the loss needs of a model: the predictor and the error model of the measurements.
+
+    Every `TrainedModel` of `hybridode.setup.variants` satisfies this, whichever variant it holds.
     """
 
-    network: Network
+    predictor: Network
     error: ErrorModel
 
 
 def objective(
-    model: Surrogate,
+    model: Proxy,
     times: jax.Array,
     x: jax.Array,
     y: jax.Array,
@@ -135,13 +143,12 @@ def objective(
     its decoded initial state is held at the initial value) adds it, with `START_WEIGHT`, unless
     `start` is false, which the choice of a checkpoint by the error alone uses.
     """
-    prediction = model.network.predict(times, x)
-    scale = model.network.scale_out.scale
+    prediction = model.predictor.predict(times, x)
+    scale = model.predictor.scale_out.scale
     if kind == "mse":
         value = mean_squared_error(prediction, y, scale, mask, weights)
     elif kind == "mse_log":
         value = mean_squared_log_error(prediction, y, scale, mask, weights)
     else:
         value = gaussian_nll(prediction, y, model.error.sigma(prediction), mask, weights)
-    start_error = getattr(model.network, "start_error", None)
-    return value + START_WEIGHT * start_error(x) if start and start_error is not None else value
+    return value + START_WEIGHT * model.predictor.start_error(x) if start else value

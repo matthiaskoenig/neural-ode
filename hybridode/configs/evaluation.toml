@@ -1,0 +1,161 @@
+# The evaluation protocol (local/thesis-docs/05-evaluation.md, guardrails 1 and 2, tables 5.1 to 5.6): what is
+# measured, with which thresholds, with how many fresh seeds, and which intervals are scored. It is the trunk
+# of the evaluation, the same for every variant A to E, fixed before the results are known; the code which
+# computes the measures, the report of a run and the walk-throughs read it and define nothing of their own.
+#
+# The file configures which measures are computed and in which form they are shown. It never configures
+# which observables are shown: every figure and every table holds the whole output vector.
+
+[seeds]
+# The fresh seeds of the final evaluation, the same for every variant: R models are trained from scratch with
+# the frozen setting, one per seed, and evaluated once on the test patients. They are not the seeds of the
+# tuning (guardrail 2).
+count = 5
+values = [1001, 1002, 1003, 1004, 1005]
+
+[layer1]
+# a measurement below this many times the additive noise is noise and enters no ratio (the fold errors,
+# the checks of the structure)
+floor_factor = 3.0
+# a prediction within a factor `x` of the measurement, in either direction: the keys `fold.within_<x>`
+fold_factors = [1.25, 1.5, 2.0]
+# the share of the measurements within `x` standard deviations of the error model: `coverage_<x>sd`
+coverage_sd = [1.0, 2.0]
+
+[layer2]
+# the models the skill is measured against: `oracle`, the generating model (the noise floor of the data),
+# and `mechanistic`, the fitted variant A of the same split
+skill_references = ["oracle", "mechanistic"]
+# the horizon of the extrapolation: from the end of the sampling window to this many times the length of
+# the window beyond it (C has no extrapolation and reports nan); a data file sets the end itself with
+# `[extrapolation] stop`, which then replaces the factor
+extrapolation_factor = 1.0
+# the number of equally spaced times beyond the window at which the error is measured
+extrapolation_points = 100
+
+[layer3.solver]
+# the numerical error is the change of the prediction at tolerances this many times stricter; the accuracy
+# reported must stay the same at them
+tolerance_factor = 10.0
+# the second solver of the swap test, of the same order as the one of the training
+swap_solver = "dopri5"
+# how many patients are solved one at a time to count the evaluations of the right-hand side
+counted_patients = 8
+
+[layer3.surrogates]
+# the time of a prediction is the shortest of this many repeats after the compilation
+speed_repeats = 3
+# the violation of a mass balance counts above this share of the dose
+mass_balance_tolerance = 0.01
+# how many violating test trajectories the figure shows at most
+violations_shown = 6
+
+[layer3.hybrids]
+# for the variants F to I and the recovery of A: a run recovers the parameters if each is within this fold of
+# the generating value; the recovery rate is the share of such runs
+recovery_fold = 1.5
+# a learned law is monotone if it falls by less than this share of its range
+monotonicity_tolerance = 0.01
+# how far beyond the range of the data the learned term is probed, in units of the range
+probe_margin = 0.5
+
+[uncertainty]
+# the nominal levels of the calibration curve, the width of the interval and the score of the intervals
+nominal_levels = [0.5, 0.8, 0.9, 0.95]
+# the uncertainty of the fitted mechanistic model (A) comes from its Fisher information: this many parameter
+# vectors are drawn from it, with this seed, and the spread of their predictions is the parameter uncertainty
+parameter_draws = 30
+draw_seed = 0
+
+[claims]
+# the thresholds of the verdicts in section 5 of a report (Table 5.5 of 05-evaluation.md): a claim is
+# supported if its measure passes, not supported if it does not, and not assessable where it is not measured
+# a surrogate reproduces the mechanistic model if the normalized RMSE against the truth of every observable
+# is at most this
+reproduction_nrmse = 0.1
+# a model is independent of its solver if the largest change of its prediction at the stricter tolerances is
+# at most this, in units of the scale of the observables
+solver_difference = 0.01
+# the intervals are calibrated if the coverage of every nominal level is within this of the level
+coverage_tolerance = 0.05
+# the parameters are recovered if at least this share of the starts is within the recovery fold
+recovery_q = 0.8
+# a model extrapolates if its normalized error beyond the window is at most this many times its error
+# on the curve inside the window
+extrapolation_ratio = 2.0
+
+# the table of the walk-throughs, one row per observable, one column per measure; `key` is the path of
+# the measure in the metrics of an observable, `format` how it is shown
+[[layer1.measures]]
+label = "RMSE"
+key = "rmse_data"
+format = ".4g"
+
+[[layer1.measures]]
+label = "MAE"
+key = "mae_data"
+format = ".4g"
+
+[[layer1.measures]]
+label = "GMFE"
+key = "fold.gmfe"
+format = ".3f"
+
+[[layer1.measures]]
+label = "AFE"
+key = "fold.afe"
+format = ".3f"
+
+[[layer1.measures]]
+label = "within 1.25-fold"
+key = "fold.within_1.25"
+format = ".3f"
+
+[[layer1.measures]]
+label = "within 1.5-fold"
+key = "fold.within_1.5"
+format = ".3f"
+
+[[layer1.measures]]
+label = "within 2-fold"
+key = "fold.within_2"
+format = ".3f"
+
+[[layer1.measures]]
+label = "within 1 sd"
+key = "coverage_1sd"
+format = ".3f"
+
+[[layer1.measures]]
+label = "within 2 sd"
+key = "coverage_2sd"
+format = ".3f"
+
+[[layer1.measures]]
+label = "AUC, relative error"
+key = "auc_rel_error"
+format = ".3f"
+
+[[layer1.measures]]
+label = "Cmax, relative error"
+key = "cmax_rel_error"
+format = ".3f"
+
+[[layer1.measures]]
+label = "tmax, error"
+key = "tmax_error"
+format = ".3f"
+
+# the checks of the structure of a prediction, shares of the patients; `decrease_share` applies only to
+# the observables which are `cumulative` in the data file, and is `nan` for the others
+[[layer1.checks]]
+label = "negative predictions"
+key = "negative_share"
+
+[[layer1.checks]]
+label = "drug at the time of the dose"
+key = "before_dose_share"
+
+[[layer1.checks]]
+label = "cumulative amount decreases"
+key = "decrease_share"

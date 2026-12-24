@@ -51,7 +51,7 @@ Verification:
 
 Next:
 
-- [Models](models/index.md): the variants A to H, from a purely learned surrogate of the whole model to networks inside its ODE system (work package 2).
+- [Models](models/index.md): the variants A to I, from a purely learned proxy of the whole model to networks inside its ODE system (work package 2).
 - [Roadmap](roadmap.md): the work packages of the thesis, from the verified baseline to the PEtab SciML export.
 
 The standards, tools and methods behind the project are cited in [References](references.md).

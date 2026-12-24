@@ -14,9 +14,9 @@ import numpy as np
 from hybridode.data.config import read_data_config
 from hybridode.data.io import dataset
 from hybridode.setup.config import override_learning_config, read_learning_config
-from hybridode.setup.runs import new_run, update_record
+from hybridode.setup.io.runs import new_run, update_record
 from hybridode.tuning.space import read_tuning_config
-from hybridode.tuning.study import best_trial, read_study, run_trial
+from hybridode.tuning.study import read_study, run_trial, trial_of
 
 
 def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
@@ -39,7 +39,7 @@ def repeat(directory: Path, n_seeds: int = 5, trial: int | None = None) -> dict:
         ValueError: No trial of the study finished and none is named.
     """
     study = read_study(directory)
-    chosen = best_trial(study) if trial is None else study["trials"][trial]
+    chosen = trial_of(study, trial)
     if chosen is None:
         raise ValueError("no trial of the study finished")
     index = chosen["trial"]

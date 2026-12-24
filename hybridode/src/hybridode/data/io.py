@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 #: environment variable with the directory of the generated files
 RUNS_ENV = "HYBRIDODE_RUNS"
 
-_TUPLES = ("x_names", "y_names", "log_x")
+_TUPLES = ("x_names", "y_names", "log_x", "u0_names")
 
 
 def runs_dir() -> Path:
@@ -47,6 +47,7 @@ def load_panel(path: Path) -> Panel:
         fields = {key: file[key] for key in file.files}
     for key in _TUPLES:
         fields[key] = tuple(fields[key].tolist())
+    fields["n_initial"] = int(fields["n_initial"])
     return Panel(**fields)
 
 
@@ -78,7 +79,7 @@ def reference_scale(config: DataConfig) -> np.ndarray:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(
-            {"n_reference": N_REFERENCE, "observables": list(config.observables), "scale": scale.tolist()}
+            {"n_reference": N_REFERENCE, "observables": list(config.measured_names), "scale": scale.tolist()}
         )
         + "\n"
     )

@@ -63,9 +63,8 @@ def structure_checks(
       neighbouring sampling times. It applies to the observables named in `cumulative`, amounts which
       only accumulate, such as an excreted amount.
 
-    A count of zero is a result worth reporting. The mass balance and the upper bound of an excreted
-    amount by the dose are not checked: they need the amounts of all compartments and the dose in the
-    unit of the observable, which the observables do not give.
+    A count of zero is a result worth reporting. The mass balance is checked in `surrogates`, for the
+    data files which state one.
     """
     result = {}
     for k, name in enumerate(panel.y_names):

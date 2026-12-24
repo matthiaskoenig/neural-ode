@@ -5,7 +5,7 @@ from pathlib import Path
 from matplotlib.figure import Figure
 
 from hybridode.data.dataset import TEST, TRAIN, VALID
-from hybridode.shared.plotting import INK, MUTED, NETWORK, save_figure, style_axis
+from hybridode.setup.blocks.plotting import INK, MUTED, NETWORK, save_figure, style_axis
 
 MEASURE = "nrmse_truth"
 

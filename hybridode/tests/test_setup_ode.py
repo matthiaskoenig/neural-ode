@@ -5,7 +5,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from hybridode.setup.ode import count_evaluations, integrate, solver_steps, use_solver
+from hybridode.setup.blocks.ode import count_evaluations, integrate, solver_steps, use_solver
 
 
 def decay(t: jax.Array, y: jax.Array, k: jax.Array) -> jax.Array:  # noqa: ARG001

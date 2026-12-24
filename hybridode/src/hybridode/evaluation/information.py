@@ -10,6 +10,7 @@ import numpy as np
 from scipy.optimize import minimize
 
 from hybridode.data.dataset import Panel
+from hybridode.setup.blocks.metrics import HALF_LOG_2PI
 
 
 def sigma_of(prediction: np.ndarray, additive: np.ndarray, proportional: np.ndarray) -> np.ndarray:
@@ -17,9 +18,9 @@ def sigma_of(prediction: np.ndarray, additive: np.ndarray, proportional: np.ndar
     return additive + proportional * np.abs(prediction)
 
 
-def _terms(residual: np.ndarray, sigma: np.ndarray) -> np.ndarray:
-    """The negative log-density of Gaussian measurements, one term per measurement."""
-    return np.log(sigma) + 0.5 * (residual / sigma) ** 2 + 0.5 * np.log(2 * np.pi)
+def nll_terms(residual: np.ndarray, sigma: np.ndarray) -> np.ndarray:
+    """The negative log-density of Gaussian measurements, one term per measurement, with its constant."""
+    return np.log(sigma) + 0.5 * (residual / sigma) ** 2 + HALF_LOG_2PI
 
 
 def fit_error_model(prediction: np.ndarray, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
@@ -41,7 +42,7 @@ def fit_error_model(prediction: np.ndarray, panel: Panel) -> tuple[np.ndarray, n
         predicted, residual = prediction[..., k][mask], (panel.y[..., k] - prediction[..., k])[mask]
 
         def cost(theta: np.ndarray, predicted=predicted, residual=residual) -> float:
-            return float(np.sum(_terms(residual, np.exp(theta[0]) + np.exp(theta[1]) * np.abs(predicted))))
+            return float(np.sum(nll_terms(residual, np.exp(theta[0]) + np.exp(theta[1]) * np.abs(predicted))))
 
         start = np.log([max(float(residual.std()), 1e-12), 0.05])
         fitted = minimize(cost, start, method="L-BFGS-B", bounds=[(-30.0, 10.0), (-30.0, 5.0)])
@@ -55,7 +56,7 @@ def mean_nll(
 ) -> dict[str, float]:
     """The mean negative log-likelihood per measurement, over all observables (`all`) and per observable."""
     sigma = sigma_of(prediction, additive, proportional)
-    terms = _terms(panel.y - prediction, sigma)
+    terms = nll_terms(panel.y - prediction, sigma)
     result = {name: float(np.mean(terms[..., k][panel.mask[..., k]])) for k, name in enumerate(panel.y_names)}
     return {"all": float(np.mean(terms[panel.mask])), **result}
 
@@ -76,16 +77,18 @@ def information_criteria(
     `bic_fit` are the formula of the published fit, `n ln(MSE) + 2 k` and `n ln(MSE) + k ln(n)`, with `k` the
     trainable weights. `aic_sd` and `bic_sd` are the common formula, the squared residuals over the known
     standard deviation `sd` of the measurements plus `2 k` or `k ln(n)` with the same `k`, without the
-    constant which every model has alike; they need `sd`. The number of data points `n_fit` is the number
-    of measurements; the points of one curve are strongly correlated, so it overstates the information in
-    the data and the BIC penalty with it. The effective number lies between `n_subjects` and `n_fit`.
+    constant which every model has alike; they need `sd`, are taken over the measurements which have one
+    (above zero) and are `nan` where none has, as in the regime without noise. The number of data points
+    `n_fit` is the number of measurements; the points of one curve are strongly correlated, so it
+    overstates the information in the data and the BIC penalty with it. The effective number lies between
+    `n_subjects` and `n_fit`.
 
     Returns:
         `log_likelihood`, `k`, `n_fit`, `n_subjects`, `aic` and `bic`, `aic_fit` and `bic_fit`, and with
         `sd` `aic_sd` and `bic_sd`.
     """
     sigma = sigma_of(prediction, additive, proportional)
-    log_likelihood = -float(np.sum(_terms(panel.y - prediction, sigma)[panel.mask]))
+    log_likelihood = -float(np.sum(nll_terms(panel.y - prediction, sigma)[panel.mask]))
     k, n_fit = n_weights + 2 * len(panel.y_names), int(panel.mask.sum())
     residual = (panel.y - prediction)[panel.mask]
     with np.errstate(divide="ignore"):
@@ -101,6 +104,11 @@ def information_criteria(
         "bic_fit": n_fit * log_mse + n_weights * float(np.log(n_fit)),
     }
     if sd is not None:
-        chi2 = float(np.sum((residual / sd[panel.mask]) ** 2))
-        result |= {"aic_sd": chi2 + 2 * n_weights, "bic_sd": chi2 + n_weights * float(np.log(n_fit))}
+        known = sd[panel.mask] > 0
+        chi2 = float(np.sum((residual[known] / sd[panel.mask][known]) ** 2)) if known.any() else float("nan")
+        n_known = int(known.sum())
+        result |= {
+            "aic_sd": chi2 + 2 * n_weights,
+            "bic_sd": chi2 + n_weights * float(np.log(n_known)) if n_known else float("nan"),
+        }
     return result

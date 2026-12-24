@@ -21,90 +21,6 @@ from hybridode.data.studies import (
 
 from .conftest import CONFIGS
 
-HEADER = [
-    *("experiment", "mapping", "x", "DV", "PRED", "DV_SD", "N", "observable", "kind"),
-    *("tissue", "route", "application_form", "dosing", "fasting", "health", "coadministration"),
-]
-CONFIG = """
-name = "made-up"
-[source]
-root = "{root}"
-experiments = "simulations"
-[source.measurements]
-PK = "pk.tsv"
-[columns]
-study = "experiment"
-series = "mapping"
-time = "x"
-value = "DV"
-prediction = "PRED"
-sd = "DV_SD"
-n = "N"
-observable = "observable"
-kind = "kind"
-metadata = ["dosing", "health"]
-[units]
-HEIGHT = "centimeter"
-[groups.S1]
-fm_late = "D10"
-"""
-
-
-def _row(series: str, time: float, value: float, sd: str = "", dosing: str = "SINGLE") -> list[str]:
-    fields = {
-        "experiment": "S1",
-        "mapping": series,
-        "x": time,
-        "DV": value,
-        "PRED": value * 2,
-        "DV_SD": sd,
-        "N": 6,
-    }
-    fields |= {"observable": "[Cve]", "kind": "training", "tissue": "PLASMA", "route": "PO"}
-    fields |= {"application_form": "TABLET", "dosing": dosing, "fasting": "FASTED", "health": "HEALTHY"}
-    fields |= {"coadministration": "NONE"}
-    return [str(fields[name]) for name in HEADER]
-
-
-def _simulation(initial: dict, changes: list | None = None, shift: float = 0.0) -> dict:
-    return {
-        "type": "Simulation",
-        "time_unit": "hr",
-        "start": 0.0,
-        "end": 48,
-        "preinit_changes": {name: {"value": value, "unit": unit} for name, (value, unit) in initial.items()},
-        "changes": changes or [],
-        "time_shift": shift,
-    }
-
-
-@pytest.fixture
-def made_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StudiesConfig:
-    """Two studies' worth of files: groups `D1`, `D10` and a repeated `R`, measured in series."""
-    monkeypatch.delenv(STUDIES_ENV, raising=False)
-    rows = [
-        _row("fm_D1", 30, 1.0, sd="0.1"),
-        _row("fm_D1", 60, 2.0),
-        _row("fm_D10", 30, 3.0),
-        _row("fm_R", 60, 4.0, dosing="MULTIPLE"),
-        _row("fm_late", 90, 5.0),
-    ]
-    lines = ["\t".join(HEADER), *("\t".join(row) for row in rows)]
-    (tmp_path / "pk.tsv").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    (tmp_path / "simulations" / "S1").mkdir(parents=True)
-    repeated = [{"times": [12, 24], "values": {"DOSE": "DOSE + 5.0"}}]
-    simulations = {
-        "D1": _simulation({"DOSE": (1, "milligram"), "HEIGHT": (1.8, "meter"), "BW": (70, "kilogram")}),
-        "D10": _simulation({"DOSE": (10, "milligram")}),
-        "R": _simulation({"DOSE": (5, "milligram")}, repeated, shift=-24),
-        "scan": {"type": "Scan"},
-    }
-    document = {"experiment_id": "S1", "simulations": simulations}
-    (tmp_path / "simulations" / "S1" / "S1.json").write_text(json.dumps(document), encoding="utf-8")
-    path = tmp_path / "studies.toml"
-    path.write_text(CONFIG.format(root=tmp_path.as_posix()), encoding="utf-8")
-    return read_studies_config(path)
-
 
 def test_loader_joins_measurements_and_groups(made_up: StudiesConfig) -> None:
     data = load_studies(made_up)
@@ -190,6 +106,13 @@ def test_missing_files_and_columns_are_errors(made_up: StudiesConfig, tmp_path: 
         load_studies(made_up)
 
 
+def test_a_data_file_without_studies_has_no_studies_config(tmp_path: Path) -> None:
+    path = tmp_path / "plain.toml"
+    path.write_text('name = "plain"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match=r"no \[studies\] table"):
+        read_studies_config(path)
+
+
 @pytest.mark.usefixtures("made_up")
 def test_root_is_relative_to_the_file_and_can_be_replaced(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -203,9 +126,9 @@ def test_root_is_relative_to_the_file_and_can_be_replaced(
     assert read_studies_config(path).root == tmp_path / "elsewhere"
 
 
-# --- the apixaban data: needs the local copy of the model repository, see configs/studies/apixaban.toml ---
+# --- the apixaban data: needs the local copy of the model repository, see `[studies]` of apixaban.toml ---
 
-APIXABAN = CONFIGS / "studies" / "apixaban.toml"
+APIXABAN = CONFIGS / "apixaban.toml"
 
 
 @pytest.fixture(scope="module")
@@ -256,7 +179,7 @@ def test_simulated_groups_equal_the_prediction_of_the_apixaban_repository(apixab
     Groups with further doses wait for additive doses in `sbml2jax`. Set `HYBRIDODE_ALL_GROUPS` to check
     every other group (10 minutes), by default a sample.
     """
-    model = JaxModel.from_sbml(read_data_config(CONFIGS / "data" / "apixaban.toml").model.sbml_path())
+    model = JaxModel.from_sbml(read_data_config(CONFIGS / "apixaban.toml").model.sbml_path())
     columns = apixaban.columns
     groups = [key for key, group in apixaban.groups.items() if not group.repeated]
     if not os.environ.get(ALL_GROUPS_ENV):

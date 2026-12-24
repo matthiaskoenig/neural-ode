@@ -1,4 +1,4 @@
-"""Command line: `hybridode generate`, `hybridode train` and `hybridode evaluate`."""
+"""Command line: `hybridode generate`, `train` and `evaluate`."""
 
 import argparse
 import json
@@ -8,8 +8,8 @@ from pathlib import Path
 from hybridode.data.config import read_data_config
 from hybridode.data.io import RUNS_ENV, dataset, runs_dir
 from hybridode.evaluation.evaluate import evaluate
-from hybridode.mechanistic.run import fit_run
-from hybridode.setup.config import VARIANTS, read_learning_config
+from hybridode.setup.config import IMPLEMENTED, read_learning_config
+from hybridode.tuning.fitting.run import fit_run
 from hybridode.tuning.train import train
 
 
@@ -21,17 +21,20 @@ def main(argv: list[str] | None = None) -> None:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     generate = commands.add_parser("generate", help="simulate the panel of the data and save it")
-    generate.add_argument("data", type=Path, help="TOML file of the data (configs/data/)")
+    generate.add_argument("data", type=Path, help="TOML file of the data (configs/)")
     train_parser = commands.add_parser(
         "train", help="train a network on the data and diagnose it on the training and validation patients"
     )
-    train_parser.add_argument("data", type=Path, help="TOML file of the data (configs/data/)")
+    train_parser.add_argument("data", type=Path, help="TOML file of the data (configs/)")
     train_parser.add_argument(
-        "network", type=Path, help="TOML file of the network and its training (configs/networks/)"
+        "network",
+        type=Path,
+        nargs="?",
+        help="TOML file of the network and its training (configs/network.toml); not for a_mechanistic",
     )
     train_parser.add_argument(
         "--variant",
-        choices=VARIANTS,
+        choices=IMPLEMENTED,
         default="b_simple_nn",
         help="the model: a_mechanistic is fitted, the published ODE system; b_simple_nn predicts the"
         " observables at a time; c_spline the whole curve as a spline; d_neural_ode is the right-hand"
@@ -59,15 +62,20 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "generate":
         dataset(read_data_config(args.data), regenerate=True)
     elif args.command == "train":
-        data, learning = read_data_config(args.data), read_learning_config(args.network)
+        data = read_data_config(args.data)
         if args.variant == "a_mechanistic":
-            # fitted, not trained: multistart and model validation, with the budget of --starts, --iterations
-            directory = fit_run(
-                data, learning, args.regenerate, n_starts=args.starts, max_iterations=args.iterations
-            )
+            # fitted, not trained, and without a network: multistart and model validation, with the budget
+            # of --starts and --iterations
+            if args.network is not None:
+                parser.error("a_mechanistic has no network: leave out the network file")
+            directory = fit_run(data, args.regenerate, n_starts=args.starts, max_iterations=args.iterations)
             print((directory / "validation.json").read_text())
         else:
-            directory = train(data, learning, regenerate=args.regenerate, variant=args.variant)
+            if args.network is None:
+                parser.error(f"{args.variant} needs a network file")
+            directory = train(
+                data, read_learning_config(args.network), regenerate=args.regenerate, variant=args.variant
+            )
             print((directory / "metrics.json").read_text())
     else:
         print(json.dumps(evaluate(args.run), indent=2))

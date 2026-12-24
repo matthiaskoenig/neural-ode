@@ -13,14 +13,13 @@ import numpy as np
 from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.dataset import TEST, TRAIN, VALID, Panel
 from hybridode.data.io import dataset, reference_scale
-from hybridode.setup.checkpoint import save_weights
-from hybridode.setup.config import LearningConfig, check_trained
-from hybridode.setup.runs import new_run, update_record
-from hybridode.setup.variants import build
+from hybridode.setup.config import LearningConfig, check_trained, training_rng
+from hybridode.setup.io.checkpoint import save_weights
+from hybridode.setup.io.runs import new_run, update_record
+from hybridode.setup.variants import REGISTRY, build
 from hybridode.tuning.diagnostics import diagnose
 from hybridode.tuning.fit import FitSettings, TrialTimeout, fit
 from hybridode.tuning.objective import objective
-from hybridode.tuning.seeds import training_rng
 
 logger = logging.getLogger(__name__)
 
@@ -28,16 +27,16 @@ logger = logging.getLogger(__name__)
 def train(
     data: DataConfig,
     learning: LearningConfig,
+    variant: str,
     regenerate: bool = False,
-    variant: str = "b_simple_nn",
 ) -> Path:
     """Trains a network on the data and evaluates it.
 
     Args:
         data: What is learned.
         learning: The network and its training.
-        regenerate: Simulate the panel again even if its file exists.
         variant: Which model is trained, one of `config.TRAINED`.
+        regenerate: Simulate the panel again even if its file exists.
 
     Returns:
         The directory of the run with `data.toml`, `network.toml`, `run.json`,
@@ -56,7 +55,7 @@ def train_run(
     data: DataConfig,
     learning: LearningConfig,
     panel: Panel,
-    variant: str = "b_simple_nn",
+    variant: str,
     time_limit: float | None = None,
 ) -> Path:
     """Trains in the directory of a run which `new_run` made, and diagnoses it.
@@ -76,6 +75,7 @@ def train_run(
         FloatingPointError: The training loss is not finite.
         TrialTimeout: The time limit has passed at an evaluation.
     """
+    started = time.monotonic()
     weights = _weights(data, learning)
     # the diagnosis and the evaluation read the run's own copy of the data file, in which a relative
     # path to the model no longer leads to it; the spread of the population is simulated here, once
@@ -94,7 +94,7 @@ def train_run(
     offset = 0
     # the horizon grows stage by stage; L-BFGS runs on the last, which is the whole curve.
     # Only the variants which solve an ODE use it, B and C train on the whole curve
-    horizons = learning.training.horizons if variant in ("d_neural_ode", "e_latent_ode") else (1.0,)
+    horizons = learning.training.horizons if REGISTRY[variant].uses_solver else (1.0,)
     for stage, horizon in enumerate(horizons):
         last = stage == len(horizons) - 1
         n_times = (
@@ -135,6 +135,7 @@ def train_run(
     update_record(
         directory,
         subjects={part: int((panel.split == part).sum()) for part in (TRAIN, VALID, TEST)},
+        training_seconds=round(time.monotonic() - started, 1),
         checkpoint={
             "chosen_on": VALID,
             "criterion": learning.training.select,
@@ -166,4 +167,5 @@ def _weights(data: DataConfig, learning: LearningConfig) -> jax.Array | None:
         raise ConfigError(f"[training.weights] names no observable of the data: {unknown}")
     if not named:
         return None
-    return jnp.asarray(np.array([named.get(name, 1.0) for name in data.observables]))
+    # one weight per measured column, which in a projection are fewer than the observables of the file
+    return jnp.asarray(np.array([named.get(name, 1.0) for name in data.measured_names]))

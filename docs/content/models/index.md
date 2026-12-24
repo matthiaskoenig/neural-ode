@@ -3,12 +3,13 @@
 !!! info "Work package 2, in progress"
     The models are built in the module `hybridode/`, which imports `sbml2jax` as a package; the converter itself stays unchanged. Done so far: the [mechanistic model](a-mechanistic.md) (variant A), the [SimpleNN](b-simple-nn.md) (variants B and C), the [NeuralODE](d-neural-ode.md) (variant D) and the [LatentODE](e-latent-ode.md) (variant E).
 
-A mechanistic model has a state $y$, parameters $p$ and a right-hand side $f$. The inputs $x$ of a patient (dose and covariates) enter the parameters or the initial state, and the observables $o$ follow from the state through the observation function $g$:
+A mechanistic model has a state $u(t)$, parameters $p$ and a right-hand side $f$, which is autonomous: the time enters only through the state. A patient is given by the initial values $u_0$ and the parameters $p$ which differ between the patients; derived quantities $w(t) = h(u(t))$ follow from the state without a rate equation of their own. The observables $y(t)$ are the full vector $(u, w)$ or a projection of it, and the measurement $y_\text{obs}(t)$ is that vector with noise, and with gaps in the regime `noisy` of the data:
 
 $$
-\frac{\mathrm{d} y}{\mathrm{d} t} = f\bigl(t, y; p(x)\bigr), \qquad
-y(0) = y_0(x), \qquad
-o(t) = g\bigl(y(t); p(x)\bigr)
+\frac{\mathrm{d} u}{\mathrm{d} t} = f\bigl(u(t), p\bigr), \qquad
+u(0) = u_0, \qquad
+w(t) = h\bigl(u(t)\bigr), \qquad
+y_\text{obs}(t) = y(t) + \text{noise}
 $$
 
 The variants differ in **which of these parts a neural network replaces**. Nothing in the code is specific to a substance: model, states, parameters and observables are configuration.
@@ -18,32 +19,33 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | variant | the network replaces | network input | network output | kind | status |
 | --- | --- | --- | --- | --- | --- |
 | [A, mechanistic model](a-mechanistic.md) | nothing: the baseline everything is compared with, the published ODE model, fitted | | | published ODE model | done |
-| [B, SimpleNN](b-simple-nn.md) | the whole ODE system and $g$ | time, dose, covariates | observables at one time | data-driven surrogate, pointwise | done |
-| [C, SimpleNN, spline](c-spline.md) | the whole ODE system and $g$ | dose, covariates | observables as a spline over the time | data-driven surrogate, spline | done |
-| [D, NeuralODE](d-neural-ode.md) | the whole ODE system and $g$ | observables, dose, covariates | derivative of the observables | neural ODE | built, trained on the small model and on apixaban |
-| [E, LatentODE](e-latent-ode.md) | the whole ODE system and $g$ | latent state, dose, covariates | derivative of the latent state | latent ODE | built, trained on the small model and on apixaban |
-| [F, PD observation](f-pd-observation.md) | the effect equations in $g$ | plasma concentration | coagulation markers | hybrid in the observation | planned |
-| [G, PK dynamics](g-pk-dynamics.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
-| [H, coupled networks](h-coupled-networks.md) | several terms at once | as in F and G | as in F and G | several networks in one model | planned |
+| [B, SimpleNN-Proxy](b-simple-nn.md) | the whole ODE system and $h$ | $t$, $u_0$, $p$ | $y(t)$ at that time | data-driven proxy, pointwise | done |
+| [C, Spline-Proxy](c-spline.md) | the whole ODE system and $h$ | $u_0$, $p$ | $y$ as a spline over the time | data-driven proxy, spline | done |
+| [D, NeuralODE-Proxy](d-neural-ode.md) | the whole ODE system and $h$ | the observables as state, $p$ ($u_0$ is the start) | derivative of the observables | neural ODE | built, trained on the small model and on apixaban |
+| [E, LatentODE-Proxy](e-latent-ode.md) | the whole ODE system and $h$ | latent state, $p$ ($u_0$ sets the start) | derivative of the latent state | latent ODE | built, trained on the small model and on apixaban |
+| [F, algebraic equation proxy](f-pd-observation.md) | the algebraic laws $h$ of derived quantities | plasma concentration | coagulation markers | hybrid in the observation | planned |
+| [G, differential equation proxy, UDE](g-pk-dynamics.md) | single rate terms | states or covariates | rate, or a factor of a rate | UDE, or hybrid in a parameter | planned |
+| [H, differential equation proxy, PINN](h-pinn.md) | the same term as G, trained without a solver | $t$, $u_0$, $p$ (state surrogate), states (term) | the state, and the term | inverse PINN | planned |
+| [I, coupled networks](i-coupled-networks.md) | several terms at once | as in F and G | as in F and G | several networks in one model | planned |
 
 The same variants run on a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model (A, which has no parameters to tune here) and B to E are evaluated side by side, B to E tuned, in minutes: see the [walk-through](walkthrough-lotka-volterra.md).
 
-The progression is deliberate: the mechanism alone (A), no mechanism at all (B and C), learned dynamics without mechanism (D and E), the mechanism kept and only the observation replaced (F), a network inside the ODE system (G), several of them at once (H). B to E are surrogates, which say how much a purely learned model can do and how fast it is; F, G and H are the hybrid models proper.
+The progression is deliberate: the mechanism alone (A), no mechanism at all (B and C), learned dynamics without mechanism (D and E), the mechanism kept and only an algebraic law replaced (F), a network inside the ODE system (G), the same term learned without a solver (H), several networks at once (I). B to E are surrogates, which say how much a purely learned model can do and how fast it is; F to I are the hybrid models proper.
 
-## The surrogates on the apixaban panel
+## The proxies on the apixaban panel
 
 > These numbers were measured before the time input and, for E, the encoder were removed (phase 3 of the model check). The rows of D and E are of the old build, and the parameter count of E is smaller now. They are measured again by the next run of apixaban.
 
-All runs below use the same simulated panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables) and the same network files: width 64, depth 3, 4000 Adam steps and 300 L-BFGS steps. The numbers are measured on the held-out patients against the noise-free truth; the parameter count is the network alone, without the error model.
+All runs below use the same simulated panel (256 patients, 192 for training and 64 held out, 1441 times, 15 observables of an earlier build of the case) and the same network files: width 64, depth 3, 4000 Adam steps and 300 L-BFGS steps. The numbers are measured on the held-out patients against the noise-free truth; the parameter count is the network alone, without the error model.
 
 | model | loss | parameters | training | worst observable | NRMSE range |
 | --- | --- | --- | --- | --- | --- |
-| B, SimpleNN | nll | 9785 | 403 s | 0.9988 (PT) | 0.015 - 0.035 |
-| C, SimpleNN, spline | nll | 20378 | 59 s | 0.9989 (INR) | 0.007 - 0.033 |
-| D, NeuralODE | nll | 10692 | 427 s | 0.9725 (PT) | 0.020 - 0.166 |
-| D, NeuralODE | mse | 10692 | 377 s | 0.9975 (PT) | 0.015 - 0.050 |
-| E, LatentODE | nll | 28805 | 1550 s | 0.9966 (PT) | 0.015 - 0.059 |
-| E, LatentODE | mse | 28805 | 1651 s | **0.9996 (INR)** | **0.010 - 0.020** |
+| B, SimpleNN-Proxy | nll | 9785 | 403 s | 0.9988 (PT) | 0.015 - 0.035 |
+| C, Spline-Proxy | nll | 20378 | 59 s | 0.9989 (INR) | 0.007 - 0.033 |
+| D, NeuralODE-Proxy | nll | 10692 | 427 s | 0.9725 (PT) | 0.020 - 0.166 |
+| D, NeuralODE-Proxy | mse | 10692 | 377 s | 0.9975 (PT) | 0.015 - 0.050 |
+| E, LatentODE-Proxy | nll | 28805 | 1550 s | 0.9966 (PT) | 0.015 - 0.059 |
+| E, LatentODE-Proxy | mse | 28805 | 1651 s | **0.9996 (INR)** | **0.010 - 0.020** |
 
 A form which predicted all values at the sampling times at once was removed after it failed on this panel.
 
@@ -62,9 +64,9 @@ The size of the latent state is a weak knob next to this. With `nll`, 4, 8 and 1
 - **Data**: panels of simulated patients from `hybridode.data` (population, simulation with `sbml2jax`, noise, split by patient), and the measurements of clinical studies through `hybridode.data.studies` for validation and for fitting the hybrid terms.
 - **Loss**: the negative log-likelihood with a trained combined error model, or the mean squared error (`hybridode.tuning.objective`).
 - **Training**: Adam, or AdamW, on batches of patients, then L-BFGS on all training patients; the model with the lowest validation loss is kept (`hybridode.tuning.fit`).
-- **Networks**: the same network files in `hybridode/configs/networks/` for every variant. A network file describes the network and its training only, never a variant; `--variant` of `hybridode train` says how the network is used. Only this makes the variants comparable on equal terms.
+- **Networks**: the same network file `hybridode/configs/network.toml` for every variant. A network file describes the network and its training only, never a variant; `--variant` of `hybridode train` says how the network is used. Only this makes the variants comparable on equal terms.
 
-The hybrid variants F, G and H share in addition:
+The hybrid variants F to I share in addition:
 
 - **They start as the mechanistic model.** Every network enters as a factor $\exp(\mathrm{NN})$ or as a deviation $1 + \mathrm{NN}$ and its last layer is initialized to zero, so at the start the hybrid model is exactly the published model. A test checks this for every variant.
 - **Gradients through the simulation**: `JaxModel` of `sbml2jax` is an equinox module, so a network can be a field of it and the loss is differentiated through the diffrax solver.
@@ -80,8 +82,9 @@ The hybrid variants F, G and H share in addition:
 | F | replaces output columns after `simulate` |
 | G, covariates | changes the inputs `p` before `initial(p)` |
 | G, absorption | overrides `rhs(t, y, c)`: the network output of the states replaces a constant in `c`, then the mechanistic `rhs` is called |
-| H | several of the above at once |
+| H | as G, with a state surrogate which is discarded after the training |
+| I | several of the above at once |
 
 ## Export
 
-The variants cover the placements which [PEtab SciML](https://petab-sciml.readthedocs.io) ([Persson *et al.* 2026](../references.md#hybrid-models)) provides: pre-initialization hybridization (G as a covariate model), networks in the observables (F) and networks in the right-hand side (G as a UDE, and H as a combination). In work package 4 the models are exported in this format and loaded and reproduced in an independent tool. See the [Roadmap](../roadmap.md).
+The variants cover the placements which [PEtab SciML](https://petab-sciml.readthedocs.io) ([Persson *et al.* 2026](../references.md#hybrid-models)) provides: pre-initialization hybridization (G as a covariate model), networks in the observables (F) and networks in the right-hand side (G as a UDE, H as its solver-free form and I as a combination). In work package 4 the models are exported in this format and loaded and reproduced in an independent tool. See the [Roadmap](../roadmap.md).

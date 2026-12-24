@@ -24,11 +24,11 @@ from matplotlib.figure import Figure
 from hybridode.data.config import read_data_config
 from hybridode.data.dataset import TRAIN
 from hybridode.data.io import dataset
+from hybridode.setup.blocks.plotting import INK, MECHANISTIC, NETWORK, save_figure, style_axis
 from hybridode.setup.config import override_learning_config, read_learning_config
-from hybridode.setup.runs import new_run, update_record
-from hybridode.shared.plotting import INK, MECHANISTIC, NETWORK, save_figure, style_axis
+from hybridode.setup.io.runs import new_run, update_record
 from hybridode.tuning.space import read_tuning_config
-from hybridode.tuning.study import best_trial, read_study, run_trial
+from hybridode.tuning.study import read_study, run_trial, trial_of
 
 #: the label of a training patient which a share leaves out
 UNUSED = "unused"
@@ -93,7 +93,7 @@ def learning_curve(
     if list(shares) != sorted(set(shares)):
         raise ValueError(f"the shares must be increasing, not {shares}")
     study = read_study(directory)
-    chosen = best_trial(study) if trial is None else study["trials"][trial]
+    chosen = trial_of(study, trial)
     if chosen is None:
         raise ValueError("no trial of the study finished")
     index = chosen["trial"]

@@ -106,7 +106,9 @@ The pipeline is `sbml.read_document` -> `analysis.analyse` -> `codegen.generate`
   w.r.t. all inputs. `simulate(ts, segments, settings)` solves with diffrax
   (`Kvaerno5` with the `Chord` root finder, `PIDController` with `dtmax` the
   spacing of the output times); a `Segment` restarts the integration with
-  changes of states or constants (dosing). Output times, segment ends and
+  changes of states or constants (dosing). `simulate_states` returns the
+  states (the ODE state vector in the order of `STATES`) and the constants at
+  the output times, from which `simulate` computes `module.outputs`. Output times, segment ends and
   changes may be traced (masks with `jnp.where`, `SaveAt(ts=clip(ts, ...))`),
   only their number is static. Without events the steps end at the output
   times (`step_ts`). With events: an event engine in `equinox.internal`

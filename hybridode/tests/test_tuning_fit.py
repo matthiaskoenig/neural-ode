@@ -1,5 +1,7 @@
-"""The loss, the optimization and the saved weights."""
+"""The loss, the optimization, the saved weights and the learning figure."""
 
+import json
+from dataclasses import replace
 from pathlib import Path
 
 import equinox as eqx
@@ -7,13 +9,23 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from matplotlib.figure import Figure
 
-from hybridode.setup.checkpoint import load_weights, save_weights
-from hybridode.setup.error_model import ErrorModel
-from hybridode.setup.mlp import mlp
-from hybridode.setup.scaling import Scaler
+from hybridode.data.config import ConfigError, DataConfig
+from hybridode.data.dataset import Panel
+from hybridode.evaluation.information import mean_nll, sigma_of
+from hybridode.setup.blocks.error_model import FLOOR, ErrorModel, error_model
+from hybridode.setup.blocks.metrics import HALF_LOG_2PI
+from hybridode.setup.blocks.mlp import mlp
+from hybridode.setup.blocks.scaling import Scaler
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.io.checkpoint import load_weights, save_weights
+from hybridode.tuning.diagnostics import plot_learning
 from hybridode.tuning.fit import FitSettings, fit, is_trainable
-from hybridode.tuning.objective import gaussian_nll, mean_squared_error, mean_squared_log_error
+from hybridode.tuning.objective import gaussian_nll, mean_squared_error, mean_squared_log_error, objective
+from hybridode.tuning.train import train
+
+from .conftest import write_network
 
 SETTINGS = FitSettings(batch_size=16, adam_steps=300, learning_rate=1e-2, lbfgs_steps=30, eval_every=50)
 
@@ -21,11 +33,26 @@ SETTINGS = FitSettings(batch_size=16, adam_steps=300, learning_rate=1e-2, lbfgs_
 def test_gaussian_nll() -> None:
     prediction, observation = jnp.asarray([1.0, 2.0, 3.0]), jnp.asarray([1.5, 2.0, 100.0])
     sigma, mask = jnp.asarray([0.5, 2.0, 1.0]), jnp.asarray([True, True, False])
-    expected = np.mean([np.log(0.5) + 0.5 * 1.0**2, np.log(2.0)]) + 0.5 * np.log(2 * np.pi)
+    expected = np.mean([np.log(0.5) + 0.5 * 1.0**2, np.log(2.0)])
     np.testing.assert_allclose(gaussian_nll(prediction, observation, sigma, mask), expected, rtol=1e-12)
     # values without a measurement do not change the loss or its gradient
     grad = jax.grad(gaussian_nll)(prediction, observation, sigma, mask)
     assert grad[2] == 0 and jnp.all(jnp.isfinite(grad))
+
+
+def test_the_training_nll_and_the_evaluated_nll_differ_by_the_constant_only(small_panel: Panel) -> None:
+    """One formula for both: the loss leaves out `0.5 ln(2 pi)` (Table 2.1), the evaluation keeps it."""
+    part = small_panel.subset("test")
+    rng = np.random.default_rng(0)
+    prediction = part.y_clean * (1 + 0.1 * rng.standard_normal(part.y_clean.shape))
+    additive, proportional = np.full(len(part.y_names), 0.03), np.full(len(part.y_names), 0.07)
+    sigma = sigma_of(prediction, additive, proportional)
+    trained = gaussian_nll(
+        jnp.asarray(prediction), jnp.asarray(part.y), jnp.asarray(sigma), jnp.asarray(part.mask)
+    )
+    evaluated = mean_nll(prediction, part, additive, proportional)["all"]
+    assert float(trained) + HALF_LOG_2PI == pytest.approx(evaluated, rel=1e-12)
+    assert HALF_LOG_2PI == pytest.approx(0.5 * np.log(2 * np.pi))
 
 
 def test_mean_squared_error() -> None:
@@ -45,7 +72,7 @@ def test_error_model() -> None:
 
 
 class Regression(eqx.Module):
-    """A network with a scaler and an error model, as in the SimpleNN-Surrogate."""
+    """A network with a scaler and an error model, as in the SimpleNN-Proxy."""
 
     scaler: Scaler
     network: eqx.nn.MLP
@@ -171,6 +198,39 @@ def test_mean_squared_log_error() -> None:
     assert jnp.all(jnp.isfinite(jax.grad(mean_squared_log_error)(prediction, observation, scale, mask)))
 
 
+def test_the_logarithmic_loss_is_a_loss_of_the_objective_and_has_a_label() -> None:
+    """`mse_log` is a loss of the thesis (`02-model_setup.md` Table 2.1): config, objective, figure."""
+    from hybridode.setup.config import LOSSES
+    from hybridode.setup.variants.base import PredictorBase, TrainedModel
+    from hybridode.tuning.diagnostics import LOSS_LABELS
+
+    assert "mse_log" in LOSSES and set(LOSSES) == set(LOSS_LABELS)
+
+    class Constant(PredictorBase):
+        scale_out: object
+
+        def predict(self, times, x):
+            return jnp.full((len(x), len(times), 1), 2.0)
+
+    model = TrainedModel(predictor=Constant(scale_out=type("S", (), {"scale": jnp.ones(1)})()))
+    times, x = jnp.arange(3.0), jnp.zeros((2, 1))
+    y, mask = jnp.full((2, 3, 1), 4.0), jnp.ones((2, 3, 1), bool)
+    value = objective(model, times, x, y, mask, kind="mse_log")
+    np.testing.assert_allclose(value, np.log((4.0 + 0.01) / (2.0 + 0.01)) ** 2, rtol=1e-6)
+
+
+def test_fixed_error_model_of_data_without_noise_is_the_floor(
+    small_config: DataConfig, small_learning: LearningConfig
+) -> None:
+    """The regime `noise_free` has no noise to fix the error model to: it is the smallest positive one."""
+    fixed = replace(small_learning, training=replace(small_learning.training, noise="fixed"))
+    model = error_model(
+        replace(small_config, regime="noise_free"), fixed, np.ones(len(small_config.measured_names))
+    )
+    np.testing.assert_allclose(model.proportional, FLOOR, rtol=1e-6)
+    np.testing.assert_allclose(model.additive, FLOOR, rtol=1e-6)
+
+
 def test_fixed_error_model_is_not_trained() -> None:
     scale = np.asarray([2.0, 10.0])
     fixed = ErrorModel.create(scale, np.asarray([0.5, 0.1]), np.asarray([0.2, 0.01]), trained=False)
@@ -206,3 +266,68 @@ def test_warmup() -> None:
     _, warm = fit(model, loss, train, valid, FitSettings(**kwargs, warmup=0.5), np.random.default_rng(0))
     assert warm[1]["train"] > plain[1]["train"]
     assert warm[-1]["train"] < warm[0]["train"] - 0.5
+
+
+def test_learning_curve(tmp_path: Path, drawn: dict[str, Figure]) -> None:
+    log = [
+        {"step": 0, "phase": "adam", "train": 1.0, "valid": 1.1},
+        {"step": 10, "phase": "adam", "train": 0.5, "valid": 0.7},
+        {"step": 12, "phase": "lbfgs", "train": 0.4, "valid": 0.6},
+    ]
+    plot_learning(tmp_path / "learning.png", log, "learning")
+    (axis,) = drawn["learning.png"].axes
+    training, validation = axis.lines[0], axis.lines[1]
+    assert training.get_label() == "training patients" and validation.get_label() == "validation patients"
+    assert list(training.get_xdata()) == [0, 10, 12] and list(training.get_ydata()) == [1.0, 0.5, 0.4]
+    assert list(validation.get_ydata()) == [1.1, 0.7, 0.6]
+    assert axis.lines[2].get_xdata()[0] == 10  # the line where L-BFGS starts
+
+
+def test_mean_squared_error_loss(small_config: DataConfig, tmp_path: Path) -> None:
+    """With the mean squared error the network learns the panel, the error model is not trained."""
+    path = write_network(tmp_path, loss='"mse"', adam_steps=300, lbfgs_steps=20, eval_every=50, batch_size=16)
+    run = train(small_config, read_learning_config(path), variant="b_simple_nn")
+    metrics = json.loads((run / "metrics.json").read_text())
+    for name in ("C", "E"):
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.6, name
+        assert metrics["error_model"][name]["proportional"] == pytest.approx(0.05)
+
+
+def test_knobs_of_the_tuning(small_config: DataConfig, small_learning: LearningConfig) -> None:
+    """Fixed noise, selection by the standardized error, weights, warmup and the log loss in one run."""
+    training = replace(
+        small_learning.training,
+        select="mse",
+        noise="fixed",
+        warmup=0.1,
+        weights={"C": 2.0},
+    )
+    run = train(small_config, replace(small_learning, training=training), variant="b_simple_nn")
+    metrics = json.loads((run / "metrics.json").read_text())
+    # the error model is the noise of the data, and was not trained
+    for name, observable in small_config.observables.items():
+        assert metrics["error_model"][name]["proportional"] == pytest.approx(
+            observable.proportional, rel=1e-6
+        )
+        assert metrics["error_model"][name]["additive"] == pytest.approx(observable.additive, rel=1e-6)
+    checkpoint = json.loads((run / "run.json").read_text())["checkpoint"]
+    assert checkpoint["criterion"] == "mse"
+    # the log has the selection loss and the gradient norm; the checkpoint has the lowest of the last
+    header, *rows = (run / "log.csv").read_text().splitlines()
+    assert header == "step,phase,train,valid,select,grad_norm"
+    selected = {int(row.split(",")[0]): float(row.split(",")[4]) for row in rows}
+    assert checkpoint["select_loss"] == pytest.approx(min(selected.values()))
+    # the gap between the validation and the training patients
+    assert set(metrics["gap"]["nrmse_truth"]) == set(small_config.observables) and np.isfinite(
+        metrics["gap"]["loss"]
+    )
+    for name in ("C", "E"):
+        assert metrics["valid"]["observables"][name]["r2_truth"] > 0.8, name
+
+
+def test_weights_name_observables_of_the_data(
+    small_config: DataConfig, small_learning: LearningConfig
+) -> None:
+    training = replace(small_learning.training, weights={"nothing": 2.0})
+    with pytest.raises(ConfigError, match="nothing"):
+        train(small_config, replace(small_learning, training=training), variant="b_simple_nn")

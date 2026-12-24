@@ -194,3 +194,41 @@ def test_every_figure_shows_all_fifteen_observables(
     assert titles("field.png") == names
     assert [axis.get_ylabel() for axis in drawn["fits.png"].axes[:: len(rows)]] == names
     assert titles("parity.png") == names
+
+
+def test_a_vector_of_fifty_six_observables_is_drawn_whole_on_pages(
+    full_panel: Panel, tmp_path: Path, drawn: dict[str, Figure]
+) -> None:
+    """No figure cuts the output vector: the observables go to pages of at most 20, none is left out."""
+    panel = full_panel.subset("test")
+    names, n, n_inputs = list(panel.y_names), len(panel.y_names), len(panel.x_names)
+    prediction = panel.y_clean * 1.05
+    plot_error_over_time(tmp_path / "time.png", panel, prediction, "t")
+    plot_error_by_input(tmp_path / "input.png", panel, prediction, np.ones(n), "t")
+    plot_pkpd_parity(tmp_path / "pkpd.png", panel, prediction, "t")
+    states = np.ones((20, n))
+    plot_field_check(tmp_path / "field.png", states, states, panel.y_names, "t")
+    rows = np.arange(2)
+    plot_fits(tmp_path / "fits.png", panel, rows, panel.times, panel.y_clean[rows], "t")
+    plot_parity(tmp_path / "parity.png", panel, prediction, "t")
+    scans = np.zeros((n_inputs, 3, len(panel.times), n))
+    plot_scans(
+        tmp_path / "scans.png", panel.times, scan_inputs(panel.x), scans, scans, panel.x_names, names, "t"
+    )
+
+    def pages_of(stem: str) -> list[Figure]:
+        found = [drawn[f"{stem}.png"]] + [drawn[f"{stem}-{k:02d}.png"] for k in (2, 3)]
+        assert f"{stem}-04.png" not in drawn
+        return found
+
+    def titles(figure: Figure) -> list[str]:
+        return [axis.get_title(loc="left") for axis in figure.axes if axis.get_visible()]
+
+    assert sum(len(titles(figure)) for figure in pages_of("time")) == n
+    assert [t for figure in pages_of("time") for t in titles(figure)] == names
+    assert [t for figure in pages_of("field") for t in titles(figure)] == names
+    assert [t for figure in pages_of("parity") for t in titles(figure)] == names
+    for stem, per_observable in (("input", n_inputs), ("pkpd", 3), ("scans", n_inputs), ("fits", len(rows))):
+        assert sum(len(figure.axes) for figure in pages_of(stem)) == per_observable * n
+        # a page has at most 20 rows of panels, so every panel stays readable
+        assert all(len(figure.axes) <= 20 * per_observable for figure in pages_of(stem))

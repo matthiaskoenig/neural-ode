@@ -17,7 +17,17 @@ from scipy.stats import norm
 
 from hybridode.data.dataset import TEST, Panel
 from hybridode.evaluation.pkpd_metrics import auc
-from hybridode.shared.plotting import INK, MECHANISTIC, MUTED, NETWORK, save_figure, style_axis
+from hybridode.setup.blocks.metrics import nan_mean
+from hybridode.setup.blocks.plotting import (
+    INK,
+    MECHANISTIC,
+    MUTED,
+    NETWORK,
+    page_path,
+    pages,
+    save_figure,
+    style_axis,
+)
 
 #: the palette of the lines of several observables, which a figure with more of them repeats with a
 #: different line style
@@ -43,14 +53,12 @@ def patient_errors(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> n
     points of the patient, relative to the spread of the population (`nan` where nothing was measured).
     """
     squared = np.where(panel.mask, (prediction - panel.y_clean) ** 2, np.nan)
-    with np.errstate(invalid="ignore"):
-        return np.sqrt(np.nanmean(squared, axis=1)) / scale
+    return np.sqrt(nan_mean(squared, axis=1)) / scale
 
 
 def extreme_rows(panel: Panel, prediction: np.ndarray, scale: np.ndarray) -> np.ndarray:
     """The rows of the patients with the smallest, the median and the largest error, in this order."""
-    with np.errstate(invalid="ignore"):
-        error = np.nanmean(patient_errors(panel, prediction, scale), axis=1)
+    error = nan_mean(patient_errors(panel, prediction, scale), axis=1)
     order = np.argsort(np.where(np.isfinite(error), error, np.inf))
     n = int(np.isfinite(error).sum())
     return order[[0, (n - 1) // 2, n - 1]]
@@ -62,33 +70,33 @@ def plot_error_over_time(path: Path, panel: Panel, prediction: np.ndarray, title
     The line of the noise is the error of the measurements themselves against the truth, which is what a
     model without error would show at that time. A model is bad where its line leaves that one.
     """
-    shown = range(len(panel.y_names))
-    figure, axes = _grid(len(shown))
-    for axis, k in zip(axes.flat, shown, strict=False):
-        style_axis(axis)
-        mask = panel.mask[..., k]
-        with np.errstate(invalid="ignore"):
-            model = np.sqrt(
-                np.nanmean(np.where(mask, (prediction[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+    for page, shown in enumerate(pages(len(panel.y_names))):
+        figure, axes = _grid(len(shown))
+        for axis, k in zip(axes.flat, shown, strict=False):
+            style_axis(axis)
+            mask = panel.mask[..., k]
+            with np.errstate(invalid="ignore"):
+                model = np.sqrt(
+                    nan_mean(np.where(mask, (prediction[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+                )
+                noise = np.sqrt(
+                    nan_mean(np.where(mask, (panel.y_clean[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
+                )
+            axis.plot(
+                panel.times,
+                noise,
+                color=MECHANISTIC,
+                linestyle="--",
+                linewidth=1.4,
+                label="noise (generating model)",
             )
-            noise = np.sqrt(
-                np.nanmean(np.where(mask, (panel.y_clean[..., k] - panel.y[..., k]) ** 2, np.nan), axis=0)
-            )
-        axis.plot(
-            panel.times,
-            noise,
-            color=MECHANISTIC,
-            linestyle="--",
-            linewidth=1.4,
-            label="noise (generating model)",
-        )
-        axis.plot(panel.times, model, color=NETWORK, linewidth=1.6, label="model")
-        axis.set_title(panel.y_names[k], fontsize=8, color=INK, loc="left")
-        axis.set_xlabel("time", fontsize=8, color=INK)
-    axes[0, 0].set_ylabel("RMSE against the data", fontsize=8, color=INK)
-    axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    save_figure(figure, path)
+            axis.plot(panel.times, model, color=NETWORK, linewidth=1.6, label="model")
+            axis.set_title(panel.y_names[k], fontsize=8, color=INK, loc="left")
+            axis.set_xlabel("time", fontsize=8, color=INK)
+        axes[0, 0].set_ylabel("RMSE against the data", fontsize=8, color=INK)
+        axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)
+        figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+        save_figure(figure, page_path(path, page))
 
 
 def plot_error_by_input(
@@ -99,34 +107,34 @@ def plot_error_by_input(
     A point is a patient, the line the median in four groups of equal size; the error is relative to the
     spread of the population. A rise at the edge of an input is a model which does not reach its extremes.
     """
-    shown = range(len(panel.y_names))
-    errors = patient_errors(panel, prediction, scale)
-    n_inputs = len(panel.x_names)
-    figure = Figure(figsize=(2.3 * n_inputs + 0.8, 1.9 * len(shown) + 1.0), layout="constrained")
-    axes = figure.subplots(len(shown), n_inputs, squeeze=False)
-    for i, k in enumerate(shown):
-        for j in range(n_inputs):
-            axis = axes[i, j]
-            style_axis(axis)
-            x, y = panel.x[:, j], errors[:, k]
-            good = np.isfinite(y)
-            axis.scatter(x[good], y[good], s=7, color=NETWORK, alpha=0.5, linewidths=0)
-            order = np.argsort(x[good])
-            for part in np.array_split(order, 4):
-                if len(part):
-                    axis.plot(
-                        [x[good][part].min(), x[good][part].max()],
-                        [np.median(y[good][part])] * 2,
-                        color=MECHANISTIC,
-                        linewidth=2,
-                    )
-            if panel.log_x[j]:
-                axis.set_xscale("log")
-            if i == len(shown) - 1:
-                axis.set_xlabel(panel.x_names[j], fontsize=8, color=INK)
-        axes[i, 0].set_ylabel(f"{panel.y_names[k]}\nerror / spread", fontsize=8, color=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    save_figure(figure, path)
+    for page, shown in enumerate(pages(len(panel.y_names))):
+        errors = patient_errors(panel, prediction, scale)
+        n_inputs = len(panel.x_names)
+        figure = Figure(figsize=(2.3 * n_inputs + 0.8, 1.9 * len(shown) + 1.0), layout="constrained")
+        axes = figure.subplots(len(shown), n_inputs, squeeze=False)
+        for i, k in enumerate(shown):
+            for j in range(n_inputs):
+                axis = axes[i, j]
+                style_axis(axis)
+                x, y = panel.x[:, j], errors[:, k]
+                good = np.isfinite(y)
+                axis.scatter(x[good], y[good], s=7, color=NETWORK, alpha=0.5, linewidths=0)
+                order = np.argsort(x[good])
+                for part in np.array_split(order, 4):
+                    if len(part):
+                        axis.plot(
+                            [x[good][part].min(), x[good][part].max()],
+                            [np.median(y[good][part])] * 2,
+                            color=MECHANISTIC,
+                            linewidth=2,
+                        )
+                if panel.log_x[j]:
+                    axis.set_xscale("log")
+                if i == len(shown) - 1:
+                    axis.set_xlabel(panel.x_names[j], fontsize=8, color=INK)
+            axes[i, 0].set_ylabel(f"{panel.y_names[k]}\nerror / spread", fontsize=8, color=INK)
+        figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+        save_figure(figure, page_path(path, page))
 
 
 def plot_calibration(
@@ -174,29 +182,29 @@ def plot_calibration(
 
 def plot_pkpd_parity(path: Path, panel: Panel, prediction: np.ndarray, title: str) -> None:
     """AUC, Cmax and tmax of the predicted curve against those of the simulated one, one point per patient."""
-    shown = range(len(panel.y_names))
-    figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
-    axes = figure.subplots(len(shown), 3, squeeze=False)
-    for i, k in enumerate(shown):
-        predicted, truth = prediction[..., k], panel.y_clean[..., k]
-        pairs = (
-            ("AUC", auc(panel.times, truth), auc(panel.times, predicted)),
-            ("Cmax", truth.max(axis=-1), predicted.max(axis=-1)),
-            ("tmax", panel.times[truth.argmax(axis=-1)], panel.times[predicted.argmax(axis=-1)]),
-        )
-        for j, (label, true, hat) in enumerate(pairs):
-            axis = axes[i, j]
-            style_axis(axis)
-            low, high = min(true.min(), hat.min()), max(true.max(), hat.max())
-            axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
-            axis.scatter(true, hat, s=8, color=NETWORK, alpha=0.6, linewidths=0)
-            axis.set_title(f"{panel.y_names[k]}: {label}", fontsize=8, color=INK, loc="left")
-            if i == len(shown) - 1:
-                axis.set_xlabel("simulated", fontsize=8, color=INK)
-            if j == 0:
-                axis.set_ylabel("network", fontsize=8, color=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    save_figure(figure, path)
+    for page, shown in enumerate(pages(len(panel.y_names))):
+        figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
+        axes = figure.subplots(len(shown), 3, squeeze=False)
+        for i, k in enumerate(shown):
+            predicted, truth = prediction[..., k], panel.y_clean[..., k]
+            pairs = (
+                ("AUC", auc(panel.times, truth), auc(panel.times, predicted)),
+                ("Cmax", truth.max(axis=-1), predicted.max(axis=-1)),
+                ("tmax", panel.times[truth.argmax(axis=-1)], panel.times[predicted.argmax(axis=-1)]),
+            )
+            for j, (label, true, hat) in enumerate(pairs):
+                axis = axes[i, j]
+                style_axis(axis)
+                low, high = min(true.min(), hat.min()), max(true.max(), hat.max())
+                axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
+                axis.scatter(true, hat, s=8, color=NETWORK, alpha=0.6, linewidths=0)
+                axis.set_title(f"{panel.y_names[k]}: {label}", fontsize=8, color=INK, loc="left")
+                if i == len(shown) - 1:
+                    axis.set_xlabel("simulated", fontsize=8, color=INK)
+                if j == 0:
+                    axis.set_ylabel("network", fontsize=8, color=INK)
+        figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+        save_figure(figure, page_path(path, page))
 
 
 def scan_inputs(train: np.ndarray, quantiles: Sequence[float] = (0.1, 0.5, 0.9)) -> np.ndarray:
@@ -239,36 +247,38 @@ def plot_scans(
         title: Title of the figure.
     """
     n_levels = inputs.shape[1]
-    shown = range(len(y_names))
-    figure = Figure(figsize=(2.5 * len(x_names) + 0.8, 1.8 * len(shown) + 1.2), layout="constrained")
-    axes = figure.subplots(len(shown), len(x_names), sharex=True, squeeze=False)
-    alphas = np.linspace(0.35, 1.0, n_levels)
-    for i, k in enumerate(shown):
-        for j in range(len(x_names)):
-            axis = axes[i, j]
-            style_axis(axis)
-            for level in range(n_levels):
-                (mechanistic,) = axis.plot(
-                    times, truth[j, level, :, k], color=MECHANISTIC, linestyle="--", alpha=alphas[level]
-                )
-                (network,) = axis.plot(times, prediction[j, level, :, k], color=NETWORK, alpha=alphas[level])
-            if i == 0:
-                values = " / ".join(f"{v:.3g}" for v in inputs[j, :, j])
-                axis.set_title(f"{x_names[j]}: {values}", fontsize=7, color=INK, loc="left")
-            if i == len(shown) - 1:
-                axis.set_xlabel("time", fontsize=8, color=INK)
-        axes[i, 0].set_ylabel(y_names[k], fontsize=8, color=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    figure.legend(
-        [mechanistic, network],
-        ["mechanistic model", "network"],
-        loc="outside lower center",
-        ncols=2,
-        frameon=False,
-        fontsize=8,
-        labelcolor=INK,
-    )
-    save_figure(figure, path)
+    for page, shown in enumerate(pages(len(y_names))):
+        figure = Figure(figsize=(2.5 * len(x_names) + 0.8, 1.8 * len(shown) + 1.2), layout="constrained")
+        axes = figure.subplots(len(shown), len(x_names), sharex=True, squeeze=False)
+        alphas = np.linspace(0.35, 1.0, n_levels)
+        for i, k in enumerate(shown):
+            for j in range(len(x_names)):
+                axis = axes[i, j]
+                style_axis(axis)
+                for level in range(n_levels):
+                    (mechanistic,) = axis.plot(
+                        times, truth[j, level, :, k], color=MECHANISTIC, linestyle="--", alpha=alphas[level]
+                    )
+                    (network,) = axis.plot(
+                        times, prediction[j, level, :, k], color=NETWORK, alpha=alphas[level]
+                    )
+                if i == 0:
+                    values = " / ".join(f"{v:.3g}" for v in inputs[j, :, j])
+                    axis.set_title(f"{x_names[j]}: {values}", fontsize=7, color=INK, loc="left")
+                if i == len(shown) - 1:
+                    axis.set_xlabel("time", fontsize=8, color=INK)
+            axes[i, 0].set_ylabel(y_names[k], fontsize=8, color=INK)
+        figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+        figure.legend(
+            [mechanistic, network],
+            ["mechanistic model", "network"],
+            loc="outside lower center",
+            ncols=2,
+            frameon=False,
+            fontsize=8,
+            labelcolor=INK,
+        )
+        save_figure(figure, page_path(path, page))
 
 
 def plot_solver_steps(path: Path, steps: np.ndarray, title: str) -> None:
@@ -348,9 +358,9 @@ def field_values(network, panel: Panel) -> tuple[np.ndarray, np.ndarray]:
     start, end = network.time_range
     tau = jnp.asarray((panel.times - start) / (end - start))
     states = jax.vmap(jax.vmap(network.scale_out))(jnp.asarray(panel.y_clean))
-    scaled_x = jax.vmap(network.scale_in)(jnp.asarray(panel.x))
+    field_x = jax.vmap(network.field_inputs)(jnp.asarray(panel.x))
     true = np.gradient(np.asarray(states), np.asarray(tau), axis=1)
-    learned = jax.vmap(lambda s, x: jax.vmap(lambda t, y: network._field(t, y, x))(tau, s))(states, scaled_x)
+    learned = jax.vmap(lambda s, x: jax.vmap(lambda t, y: network._field(t, y, x))(tau, s))(states, field_x)
     n = states.shape[-1]
     return true[:, 1:-1].reshape(-1, n), np.asarray(learned)[:, 1:-1].reshape(-1, n)
 
@@ -380,19 +390,19 @@ def plot_field_check(
         y_names: Names of the observables.
         title: Title of the figure.
     """
-    shown = range(len(y_names))
-    figure, axes = _grid(len(shown))
-    for axis, k in zip(axes.flat, shown, strict=False):
-        style_axis(axis)
-        low, high = min(true[:, k].min(), learned[:, k].min()), max(true[:, k].max(), learned[:, k].max())
-        axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
-        axis.scatter(true[:, k], learned[:, k], s=4, color=NETWORK, alpha=0.4, linewidths=0)
-        axis.set_title(y_names[k], fontsize=8, color=INK, loc="left")
-        axis.set_xlabel("derivative of the simulated curve", fontsize=7, color=INK)
-    axes[0, 0].set_ylabel("learned field", fontsize=8, color=INK)
-    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
-    figure.supxlabel(FIELD_CHECK_CAPTION, fontsize=7, color=MUTED)
-    save_figure(figure, path)
+    for page, shown in enumerate(pages(len(y_names))):
+        figure, axes = _grid(len(shown))
+        for axis, k in zip(axes.flat, shown, strict=False):
+            style_axis(axis)
+            low, high = min(true[:, k].min(), learned[:, k].min()), max(true[:, k].max(), learned[:, k].max())
+            axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
+            axis.scatter(true[:, k], learned[:, k], s=4, color=NETWORK, alpha=0.4, linewidths=0)
+            axis.set_title(y_names[k], fontsize=8, color=INK, loc="left")
+            axis.set_xlabel("derivative of the simulated curve", fontsize=7, color=INK)
+        axes[0, 0].set_ylabel("learned field", fontsize=8, color=INK)
+        figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
+        figure.supxlabel(FIELD_CHECK_CAPTION, fontsize=7, color=MUTED)
+        save_figure(figure, page_path(path, page))
 
 
 MEASURES = (
@@ -421,9 +431,91 @@ def plot_seed_spread(path: Path, runs: Sequence[Path], title: str) -> None:
             values = np.asarray([record[name].get(key, np.nan) for record in records], dtype=float)
             axis.scatter(np.full(len(values), position), values, s=14, color=NETWORK, alpha=0.7, linewidths=0)
             axis.plot(
-                [position - 0.25, position + 0.25], [np.nanmean(values)] * 2, color=MECHANISTIC, linewidth=2
+                [position - 0.25, position + 0.25], [nan_mean(values)] * 2, color=MECHANISTIC, linewidth=2
             )
         axis.set_xticks(range(len(names)), names, fontsize=7, rotation=45, ha="right")
         axis.set_title(label, fontsize=8, color=INK, loc="left")
     figure.suptitle(f"{title}, {len(runs)} runs", fontsize=10, color=INK, x=0.01, ha="left")
+    save_figure(figure, path)
+
+
+def plot_violations(
+    path: Path,
+    panel: Panel,
+    prediction: np.ndarray,
+    found: Sequence,
+    terms,
+    max_shown: int,
+    title: str,
+) -> bool:
+    """The test trajectories which break a rule, against the truth: nothing is drawn if none does.
+
+    A panel is one patient and one rule: the weighted sum of the amounts against the dose for the mass
+    balance, the observable against its truth for the others.
+
+    Args:
+        path: The file.
+        panel: The test patients.
+        prediction: The predictions of the shape of `panel.y`.
+        found: The violations (`surrogates.violations`), the worst first; the first `max_shown` are drawn.
+        terms: The mass balance of the patients (`surrogates.balance_terms`), or `None`.
+        max_shown: How many violations are drawn at most.
+        title: Title of the figure.
+
+    Returns:
+        Whether a figure was written, which is whether there was a violation.
+    """
+    if not found:
+        return False
+    shown = list(found[:max_shown])
+    figure, axes = _grid(len(shown))
+    for axis, violation in zip(axes.flat, shown, strict=False):
+        style_axis(axis)
+        row = violation.row
+        if violation.kind == "mass_balance":
+            hat, truth = terms.amount(prediction)[row], terms.amount(panel.y_clean)[row]
+            axis.axhline(terms.total[row], color=MUTED, linewidth=1.0, label="dose")
+            label = "mass balance"
+        else:
+            k = panel.y_names.index(violation.observable)
+            hat, truth = prediction[row, :, k], panel.y_clean[row, :, k]
+            label = f"{violation.observable}, {violation.kind.replace('_', ' ')}"
+        axis.plot(panel.times, truth, color=MECHANISTIC, linestyle="--", linewidth=1.4, label="truth")
+        axis.plot(panel.times, hat, color=NETWORK, linewidth=1.6, label="model")
+        axis.set_title(f"patient {row}: {label}", fontsize=8, color=INK, loc="left")
+        axis.set_xlabel("time", fontsize=8, color=INK)
+    axes[0, 0].legend(fontsize=7, frameon=False, labelcolor=INK)
+    count = f"{len(shown)} of {len(found)}" if len(found) > len(shown) else str(len(found))
+    figure.suptitle(
+        f"{title}: {count} violations, the worst first", fontsize=10, color=INK, x=0.01, ha="left"
+    )
+    save_figure(figure, path)
+    return True
+
+
+def plot_speed_accuracy(path: Path, points: dict[str, tuple[float, float]], title: str) -> None:
+    """The time of a prediction per patient against the error against the truth, A and a surrogate.
+
+    Args:
+        path: The file.
+        points: For each model its `(seconds per patient, normalized RMSE against the truth)`; `nan` for
+            an error which is not known (no fit of the mechanistic model is at hand), which draws a
+            vertical line of its time only.
+        title: Title of the figure.
+    """
+    figure = Figure(figsize=(4.6, 3.6), layout="constrained")
+    axis = figure.subplots()
+    style_axis(axis)
+    for (name, (seconds, error)), color in zip(points.items(), (MECHANISTIC, NETWORK), strict=False):
+        if np.isfinite(error):
+            axis.scatter([1000 * seconds], [error], color=color, s=48, zorder=3, label=name)
+        else:
+            axis.axvline(
+                1000 * seconds, color=color, linestyle="--", linewidth=1.4, label=f"{name}, time only"
+            )
+    axis.set_xscale("log")
+    axis.set_xlabel("prediction time per patient [ms], after the compilation", fontsize=8, color=INK)
+    axis.set_ylabel("normalized RMSE against the truth (mean of the observables)", fontsize=8, color=INK)
+    axis.legend(fontsize=7, frameon=False, labelcolor=INK)
+    figure.suptitle(title, fontsize=10, color=INK, x=0.01, ha="left")
     save_figure(figure, path)

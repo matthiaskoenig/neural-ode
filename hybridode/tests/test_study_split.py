@@ -108,7 +108,7 @@ def test_the_conditions_of_the_apixaban_studies_are_named_in_its_configuration()
 
     from .conftest import CONFIGS
 
-    config = read_studies_config(CONFIGS / "studies" / "apixaban.toml")
+    config = read_studies_config(CONFIGS / "apixaban.toml")
     assert {"health", "coadministration", "dosing", "route"} <= set(config.stratify_by)
     # the tissue says what was measured and is no condition of a group
     assert "tissue" not in config.stratify_by

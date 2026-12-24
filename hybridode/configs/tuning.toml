@@ -1,0 +1,164 @@
+# The tuning protocol (04-model-tuning.md, Tables 4.3 and 4.8): the rounds of the studies, one after the other.
+# A round is one study (hybridode.tuning.study.run_study) with one goal, one search space and one budget, and it
+# starts from the setting which the round before it chose. The quantities are named like the keys of a network
+# file, with their table ("training.learning_rate"); every trial trains the network file it is given with
+# these values in place of its own.
+#   role "scientific": its effect is what the study measures; every combination of the scientific
+#     values is a cell, and every cell gets the same trials over the nuisance quantities;
+#   role "nuisance": tuned so that the comparison is fair, from one scrambled Sobol sequence, the same in
+#     every cell (kind "log" is uniform in the logarithm, "float" uniform, "int" uniform on the whole
+#     numbers, "choice" one of `values`);
+#   [[arms]]: scientific settings which change several keys together (an objective is a loss and a noise);
+#   [fixed]: held at one value, which is a caveat of every conclusion.
+# `variants` limits a quantity to some variants. The budget is `trials_per_cell` (the budget of the lower
+# envelope of 04-model-tuning.md 3.3) or `trials` in total; the same seed gives the same trials and a study
+# with more trials extends one with fewer.
+#
+# The tables [budget], [fixed] and [space] of the top level hold what every round shares; a round adds to them
+# or replaces a key in its own tables [rounds.<name>.budget], [rounds.<name>.fixed] and
+# [rounds.<name>.space."<table>.<key>"]. Round 5 (the refinement, AP6) is added here.
+
+[budget]
+time_limit = 1800  # seconds of one trial, checked at the evaluations of the training
+sampler_seed = 0
+
+[fixed]
+"training.select" = "mse"  # every trial is judged by the same quantity, whatever it trains
+
+[space."training.learning_rate"]  # tuned for every setting
+role = "nuisance"
+kind = "log"
+low = 1e-4
+high = 3e-2
+
+# Round 1: numerics, for D and E (Table 4.8). The tolerances are quantities of the data file ([numerics]),
+# which every trial overrides; the mechanistic model reads the same table. Each trial is compared with a solve
+# at a tenth of its tolerances (the self-consistency, in units of the scale of the observables), and the setting
+# is chosen by that and by the solver steps, not by the validation loss: a loose solver can lower the loss by
+# changing the model. The record shows the choice from `[decision]`.
+[rounds.01_numerics]
+goal = "tolerances of the solver which keep the curves consistent at a tolerable cost"
+
+[rounds.01_numerics.budget]
+trials_per_cell = 4
+
+[rounds.01_numerics.decision]
+self_consistency = 0.01  # largest difference to a solve at a tenth of the tolerances, in units of the scale
+
+[rounds.01_numerics.fixed]
+"numerics.max_steps" = 16384  # large enough that the limit is not what is measured
+
+[[rounds.01_numerics.arms]]
+name = "rtol 1e-2, atol 1e-4"
+"numerics.rtol" = 1e-2
+"numerics.atol" = 1e-4
+
+[[rounds.01_numerics.arms]]
+name = "rtol 1e-3, atol 1e-5"
+"numerics.rtol" = 1e-3
+"numerics.atol" = 1e-5
+
+[[rounds.01_numerics.arms]]
+name = "rtol 1e-4, atol 1e-6"
+"numerics.rtol" = 1e-4
+"numerics.atol" = 1e-6
+
+[[rounds.01_numerics.arms]]
+name = "rtol 1e-5, atol 1e-7"
+"numerics.rtol" = 1e-5
+"numerics.atol" = 1e-7
+
+# Round 2: trainability (Table 4.8): the range in which the training works. The scale of the last layer is
+# scientific for B to E (three cells); the learning rate, the warmup and, for the variants which solve an ODE
+# (D, E), the growing horizons are tuned in every cell. The free output scale never applies to the hybrids F to I,
+# which start from the mechanistic model (the sampler refuses it). 20 trials in each of the three cells.
+[rounds.02_trainability]
+goal = "scale of the last layer, warmup and horizons of the training, at tuned learning rates"
+
+[rounds.02_trainability.budget]
+trials_per_cell = 20
+
+[rounds.02_trainability.space."network.output_scale"]
+role = "scientific"
+kind = "choice"
+values = [1e-2, 1e-1, 1.0]
+
+[rounds.02_trainability.space."training.warmup"]
+role = "nuisance"
+kind = "float"
+low = 0.0
+high = 0.1
+
+[rounds.02_trainability.space."training.horizons"]
+role = "nuisance"
+kind = "choice"
+values = [[1.0], [0.3, 1.0], [0.3, 0.6, 1.0]]
+variants = ["d_neural_ode", "e_latent_ode"]
+
+# Round 3: objective (Table 4.8): the loss and the error model are one scientific setting, an arm. The three arms
+# are judged by the same validation quantity (select = "mse"), and the learning rate and the weight decay are
+# tuned in every arm, the same values in each (04-model-tuning.md 4.5).
+[rounds.03_objective]
+goal = "objective: weighting by the mean squared error, or the likelihood with a free or a fixed error model"
+
+[rounds.03_objective.budget]
+trials_per_cell = 20
+
+[rounds.03_objective.space."training.weight_decay"]
+role = "nuisance"
+kind = "log"
+low = 1e-6
+high = 1e-2
+
+[[rounds.03_objective.arms]]
+name = "mse"
+"training.loss" = "mse"
+"training.noise" = "free"
+
+[[rounds.03_objective.arms]]
+name = "nll, free noise"
+"training.loss" = "nll"
+"training.noise" = "free"
+
+[[rounds.03_objective.arms]]
+name = "nll, fixed noise"
+"training.loss" = "nll"
+"training.noise" = "fixed"
+
+# Round 4: capacity (Table 4.8): width and depth in every cell of the grid, with the learning rate and the
+# weight decay tuned in each; the number of basis functions of C and the latent size of E belong to their
+# variants only. Twenty trials per cell, so that the best trial of a cell is a reliable estimate of what the
+# cell can do.
+[rounds.04_capacity]
+goal = "width, depth, spline basis and latent state of the network, at tuned learning rate and weight decay"
+
+[rounds.04_capacity.budget]
+trials_per_cell = 20
+
+[rounds.04_capacity.space."network.width"]
+role = "scientific"
+kind = "choice"
+values = [32, 64, 128]
+
+[rounds.04_capacity.space."network.depth"]
+role = "scientific"
+kind = "choice"
+values = [2, 3]
+
+[rounds.04_capacity.space."network.basis_functions"]
+role = "scientific"
+kind = "choice"
+values = [8, 12, 16]
+variants = ["c_spline"]
+
+[rounds.04_capacity.space."network.latent_size"]
+role = "scientific"
+kind = "choice"
+values = [4, 8, 16]
+variants = ["e_latent_ode"]
+
+[rounds.04_capacity.space."training.weight_decay"]
+role = "nuisance"
+kind = "log"
+low = 1e-6
+high = 1e-2

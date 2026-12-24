@@ -1,0 +1,151 @@
+# The small test model of the documentation (one-compartment absorption with
+# an Emax effect): the same code as `apixaban.toml`, run by the tests without
+# a download. The network is in network.toml.
+#
+# The data of the case (03-model_data.md, Tables 3.7 to 3.9): M = 512 trajectories, the initial dose
+# `Agut` varies between them. `regime` chooses the data regime: `noise_free` is the full vector without
+# noise and without missing values (the noise below is not used), `noisy` adds the noise and the missing
+# values. `observed` chooses what is measured: `full` is `Agut`, `C`, `Aelim` and `E`, `projected` leaves
+# out `Agut` (the vector `y` of three observables). `vary_parameters` chooses what the five parameters are:
+# `false` keeps them at their value in the model, the same for every trajectory, which the mechanistic model
+# reconstructs (the classical fit); `true` samples them from their distribution as known inputs of every
+# model, which the mechanistic model then does not fit.
+
+name = "absorption"
+seed = 0
+regime = "noisy"  # noise_free, noisy or studies
+observed = "full"  # full or projected
+vary_parameters = false  # whether the parameters differ between the trajectories (known inputs), or are fitted
+
+[model]
+path = "../../docs/content/examples/absorption.xml"  # relative to this file
+
+[simulation]
+times = { start = 0, stop = 240, step = 1 }  # every minute
+batch_size = 64
+
+# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
+# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
+# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+[numerics]
+rtol = 1e-4  # relative tolerance of the solver
+atol = 1e-6  # absolute tolerance of the solver
+max_steps = 4096  # solver steps of one curve
+
+# The initial values `u0` which vary between the trajectories: states or constants of the model, set at the
+# first time. The other initial values keep their value in the model.
+[initial.Agut]  # drug amount in the gut, the dose
+distribution = "loguniform"
+low = 1.0
+high = 50.0
+
+# The known properties of the trajectories (`[covariates.<id>]`) which always differ between them and are a
+# known input of every variant: none in this system, the five parameters below are model parameters.
+
+# The global parameters `p_model` (`[parameters.<id>]`): inputs of the model, with the bounds of their fit
+# (`lower`, `upper`, the first `start`, and the `stage` of a sequential fit: PK before PD) and the distribution
+# from which they are sampled if `vary_parameters = true`. A parameter which the fit adjusts is the same for
+# every trajectory (its value in the model) and no column of the data.
+[parameters.ka]  # absorption rate constant
+distribution = "loguniform"
+low = 0.005
+high = 0.10
+stage = "PK"
+lower = 0.001
+upper = 0.5
+start = 0.1
+
+[parameters.CL]  # clearance
+distribution = "loguniform"
+low = 0.02
+high = 0.50
+stage = "PK"
+lower = 0.005
+upper = 2.0
+start = 0.5
+
+[parameters.Vplasma]  # volume of distribution
+distribution = "loguniform"
+low = 2.0
+high = 15.0
+stage = "PK"
+lower = 1.0
+upper = 25.0
+start = 12.0
+
+[parameters.Emax]  # maximal effect
+distribution = "uniform"
+low = 0.5
+high = 2.0
+stage = "PD"
+lower = 0.1
+upper = 5.0
+start = 2.5
+
+[parameters.EC50]  # concentration of the half maximal effect
+distribution = "loguniform"
+low = 0.1
+high = 2.0
+stage = "PD"
+lower = 0.05
+upper = 5.0
+start = 2.0
+
+# The observables with the noise sigma = additive + proportional * value. `role` is `state` for a dynamic
+# state u and `derived` for an algebraic state w = h(u, p); `full` and `projected` say whether the
+# observable is in the full vector and in the projection y (both are true if left out).
+[observables.Agut]  # amount in the gut
+role = "state"
+proportional = 0.05
+additive = 0.1
+projected = false  # not measured in the projection: the absorption compartment is masked
+
+[observables.C]  # plasma concentration
+role = "state"
+proportional = 0.05
+additive = 0.01
+fit = "PK"  # the stage of a sequential fit which uses its curves
+
+[observables.Aelim]  # cumulative amount eliminated: the role of the urine and feces amounts of apixaban
+role = "state"
+proportional = 0.05
+additive = 0.05
+cumulative = true  # an amount which cannot decrease (read by the structure check only)
+fit = "PK"
+
+[observables.E]  # effect
+role = "derived"
+proportional = 0.05
+additive = 0.005
+fit = "PD"
+
+# The mass balance which a prediction of the observables keeps: the weighted sum of the amounts is the dose.
+# The coefficient of an observable is a number or the name of an input of the model, here the volume which
+# turns the concentration `C` into an amount. A prediction of a surrogate which breaks it is not physical;
+# without all the terms among the measured observables (the projection) the check does not apply.
+[balance]
+total = "Agut"  # the initial value which the sum keeps
+
+[balance.terms]
+Agut = 1.0
+C = "Vplasma"
+Aelim = 1.0
+
+[population]
+n_subjects = 512
+missing_fraction = 0.1  # of the measurements, dropped at random in the regime noisy
+
+# The split of the patients into the parts of every model (`train`, `valid`, `test`), the same for the
+# mechanistic model and the networks: they are fitted and trained on the same patients and measured on the same
+# test patients. The model is fitted or trained on `train`, its setting is chosen on `valid`, and only the final
+# evaluation uses `test`. The scaling of a network is fitted on `train` only.
+[split]
+validation_fraction = 0.2  # of the patients: the setting of the model is chosen on them
+test_fraction = 0.2  # of the patients: only the final evaluation uses them
+seed = 0  # of the random split by patient
+
+# `strategy` of the fit of the mechanistic model is `sequential` (the stages in order: `stage` of a parameter
+# names the fit it belongs to, and `fit` of an observable the curves that fit uses, as in the published fit of
+# apixaban) or `global` (all parameters against all curves at once, `stage` and `fit` are ignored)
+[fit]
+strategy = "sequential"

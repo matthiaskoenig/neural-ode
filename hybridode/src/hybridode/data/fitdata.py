@@ -7,11 +7,19 @@ the measures, reads only this structure, so it is the same code for both.
 
 A **point** is one measurement. A **curve** is the points of one observable in one simulation: the
 unit of the weight of the objective and of the normalization of a residual. A **mapping** is a
-group of curves which are reported together, one series of a study or the curves of one dose group
-and observable; its **label** is the study or the dose group, the colour of a figure. A **kind** is
+group of curves which are reported together, one series of a study or the curves of one group of
+trajectories and observable; its **label** is the study or the group, the colour of a figure. A **kind** is
 the role of a curve in the fit: `training` curves enter the objective, `validation` curves are only
 evaluated; without a fit, every curve is of kind `all`. A **run** is one simulation, with the
 conditions which are set in the model before it starts.
+
+**Residual and weight.** The residual of a point is normalized by the mean of the data of its curve,
+`r = (y - f) / mean(y of the curve)`, which makes curves of different quantities comparable. The weight
+of a point is `w = (n_k / N_k) * |y| / sd`: the weight `n_k` of its curve (the number of subjects)
+divided by the number `N_k` of points of the curve, times the inverse coefficient of variation of the
+point. A missing standard deviation of a curve with standard deviations is replaced by its largest one,
+a curve without any has the factor 2. The weighted residual is `IWRES = sqrt(w) * r`, and the objective
+of the fit is `cost = 1/2 * sum(IWRES ** 2)` over the training curves (`residuals`, `objective`).
 """
 
 from collections.abc import Collection, Mapping, Sequence
@@ -23,14 +31,16 @@ from hybridode.data.config import DataConfig
 from hybridode.data.dataset import Panel
 from hybridode.data.studies import StudyData
 
+#: the kinds whose curves enter the objective
+COST_KINDS = ("training",)
+#: weight factor of a curve which has no standard deviation: the weight of a coefficient of variation of 0.5
+NO_SD_FACTOR = 2.0
 #: kind of a curve when nothing is fitted and every curve is evaluated alike
 ALL = "all"
 #: the kinds of the fit of a published model, and `test` (patients which no decision used), in this order
 KNOWN_KINDS = ("training", "validation", "test", "outlier")
-#: the most groups the patients of a panel are divided into by dose; a continuous dose is binned
-MAX_GROUPS = 6
-#: the number of groups of equal size a continuous dose is binned into
-N_BINS = 4
+#: the label of the one group of a panel which has no initial value with a few levels
+ALL_TRAJECTORIES = "all trajectories"
 
 
 @dataclass(frozen=True)
@@ -188,17 +198,20 @@ def panel_points(panel: Panel, values: np.ndarray, kinds: Mapping[str, str] | No
     return np.asarray(values)[rows][panel.mask[rows]]
 
 
-def _dose_groups(doses: np.ndarray, target: str) -> tuple[tuple[str, ...], np.ndarray]:
-    """The label of every dose group and the group of every patient.
+def _trajectory_groups(
+    panel: Panel, config: DataConfig, rows: np.ndarray
+) -> tuple[tuple[str, ...], np.ndarray]:
+    """The label of every group of trajectories and the group of every trajectory.
 
-    Doses of a few values are one group each; a continuous dose is divided into groups of equal size.
+    The levels of the first varying initial value with a `choice` distribution are the groups (the
+    oral dose of apixaban); a panel without one is a single group.
     """
-    values = np.unique(doses)
-    if len(values) <= MAX_GROUPS:
-        return tuple(f"{target} {d:g}" for d in values), np.searchsorted(values, doses)
-    edges = np.quantile(doses, np.linspace(0, 1, N_BINS + 1))
-    group = np.clip(np.searchsorted(edges, doses, side="right") - 1, 0, N_BINS - 1)
-    return tuple(f"{target} {edges[g]:.3g} to {edges[g + 1]:.3g}" for g in range(N_BINS)), group
+    for column, name in enumerate(panel.initial_names):
+        if config.initial[name].kind == "choice":
+            levels = np.unique(panel.x[rows, column])
+            labels = tuple(f"{name} {level:g}" for level in levels)
+            return labels, np.searchsorted(levels, panel.x[rows, column])
+    return (ALL_TRAJECTORIES,), np.zeros(len(rows), dtype=int)
 
 
 def from_panel(
@@ -206,10 +219,14 @@ def from_panel(
 ) -> FitData:
     """The measurements of the simulated patients of a panel.
 
-    A curve is one observable of one patient and a mapping is the curves of one dose and one
-    observable; a continuous dose (more than six values) is divided into four groups of equal
-    size. The standard deviation of a measurement is that of the error model of the data, which
-    is known, and the values without noise are the truth.
+    A curve is one observable of one patient and a mapping is the curves of one group of patients and
+    one observable; the groups are the levels of the initial value with a `choice` distribution, if
+    there is one (see `_trajectory_groups`). The varying initial values are set at the start of a run
+    and the covariates and the varying parameters are inputs of it; the parameters which the fit adjusts
+    (`config.fit_parameters`) are no column of the panel: they have one value for every patient, the
+    fitted one. The standard deviation of a measurement is that of the error
+    model of the data, which is known (zero in the regime `noise_free`), and the values without noise are
+    the truth.
 
     Args:
         panel: The patients and their measurements.
@@ -221,16 +238,17 @@ def from_panel(
     """
     split_kind, rows = _panel_rows(panel, kinds)
     n_obs = len(panel.y_names)
-    additive = np.asarray([config.observables[o].additive for o in panel.y_names])
-    proportional = np.asarray([config.observables[o].proportional for o in panel.y_names])
-    labels, group_of = _dose_groups(panel.x[rows, 0], config.dose_target)
+    additive, proportional = config.noise(panel.y_names)
+    labels, group_of = _trajectory_groups(panel, config, rows)
     kind_names = _ordered_kinds([split_kind[s] for s in panel.split[rows]])
     mapping_ids: dict[tuple[int, int], int] = {}
     runs, curve_names = [], []
     curve_run, curve_observable, curve_mapping, curve_kind = [], [], [], []
     for position, row in enumerate(rows):
-        inputs = {n: float(v) for n, v in zip(panel.x_names[1:], panel.x[row, 1:], strict=True)}
-        runs.append(Run(inputs, {panel.x_names[0]: float(panel.x[row, 0])}, float(panel.times[0])))
+        values = dict(zip(panel.x_names, panel.x[row], strict=True))
+        inputs = {n: float(values[n]) for n in panel.parameter_names}
+        changes = {n: float(values[n]) for n in panel.initial_names}
+        runs.append(Run(inputs, changes, float(panel.times[0])))
         label = int(group_of[position])
         kind = kind_names.index(split_kind[str(panel.split[row])])
         for k, observable in enumerate(panel.y_names):
@@ -352,3 +370,46 @@ def from_studies(
         published=np.asarray(c["prediction"], dtype=float)[order],
         dropped=tuple(dropped),
     )
+
+
+@dataclass(frozen=True)
+class Residuals:
+    """The residuals of a prediction and what they are made of.
+
+    Attributes:
+        curve_mean: Mean of the data of the curve of every point.
+        weight: Weight of every point in the objective.
+        weighted: The weighted residual `IWRES` of every point.
+    """
+
+    curve_mean: np.ndarray
+    weight: np.ndarray
+    weighted: np.ndarray
+
+
+def residuals(data: FitData, prediction: np.ndarray) -> Residuals:
+    """The normalized, weighted residuals of the points, as the objective of the fit defines them."""
+    n_curves = len(data.curve_names)
+    order = np.argsort(data.curve, kind="stable")
+    starts = np.searchsorted(data.curve[order], np.arange(n_curves))
+    count = np.bincount(data.curve, minlength=n_curves).astype(float)
+    mean = np.bincount(data.curve, weights=data.value, minlength=n_curves) / np.maximum(count, 1)
+    known = np.isfinite(data.sd) & (data.sd > 0)
+    sd_sorted = np.where(known, data.sd, np.nan)[order]
+    nonempty = count > 0
+    largest = np.full(n_curves, np.nan)
+    if len(order):
+        largest[nonempty] = np.fmax.reduceat(sd_sorted, starts[nonempty])
+    sd = np.where(known, data.sd, largest[data.curve])
+    variation = np.where(np.isfinite(sd), np.abs(data.value) / sd, NO_SD_FACTOR)
+    weight = (data.curve_weight[data.curve] / count[data.curve]) * variation
+    curve_mean = mean[data.curve]
+    with np.errstate(divide="ignore", invalid="ignore"):
+        weighted = np.sqrt(weight) * (data.value - prediction) / curve_mean
+    return Residuals(curve_mean=curve_mean, weight=weight, weighted=weighted)
+
+
+def objective(data: FitData, prediction: np.ndarray, kinds: tuple[str, ...] = COST_KINDS) -> float:
+    """The cost of the fit: half the sum of the squared weighted residuals of the curves of these kinds."""
+    selected = data.kind_points(*kinds)
+    return 0.5 * float(np.nansum(residuals(data, prediction).weighted[selected] ** 2))

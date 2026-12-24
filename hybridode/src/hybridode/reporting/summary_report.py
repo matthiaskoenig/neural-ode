@@ -1,36 +1,53 @@
-"""The summary report of one variant: everything the tuning and the evaluation computed, in one file.
+"""The Single-Variant Report of one variant on one case: five sections, from model to synthesis.
 
-A report is written once the setting is chosen and the final runs with fresh seeds are evaluated. It holds
-the study which chose the setting (its record, the trials, the repetition of the best one over seeds, the
-learning curve over the amount of data) and the numbers of the final runs as mean and spread over their
-seeds: the measures on the test patients, the optimistic ones on the training and validation patients, the
-information criteria, the solver and the cost. The `.md` file is for reading, the `.json` file has the same
-numbers for the comparison of the variants.
+The report has the five parts of `06-report.md` (Table 6.1): the model and its delta to the mechanistic
+model A, the data and their provenance, the tuning, the evaluation of the final runs on the test patients,
+and the synthesis with a verdict on every claim which applies. It is written once the setting is chosen and
+the final runs with fresh seeds are evaluated, and for A once the model is fitted and evaluated. The `.md`
+file is for reading, the `.json` file has the same numbers for the comparison of the variants
+(`reporting.comparison`).
 
 The reports go to the folder `.reports` of the module, which git ignores, unless another folder is given.
 Every report is two files in that folder, named by data, network, variant and time, such as
-`absorption--mlp_32x2_nll--b_simple_nn--20261218-184826.md`, so the folder stays flat and sorts by data.
+`<data>--<network>--<variant>--<time>.md`, so the folder stays flat and sorts by data.
 This package imports `tuning/` and `evaluation/`, and nothing imports it.
 """
 
+import dataclasses
 import json
 import os
+import re
 import shutil
 from datetime import datetime
 from pathlib import Path
 
-from hybridode.data.dataset import TRAIN, VALID
+from hybridode.data.config import DataConfig, read_data_config
 from hybridode.data.io import runs_dir
+from hybridode.evaluation.ensemble import evaluate_ensemble
 from hybridode.evaluation.figures import plot_seed_spread
-from hybridode.evaluation.report import DEFINITIONS, NOT_PRODUCED, ROWS, SOLVER_DEFINITIONS, STRUCTURE
-from hybridode.evaluation.summary import summarize
+from hybridode.evaluation.protocol import Protocol, default_protocol
+from hybridode.evaluation.summary import summarize, with_ensemble
+from hybridode.reporting.claims import Claim, assess
+from hybridode.reporting.evaluation_section import evaluation_lines
 from hybridode.reporting.summary_plots import plot_splits
+from hybridode.reporting.text import demoted, images, number, show, spread, table, where
+from hybridode.setup.config import LearningConfig, read_learning_config
+from hybridode.setup.variants import MECHANISTIC, REGISTRY
 from hybridode.tuning.learning_curve import plot_learning_curve
+from hybridode.tuning.space import applies_to
 from hybridode.tuning.study import best_trial, failures, read_study
+
+#: the stem of a further page of a figure: `<name>-02`
+PAGE = re.compile(r"-\d{2}$")
 
 REPORTS = ".reports"
 #: environment variable with another folder of the reports, which the tests use
 REPORTS_ENV = "HYBRIDODE_REPORTS"
+
+#: what each variant is, its structural change against the mechanistic model A, and what its structure
+#: guarantees by construction; everything else is learned and is checked in the evaluation. Each variant
+#: declares it in `setup/variants/`.
+FACTS: dict[str, tuple[str, str, str]] = {name: spec.facts for name, spec in REGISTRY.items()}
 
 
 def reports_dir() -> Path:
@@ -47,148 +64,521 @@ def reports_dir() -> Path:
     return runs_dir() / "reports"
 
 
-def write_report(final_runs: list[Path], study: Path | None = None, directory: Path | None = None) -> Path:
-    """Writes the report of a variant as `<name>.md` and `<name>.json` and returns the path of the `.md`.
+def write_report(
+    final_runs: list[Path],
+    studies: list[Path] | None = None,
+    directory: Path | None = None,
+    demonstration: str | None = None,
+) -> Path:
+    """Writes the Single-Variant Report as `<name>.md` and `<name>.json` and returns the path of the `.md`.
 
     The name is `<data>--<network>--<variant>--<time>`.
 
     Args:
-        final_runs: The runs of the chosen setting with fresh seeds, which `evaluate` has evaluated.
-        study: The study which chose the setting; without it the report has the evaluation only.
+        final_runs: The runs of the chosen setting with fresh seeds, which `evaluate` has evaluated; for
+            variant A the fit, which has no seed to vary.
+        studies: The studies which chose the setting, in the order they were run, with their verdicts in
+            `record.md`; without them the setting is marked as not tuned.
         directory: The folder of the files, by default `reports_dir()`; it is created.
+        demonstration: Why the run is a demonstration (reduced subjects, trials or steps), `None` for a
+            run which may enter a comparison. A run with fewer seeds than the protocol is one anyway.
 
     Raises:
         ValueError: The runs cannot be summarized (see `summarize`).
         FileExistsError: A report of that name exists, which is never overwritten.
     """
+    protocol = default_protocol()
     summary = summarize(final_runs)
     first = json.loads((final_runs[0] / "run.json").read_text())
     evaluation = json.loads((final_runs[0] / "metrics.json").read_text())["evaluation"]
+    data = read_data_config(final_runs[0] / "data.toml")
+    variant = first["variant"]
+    learning = None if variant == MECHANISTIC else read_learning_config(final_runs[0] / "network.toml")
     created = datetime.now().astimezone()
-    name = "--".join((first["data"], first["network"], first["variant"], f"{created:%Y%m%d-%H%M%S}"))
+    name = "--".join((first["data"], first["network"] or "none", variant, f"{created:%Y%m%d-%H%M%S}"))
     directory = reports_dir() if directory is None else directory
     directory.mkdir(parents=True, exist_ok=True)
     if any((directory / f"{name}{suffix}").exists() for suffix in (".md", ".json")):
         raise FileExistsError(f"the report {name} exists in {directory}")
-    tuning = None if study is None else _tuning(study)
+    ensemble = None
+    if REGISTRY[variant].trained and len(final_runs) > 1:
+        # the final runs are the members of the deep ensemble, whose spread is the parameter uncertainty
+        ensemble = directory / f"{name}--interval-calibration-ensemble.png"
+        scores = evaluate_ensemble(final_runs, protocol, ensemble)["uncertainty"]
+        summary = with_ensemble(summary, scores)
+    studies = studies or []
+    tuning = [_study(study) for study in studies]
+    status = _status(variant, summary, protocol, studies, demonstration)
+    claims = assess(variant, summary, protocol, data.observed)
+    figures = _figures(directory, name, final_runs, studies, tuning, summary)
+    if ensemble is not None:
+        figures["evaluation"].append(
+            (
+                ensemble.name,
+                f"Empirical against nominal coverage of the intervals of the deep ensemble of the "
+                f"{len(final_runs)} final runs, with and without the spread of its members",
+            )
+        )
     overview = {
         "created": created.isoformat(timespec="seconds"),
         "data": first["data"],
         "network": first["network"],
-        "variant": first["variant"],
+        "variant": variant,
         "commit": first["commit"],
         "uncommitted_changes": first["uncommitted_changes"],
         "device": first["device"],
-        "runs": [_where(run) for run in final_runs],
-        "study": None if study is None else _where(study),
+        "dataset_hash": data.data_hash(),
+        "regime": data.regime,
+        "observed": data.observed,
+        "split_seed": data.split_seed,
+        "runs": [where(run) for run in final_runs],
+        "studies": [where(study) for study in studies],
+        "status": status,
     }
-    figures = _figures(directory, name, final_runs, study, tuning, summary)
     document = overview | {
         "figures": {part: [file for file, _ in entries] for part, entries in figures.items()},
+        "model": _model_facts(variant, learning, summary),
         "tuning": tuning,
+        "tuning_spent": _spent(tuning, final_runs),
+        "claims": [dataclasses.asdict(claim) for claim in claims],
         "summary": summary,
     }
     (directory / f"{name}.json").write_text(json.dumps(document, indent=2) + "\n")
-    lines = (
-        _head(overview, summary)
-        + _tuning_lines(tuning, figures["tuning"])
-        + _evaluation_lines(summary, evaluation, figures["evaluation"])
-    )
+    lines = [
+        *_head(overview, summary),
+        *_model_lines(variant, learning, data, summary),
+        *_data_lines(data, final_runs[0]),
+        *_tuning_lines(variant, tuning, figures["tuning"], final_runs[0], studies, learning),
+        *evaluation_lines(summary, protocol, evaluation.get("solver"), figures["evaluation"]),
+        *_synthesis_lines(variant, claims, summary, status),
+    ]
     (directory / f"{name}.md").write_text("\n".join(lines) + "\n")
     return directory / f"{name}.md"
 
 
-def combine_reports(reports: dict[str, Path]) -> Path:
-    """Puts the reports of several variants of one case into one `.md`, with a table of them on top.
+def _status(
+    variant: str, summary: dict, protocol: Protocol, studies: list[Path], demonstration: str | None
+) -> dict:
+    """What marks the report as a demonstration or as less tuned, so that a comparison can leave it out.
 
-    The table has the normalized error against the truth on the test patients of every form, mean and
-    spread over its final runs, and every report follows in full with its headings one level lower. The
-    figures stay where they are and are linked from there, so the reports must lie in one folder, which
-    is the folder of the combined report. Every form was tuned in a study of its own, so the table is
-    an overview and not the final comparison, which needs the same budget for every model and the
-    mechanistic baseline.
-
-    Args:
-        reports: The `.md` files which `write_report` returned, by the label of the form.
-
-    Returns:
-        The path of `<data>--<network>--all--<time>.md`.
-
-    Raises:
-        ValueError: No report, reports in different folders, or of different data or network.
-        FileExistsError: A combined report of that name exists.
+    A run with fewer seeds than the protocol and a run which says it is a demonstration are demonstrations
+    (rule 5 of `06-report.md`); a trained variant without a study has an untuned setting, which is labelled
+    `less tuned` and not `inferior` (rule 3).
     """
-    if not reports:
-        raise ValueError("there is no report to combine")
-    folders = {path.parent for path in reports.values()}
-    if len(folders) != 1:
-        raise ValueError(f"the reports lie in {len(folders)} folders, the figures are linked by name")
-    directory = folders.pop()
-    documents = {label: json.loads(path.with_suffix(".json").read_text()) for label, path in reports.items()}
-    first = next(iter(documents.values()))
-    if {(d["data"], d["network"]) for d in documents.values()} != {(first["data"], first["network"])}:
-        raise ValueError("the reports differ in data or network")
-    created = datetime.now().astimezone()
-    name = "--".join((first["data"], first["network"], "all", f"{created:%Y%m%d-%H%M%S}"))
-    path = directory / f"{name}.md"
-    if path.exists():
-        raise FileExistsError(f"the report {name} exists in {directory}")
-    observables = list(first["summary"]["observables"])
+    reasons = [] if demonstration is None else [demonstration]
+    if variant != MECHANISTIC and summary["runs"] < protocol.seeds.count:
+        reasons.append(f"{summary['runs']} final runs, the protocol has {protocol.seeds.count}")
+    return {
+        "demonstration": bool(reasons),
+        "reasons": reasons,
+        "less_tuned": variant != MECHANISTIC and not studies,
+    }
+
+
+def _head(overview: dict, summary: dict) -> list[str]:
+    status = overview["status"]
     lines = [
-        f"# All variants on {first['data']}, network {first['network']}",
+        f"# Report of {overview['variant']} on {overview['data']}, network {overview['network'] or 'none'}",
         "",
-        f"- created {created.isoformat(timespec='seconds')}; one report per variant follows the table",
-        "- every variant was tuned in its own study, so this is an overview and not the final comparison, "
-        "which needs the same budget for every model and the mechanistic baseline",
-        "",
-        "## Overview, normalized RMSE against the truth on the test patients",
-        "",
-        "| form | final runs | " + " | ".join(observables) + " | report |",
-        "| --- | --- |" + " --- |" * (len(observables) + 1),
+        f"- created {overview['created']}, commit `{overview['commit'][:7]}`"
+        + (", with uncommitted changes" if overview["uncommitted_changes"] else ""),
+        f"- final runs: {summary['runs']} with the seeds {summary['seeds']} on the device "
+        f"`{overview['device']}`; {summary['n_subjects']} test patients",
+        *(
+            ["- a single fit, which has no seed to vary: a cell is its value, without a spread"]
+            if summary["runs"] == 1
+            else [
+                "- a cell `a +- b` is the mean and the standard deviation of the sample over the final runs; "
+                "the value of each run is in the table of per-seed values of section 4"
+            ]
+        ),
+        "- the training and validation patients chose the setting, so their numbers are optimistic; only the "
+        "test patients took part in no decision, and no number of the tuning is in section 4",
     ]
-    for label, document in documents.items():
-        errors = document["summary"]["observables"]
-        cells = [_spread(errors[name].get("nrmse_truth"), ".3f") for name in observables]
+    if status["demonstration"]:
         lines.append(
-            f"| {label} | {document['summary']['runs']} | "
-            + " | ".join(cells)
-            + f" | `{reports[label].name}` |"
+            "- **DEMONSTRATION, left out of every comparison between variants**: "
+            + "; ".join(status["reasons"])
         )
-    lines.append("")
-    for label, report in reports.items():
-        lines += [
-            f"<!-- {label} -->",
-            *("#" + line if line.startswith("#") else line for line in report.read_text().splitlines()),
+    if status["less_tuned"]:
+        lines.append(
+            "- **less tuned**: no study chose this setting, so it is the starting setting; a difference to "
+            "a tuned variant is a difference of the budget, not a verdict on the model"
+        )
+    return [*lines, ""]
+
+
+def _model_facts(variant: str, learning: LearningConfig | None, summary: dict) -> dict:
+    kind, delta, invariants = FACTS[variant]
+    k = summary["evaluation"].get("information.k")
+    return {
+        "kind": kind,
+        "delta": delta,
+        "invariants": invariants,
+        "parameters": None if k is None else k["mean"],
+        "network": None if learning is None else dataclasses.asdict(learning.network),
+        "training": None if learning is None else dataclasses.asdict(learning.training),
+    }
+
+
+def _model_lines(variant: str, learning: LearningConfig | None, data: DataConfig, summary: dict) -> list[str]:
+    kind, delta, invariants = FACTS[variant]
+    numerics = data.numerics
+    numbers = summary["evaluation"]
+    solver = "" if REGISTRY[variant].uses_solver else " (this variant has no solver)"
+    rows = [
+        ["variant", f"`{variant}`: {kind}"],
+        ["structural change against A", delta],
+        [
+            "fitted parameters k" if variant == MECHANISTIC else "trainable parameters k",
+            spread(numbers.get("information.k"), "d"),
+        ],
+        [
+            "frozen numerics, `[numerics]` of the data file",
+            f"rtol {numerics.rtol:g}, atol {numerics.atol:g}, at most {numerics.max_steps} solver steps of a "
+            f"curve; the same for A and the models which solve an ODE{solver}",
+        ],
+        ["structural invariants", invariants],
+    ]
+    checks = [
+        f"{label} {spread(numbers.get(path), spec)}"
+        for label, path, spec in (
+            ("share of the patients with a violation", "surrogate.violations.share", ".3f"),
+            ("largest change at stricter tolerances", "solver.numerical_error.max_difference", ".3g"),
+        )
+        if numbers.get(path) is not None
+    ]
+    rows.append(["status of the invariants on the test patients", "; ".join(checks) or "not measured"])
+    lines = ["## 1. Model specification and delta to variant A", "", *table(["item", "value"], rows)]
+    if learning is not None:
+        lines += ["Network and training of the final runs:", "", *_config_table(learning, variant)]
+    return lines
+
+
+def _config_table(learning: LearningConfig, variant: str) -> list[str]:
+    """The network and training keys which this variant reads; the seed is the one of each final run."""
+    network, training = dataclasses.asdict(learning.network), dataclasses.asdict(learning.training)
+
+    def reads(group: str, key: str) -> bool:
+        """The variant reads the key: every variant does, or this one declares it (`config_keys`)."""
+        owners = applies_to(f"{group}.{key}")
+        return key not in ("seed", "weights") and (owners is None or variant in owners)
+
+    return table(
+        ["table", "key", "value"],
+        [
+            *[["network", key, show(value)] for key, value in network.items() if reads("network", key)],
+            *[["training", key, show(value)] for key, value in training.items() if reads("training", key)],
+        ],
+    )
+
+
+def _data_lines(data: DataConfig, run: Path) -> list[str]:
+    subjects = json.loads((run / "run.json").read_text()).get("subjects", {})
+    noise_free = data.regime == "noise_free"
+    train = 1 - data.validation_fraction - data.test_fraction
+    return [
+        "## 2. Data regime and provenance",
+        "",
+        *table(
+            ["item", "value"],
+            [
+                ["system", f"`{data.name}`"],
+                ["data regime", f"`{data.regime}`, observed `{data.observed}`"],
+                ["patients M", f"{data.n_subjects}, split by patient"],
+                [
+                    "split",
+                    f"{train:.0%} train, {data.validation_fraction:.0%} valid, {data.test_fraction:.0%} "
+                    f"test, split seed {data.split_seed}; patients "
+                    + ", ".join(f"{part} {count}" for part, count in subjects.items()),
+                ],
+                ["scaling", "inputs and outputs are scaled with constants fitted on the training patients"],
+                ["data seed", str(data.seed)],
+                ["dataset hash", f"`{data.data_hash()}`"],
+            ],
+        ),
+        "Observables and their noise:",
+        "",
+        *table(
+            ["observable", "role", "measured", "additive noise", "proportional noise", "cumulative"],
+            [
+                [
+                    name,
+                    observable.role,
+                    "yes" if name in data.measured_names else "no (not in the output vector)",
+                    number(0.0 if noise_free else observable.additive, ".4g"),
+                    number(0.0 if noise_free else observable.proportional, ".4g"),
+                    "yes" if observable.cumulative else "no",
+                ]
+                for name, observable in data.observables.items()
+            ],
+        ),
+    ]
+
+
+def _study(directory: Path) -> dict:
+    """What a study holds: trials and record with its verdict, and the repetition and learning curve."""
+    study = read_study(directory)
+    best = best_trial(study)
+    extras: dict = {"repeat": None, "learning_curve": None}
+    if best is not None:
+        for key, name in (("repeat", "repeat"), ("learning_curve", "learning-curve")):
+            path = directory / f"{name}-{best['trial']:03d}.json"
+            extras[key] = json.loads(path.read_text()) if path.is_file() else None
+    record = directory / "record.md"
+    text = record.read_text() if record.is_file() else None
+    verdict = re.search(r"Verdict: \*\*(\w+)\*\*", text or "")
+    return {
+        "directory": where(directory),
+        "name": study["name"],
+        "goal": study["goal"],
+        "started": study["started"],
+        "budget": study["budget"],
+        "trials": study["trials"],
+        "best_trial": None if best is None else best["trial"],
+        "failures": failures(study),
+        "seconds": sum(trial.get("seconds", 0.0) for trial in study["trials"]),
+        "verdict": verdict.group(1) if verdict else "open",
+        "record": text,
+    } | extras
+
+
+def _spent(tuning: list[dict], final_runs: list[Path]) -> dict:
+    """The budget spent on the setting: trials and seconds of the studies, training of the final runs."""
+    records = [json.loads((run / "run.json").read_text()) for run in final_runs]
+    seconds = [record.get("training_seconds") or record.get("fit", {}).get("seconds") for record in records]
+    return {
+        "studies": len(tuning),
+        "trials": sum(len(study["trials"]) for study in tuning),
+        "seconds": sum(study["seconds"] for study in tuning),
+        "final_training_seconds": [value for value in seconds if value is not None],
+    }
+
+
+def _flat(config: LearningConfig) -> dict[str, object]:
+    return {
+        f"{name}.{key}": value
+        for name, values in (
+            ("network", dataclasses.asdict(config.network)),
+            ("training", dataclasses.asdict(config.training)),
+        )
+        for key, value in values.items()
+    }
+
+
+def _tuning_lines(
+    variant: str,
+    tuning: list[dict],
+    figures: list[tuple[str, str]],
+    run: Path,
+    studies: list[Path],
+    final: LearningConfig | None,
+) -> list[str]:
+    lines = ["## 3. Tuning summary and diagnostics", ""]
+    if variant == MECHANISTIC:
+        return [*lines, *_fit_lines(run)]
+    if not tuning:
+        return [
+            *lines,
+            "No study chose this setting: the final runs use the starting setting of the network file, "
+            "so the model is *less tuned*, not inferior.",
             "",
         ]
-    path.write_text("\n".join(lines) + "\n")
-    return path
+    baseline = read_learning_config(studies[0] / "network.toml")
+    trials, seconds = sum(len(s["trials"]) for s in tuning), sum(s["seconds"] for s in tuning)
+    plural = "study" if len(tuning) == 1 else "studies"
+    lines += [
+        f"Baseline: the network file `{baseline.name}`, the setting the first study started from. "
+        f"{len(tuning)} {plural} ran in the order below; spent budget {trials} trials, "
+        f"{seconds / 60:.1f} minutes of training in the trials. A study with the verdict `reject` or `open` "
+        "did not change the setting.",
+        "",
+        *table(
+            ["#", "study", "goal", "verdict", "trials", "failed (nan, step_limit, timeout)", "minutes"],
+            [
+                [
+                    str(k),
+                    f"`{study['name']}`",
+                    study["goal"],
+                    study["verdict"],
+                    str(len(study["trials"])),
+                    ", ".join(str(count) for count in study["failures"].values()),
+                    f"{study['seconds'] / 60:.1f}",
+                ]
+                for k, study in enumerate(tuning, start=1)
+            ],
+        ),
+    ]
+    if final is not None:
+        was, now = _flat(baseline), _flat(final)
+        changed = [[key, show(was.get(key)), show(now[key])] for key in now if now[key] != was.get(key)]
+        lines += [
+            "Frozen winning configuration, the keys of the final runs which differ from the baseline:",
+            "",
+            *(
+                table(["key", "baseline", "frozen"], changed)
+                if changed
+                else ["The baseline is the setting.", ""]
+            ),
+        ]
+    for k, study in enumerate(tuning, start=1):
+        lines += [f"### Launch record {k}: `{study['name']}` ({study['verdict']})", ""]
+        lines += [*demoted(study["record"], 3), ""] if study["record"] else ["No record was written.", ""]
+    lines += _last_study_lines(tuning[-1])
+    if figures:
+        lines += ["### Figures of the studies", "", *images(figures)]
+    return lines
+
+
+def _fit_lines(run: Path) -> list[str]:
+    """The fit of variant A in place of the tuning: the multistart, the estimates, the model validation."""
+    fit = json.loads((run / "run.json").read_text())["fit"]
+    validation = json.loads((run / "validation.json").read_text())
+    accepted = "accepted" if fit["accepted"] else "not accepted"
+    return [
+        f"The model is fitted, not trained: strategy `{fit['strategy']}`, {fit['starts']} starting points "
+        f"of the multistart, {fit['iterations']} iterations of each, {fit['seconds']} s; the fit is "
+        f"{accepted} by the model validation. The multistart has the best of its starts, the model "
+        "validation compares the error on the training and on the validation curves and accepts a fit "
+        "whose ratio is at most the limit.",
+        "",
+        *table(
+            [
+                "strategy",
+                "RMSE_w training",
+                "RMSE_w validation",
+                "validation points",
+                "ratio",
+                "limit",
+                "accepted",
+            ],
+            [
+                [
+                    d["strategy"],
+                    number(d["training"], ".4g"),
+                    number(d["validation"], ".4g"),
+                    str(d["n_validation"]),
+                    number(d["ratio"], ".3g"),
+                    number(d["max_ratio"], ".3g"),
+                    "yes" if d["accepted"] else "no",
+                ]
+                for d in validation["decisions"]
+            ],
+        ),
+        "Estimates:",
+        "",
+        *table(
+            ["parameter", "estimate"], [[name, f"{value:.4g}"] for name, value in fit["estimates"].items()]
+        ),
+    ]
+
+
+def _last_study_lines(study: dict) -> list[str]:
+    """The trials of the last study, the repetition of its best trial and its learning curve."""
+    keys = list(study["trials"][0]["values"]) if study["trials"] else []
+    lines = [
+        f"### Trials of `{study['name']}`, by the selection loss on the validation patients "
+        "(one seed, optimistic)",
+        "",
+        *table(
+            ["trial", *[f"`{key}`" for key in keys], "status", "selection loss", "seconds"],
+            [
+                [
+                    f"{trial['trial']}" + (" (best)" if trial["trial"] == study["best_trial"] else ""),
+                    *[show(trial["values"][key]) for key in keys],
+                    trial["status"] if not trial["failure"] else f"failed: {trial['failure']}",
+                    number(trial.get("select_loss"), ".4g"),
+                    str(trial.get("seconds", "")),
+                ]
+                for trial in study["trials"]
+            ],
+        ),
+    ]
+    if study["repeat"]:
+        loss = study["repeat"]["select_loss"]
+        lines += [
+            "### The best trial over seeds (the equivalence band)",
+            "",
+            f"{loss['n']} runs of trial {study['best_trial']} with the seeds {study['repeat']['seeds']}: "
+            f"selection loss {number(loss['mean'], '.4g')} +- {number(loss['std'], '.4g')}, from "
+            f"{number(loss['min'], '.4g')} to {number(loss['max'], '.4g')}; the study had "
+            f"{number(study['repeat']['study_value'], '.4g')} with its one seed. Settings whose lower "
+            "envelope lies inside this band are not distinguishable.",
+            "",
+        ]
+    if study["learning_curve"]:
+        curve = study["learning_curve"]
+        lines += [
+            f"### Learning curve over the amount of data, trial {curve['trial']}",
+            "",
+            f"Runs on a share of the training patients with the seeds {curve['seeds']}; the validation "
+            "patients are the same for every share. A training loss far below the validation loss which does "
+            "not close with more data says that data would help; both high and close says that the model "
+            "lacks capacity.",
+            "",
+            *table(
+                ["share", "training patients", "training loss", "validation loss", "failed runs"],
+                [
+                    [
+                        f"{point['share']:g}",
+                        str(point["n_train"]),
+                        spread(point["train_loss"], ".4g"),
+                        spread(point["valid_loss"], ".4g"),
+                        str(point["failed"]),
+                    ]
+                    for point in curve["points"]
+                ],
+            ),
+        ]
+    return lines
 
 
 def _figures(
-    directory: Path, name: str, final_runs: list[Path], study: Path | None, tuning: dict | None, summary: dict
+    directory: Path,
+    name: str,
+    final_runs: list[Path],
+    studies: list[Path],
+    tuning: list[dict],
+    summary: dict,
 ) -> dict[str, list[tuple[str, str]]]:
     """Writes the figures next to the report, named after it, and returns file and caption by section.
 
-    The figures of the study and of the first final run are copied, the learning curve over the amount of
-    data and the error on the parts of the split are drawn from the numbers of the report.
+    The figures of the studies and of the first final run are copied, the learning curve over the amount of
+    data, the seed spread and the error on the parts of the split are drawn from the numbers of the report.
     """
     figures: dict[str, list[tuple[str, str]]] = {"tuning": [], "evaluation": []}
 
     def copy(source: Path, section: str, label: str, caption: str) -> None:
-        if source.is_file():
-            file = f"{name}--{label}.png"
-            shutil.copyfile(source, directory / file)
-            figures[section].append((file, caption))
+        """The figure and its further pages, which a figure of many observables has (`page_path`)."""
+        if not source.is_file():
+            return
+        further = sorted(source.parent.glob(f"{source.stem}-[0-9][0-9]{source.suffix}"))
+        for page, path in enumerate([source, *further], start=1):
+            file = f"{name}--{label}.png" if page == 1 else f"{name}--{label}-{page:02d}.png"
+            shutil.copyfile(path, directory / file)
+            figures[section].append((file, caption if page == 1 else f"{caption}, page {page}"))
 
-    if study is not None:
-        copy(study / "learning-curves.png", "tuning", "learning-curves", "Learning curve of every trial")
+    for k, (study, record) in enumerate(zip(studies, tuning, strict=True), start=1):
+        for label, caption in (
+            ("learning-curves", "learning curve of every trial"),
+            ("grad-norm", "norm of the gradient of every trial before clipping"),
+            ("noise-parameters", "learned error model of every trial against the noise of the data"),
+        ):
+            copy(study / f"{label}.png", "tuning", f"study{k}--{label}", f"{record['name']}: {caption}")
         for path in sorted(study.glob("axis-*.png")):
-            copy(path, "tuning", path.stem, f"The selection loss of the trials over {path.stem[5:]}")
-        if tuning and tuning["learning_curve"]:
-            file = f"{name}--learning-curve-data.png"
-            plot_learning_curve(directory / file, tuning["learning_curve"], "loss over the amount of data")
-            figures["tuning"].append((file, "Loss over the number of training patients"))
+            if PAGE.search(path.stem):
+                continue
+            copy(
+                path,
+                "tuning",
+                f"study{k}--{path.stem}",
+                f"{record['name']}: selection loss of the trials over {path.stem[5:]}, with the lower "
+                "envelope and the equivalence band where there are",
+            )
+    if tuning and tuning[-1]["learning_curve"]:
+        file = f"{name}--learning-curve-data.png"
+        plot_learning_curve(directory / file, tuning[-1]["learning_curve"], "loss over the amount of data")
+        figures["tuning"].append((file, "Loss over the number of training patients"))
     file = f"{name}--splits.png"
     plot_splits(directory / file, summary, "error on the parts of the split")
     figures["evaluation"].append(
@@ -205,6 +595,7 @@ def _figures(
         ("error_over_time", f"Error at each sampling time against the noise (seed {seed})"),
         ("error_by_input", f"Error of each patient over each input (seed {seed})"),
         ("calibration", f"Share of the measurements inside the interval of the error model (seed {seed})"),
+        ("interval_calibration", f"Empirical against nominal coverage of the intervals (seed {seed})"),
         ("pkpd_parity", f"AUC, Cmax and tmax of the prediction against the simulated curve (seed {seed})"),
         ("extremes", f"Best, median and worst test patient (seed {seed})"),
         ("scans", f"Scans of the inputs, model and network (seed {seed})"),
@@ -214,278 +605,78 @@ def _figures(
             "field_check",
             f"Diagnostic: learned field against the simulated derivative, simulated data only (seed {seed})",
         ),
+        (
+            "speed_accuracy",
+            f"Time of a prediction against the error, with the mechanistic model (seed {seed})",
+        ),
+        ("violations", f"Test patients which break a rule of the structure (seed {seed})"),
     ):
         copy(final_runs[0] / f"{label}.png", "evaluation", label.replace("_", "-"), caption)
-    file = f"{name}--seed-spread.png"
-    plot_seed_spread(directory / file, final_runs, "error on the test patients over the seeds")
-    figures["evaluation"].append((file, "The error on the test patients of every final run"))
+    if len(final_runs) > 1:
+        file = f"{name}--seed-spread.png"
+        plot_seed_spread(directory / file, final_runs, "error on the test patients over the seeds")
+        figures["evaluation"].append((file, "The error on the test patients of every final run"))
     return figures
 
 
-def _images(entries: list[tuple[str, str]]) -> list[str]:
-    """Markdown for figures which lie next to the report."""
-    lines: list[str] = []
-    for file, caption in entries:
-        lines += [f"![{caption}]({file})", "", f"*{caption}*", ""]
-    return lines
-
-
-def _where(path: Path) -> str:
-    """A path relative to the runs folder where it lies in it, so that the report names no machine."""
-    try:
-        return str(path.resolve().relative_to(runs_dir().resolve()))
-    except ValueError:
-        return str(path)
-
-
-def _tuning(directory: Path) -> dict:
-    """What a study holds: trials and record, and the repetition and learning curve of its best trial."""
-    study = read_study(directory)
-    best = best_trial(study)
-    extras: dict = {"repeat": None, "learning_curve": None}
-    if best is not None:
-        for key, name in (("repeat", "repeat"), ("learning_curve", "learning-curve")):
-            path = directory / f"{name}-{best['trial']:03d}.json"
-            extras[key] = json.loads(path.read_text()) if path.is_file() else None
-    record = directory / "record.md"
-    return {
-        "directory": _where(directory),
-        "name": study["name"],
-        "goal": study["goal"],
-        "budget": study["budget"],
-        "trials": study["trials"],
-        "best_trial": None if best is None else best["trial"],
-        "failures": failures(study),
-        "record": record.read_text() if record.is_file() else None,
-    } | extras
-
-
-def _number(value: float | None, spec: str) -> str:
-    return "" if value is None or value != value else format(value, ".0f" if spec == "d" else spec)
-
-
-def _spread(entry: dict | None, spec: str) -> str:
-    """`mean +- std` of a spread of `summarize`, empty where the measure does not apply."""
-    if entry is None or _number(entry["mean"], spec) == "":
-        return ""
-    return f"{_number(entry['mean'], spec)} +- {_number(entry['std'], spec.lstrip('+'))}"
-
-
-def _head(overview: dict, summary: dict) -> list[str]:
-    return [
-        f"# Summary of {overview['variant']} on {overview['data']}, network {overview['network']}",
-        "",
-        f"- created {overview['created']}, commit `{overview['commit'][:7]}`"
-        + (", with uncommitted changes" if overview["uncommitted_changes"] else ""),
-        f"- final runs: {summary['runs']} with the seeds {summary['seeds']} on the device "
-        f"`{overview['device']}`; {summary['n_subjects']} test patients",
-        f"- the study which chose the setting: `{overview['study'] or 'none given'}`",
-        f"- a cell `a +- b` is the mean and the standard deviation of the sample over {summary['runs']} runs",
-        "- the training and validation patients chose the setting, so their numbers are optimistic; only the "
-        "test patients took part in no decision",
-        "",
-    ]
-
-
-def _show(value: object) -> str:
-    return f"{value:.4g}" if isinstance(value, float) else str(value)
-
-
-def _tuning_lines(tuning: dict | None, figures: list[tuple[str, str]]) -> list[str]:
-    if tuning is None:
-        return []
-    budget = tuning["budget"]
-    limit = "no time limit" if budget["time_limit"] is None else f"{budget['time_limit']:g} s per trial"
+def _synthesis_lines(variant: str, claims: list[Claim], summary: dict, status: dict) -> list[str]:
+    """Section 5: the verdict on every claim which applies, and the answers to the research questions."""
     lines = [
-        "## Tuning",
+        "## 5. Synthesis and interpretation",
         "",
-        f"Study `{tuning['name']}` (`{tuning['directory']}`): {tuning['goal']}. Budget: {budget['trials']} "
-        f"trials, {limit}, sampler seed {budget['sampler_seed']}. Failed trials: "
-        + ", ".join(f"{name} {count}" for name, count in tuning["failures"].items())
-        + ".",
+        "Claims of `05-evaluation.md` (Table 5.5) which apply to this variant. The verdict is a rule on the "
+        "mean over the final runs with the thresholds of `[claims]` in the evaluation protocol: `supported`, "
+        "`not supported`, or `not assessable` where the measure does not exist for this case.",
+        "",
+        *table(
+            ["claim", "question", "comparator", "evidence", "verdict"],
+            [[c.claim, c.questions, c.comparator, c.evidence, f"**{c.verdict}**"] for c in claims],
+        ),
+        "Research questions, as far as this variant and this case answer them:",
         "",
     ]
-    if tuning["record"]:
-        lines += ["### Record of the study", "", *_demoted(tuning["record"]), ""]
-    keys = list(tuning["trials"][0]["values"]) if tuning["trials"] else []
+    for question, text in _answers(variant, claims, summary):
+        lines.append(f"- **{question}** {text}")
     lines += [
-        "### Trials, by the selection loss on the validation patients (one seed, optimistic)",
         "",
-        "| trial | " + " | ".join(f"`{key}`" for key in keys) + " | status | selection loss | seconds |",
-        "| --- |" + " --- |" * (len(keys) + 3),
+        "Limits of this report:",
+        "",
+        "- one data regime of one system; the spread is over training seeds only, the data and their split "
+        "are fixed, so a verdict says nothing on other data",
     ]
-    for trial in tuning["trials"]:
-        mark = " (best)" if trial["trial"] == tuning["best_trial"] else ""
-        loss = "" if trial.get("select_loss") is None else f"{trial['select_loss']:.4g}"
-        status = trial["status"] if not trial["failure"] else f"failed: {trial['failure']}"
-        lines.append(
-            f"| {trial['trial']}{mark} | "
-            + " | ".join(_show(trial["values"][key]) for key in keys)
-            + f" | {status} | {loss} | {trial.get('seconds', '')} |"
-        )
-    lines.append("")
-    if tuning["repeat"]:
-        loss = tuning["repeat"]["select_loss"]
-        lines += [
-            "### The best trial over seeds",
-            "",
-            f"{loss['n']} runs of trial {tuning['best_trial']} with the seeds {tuning['repeat']['seeds']}: "
-            f"selection loss {_number(loss['mean'], '.4g')} +- {_number(loss['std'], '.4g')}, from "
-            f"{_number(loss['min'], '.4g')} to {_number(loss['max'], '.4g')}; the study had "
-            f"{_number(tuning['repeat']['study_value'], '.4g')} with its one seed.",
-            "",
+    if status["demonstration"]:
+        lines.append("- a demonstration: " + "; ".join(status["reasons"]) + ", so no comparison may use it")
+    if status["less_tuned"]:
+        lines.append("- less tuned: the setting was not chosen by a study of this report")
+    return [*lines, ""]
+
+
+def _answers(variant: str, claims: list[Claim], summary: dict) -> list[tuple[str, str]]:
+    """What the claims say about the research questions, one sentence for each question."""
+    by_question: dict[str, list[Claim]] = {}
+    for claim in claims:
+        by_question.setdefault(claim.questions, []).append(claim)
+    answers = []
+    for question, label in (
+        ("RQ1", "Modelling paradigm and its trade-offs."),
+        ("RQ2", "Speed against fidelity."),
+        ("RQ3", "Partial observability."),
+        ("RQ4", "Extrapolation."),
+    ):
+        found = by_question.get(question, [])
+        if not found:
+            answers.append((label, "no claim of this variant addresses it."))
+            continue
+        text = "; ".join(f"{claim.claim.lower()}: {claim.verdict}" for claim in found)
+        skills = [
+            entry["mean"]
+            for measures in summary["observables"].values()
+            if (entry := measures.get("skill_truth_mechanistic")) and entry["mean"] == entry["mean"]
         ]
-    if tuning["learning_curve"]:
-        seeds = tuning["learning_curve"]["seeds"]
-        lines += [
-            f"### Learning curve over the amount of data, trial {tuning['learning_curve']['trial']}",
-            "",
-            f"Runs on a share of the training patients with the seeds {seeds}; the validation patients are "
-            "the same for every share. The loss is the one the network was trained with. A training loss "
-            "far below the validation loss which does not close with more data says that data would help; "
-            "both high and close says that the model lacks capacity.",
-            "",
-            "| share | training patients | training loss | validation loss | failed runs |",
-            "| --- | --- | --- | --- | --- |",
-        ]
-        for point in tuning["learning_curve"]["points"]:
-            lines.append(
-                f"| {point['share']:g} | {point['n_train']} | {_spread(point['train_loss'], '.4g')} | "
-                f"{_spread(point['valid_loss'], '.4g')} | {point['failed']} |"
+        if question == "RQ1" and variant != MECHANISTIC and skills:
+            text += (
+                f"; mean skill against the fitted A on the truth {sum(skills) / len(skills):+.3g} "
+                "(positive: better than A)"
             )
-        lines.append("")
-    if figures:
-        lines += ["### Figures of the study", "", *_images(figures)]
-    return lines
-
-
-def _demoted(text: str) -> list[str]:
-    """The lines of a markdown text with its headings two levels lower, so they sit below ours."""
-    return [f"##{line}" if line.startswith("#") else line for line in text.splitlines()]
-
-
-def _evaluation_lines(summary: dict, evaluation: dict, figures: list[tuple[str, str]]) -> list[str]:
-    parts = ((TRAIN, "train (optimistic)"), (VALID, "valid (optimistic)"), ("test", "test"))
-    numbers = summary["evaluation"]
-    lines = ["## Evaluation, mean over the final runs", ""]
-    for name, measures in summary["observables"].items():
-        lines += [f"### {name}", "", "| layer | measure | " + " | ".join(head for _, head in parts) + " |"]
-        lines.append("| --- | --- |" + " --- |" * len(parts))
-        for layer, label, path, spec in ROWS:
-            key = ".".join(path)
-            cells = [
-                _spread(
-                    measures.get(key) if part == "test" else numbers.get(f"{part}.observables.{name}.{key}"),
-                    spec,
-                )
-                for part, _ in parts
-            ]
-            if any(cells):
-                lines.append(f"| {layer} | {label} | " + " | ".join(cells) + " |")
-        lines.append("")
-    lines += [
-        "### Information criteria, training patients",
-        "",
-        "| parameters k | data points n_fit | patients | log-likelihood | AIC_nll | BIC_nll "
-        "| AIC_fit | BIC_fit | AIC_sd | BIC_sd |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-        "| "
-        + " | ".join(
-            _spread(numbers.get(f"information.{key}"), spec)
-            for key, spec in (
-                ("k", ".0f"),
-                ("n_fit", ".0f"),
-                ("n_subjects", ".0f"),
-                ("log_likelihood", ".1f"),
-                ("aic", ".1f"),
-                ("bic", ".1f"),
-                ("aic_fit", ".1f"),
-                ("bic_fit", ".1f"),
-                ("aic_sd", ".1f"),
-                ("bic_sd", ".1f"),
-            )
-        )
-        + " |",
-        "",
-        "### Figures",
-        "",
-        *_images(figures),
-    ]
-    solver = evaluation.get("solver")
-    if solver:
-        lines += ["### Solver, on the test patients", "", "| measure | value |", "| --- | --- |"]
-        lines += _solver_rows(numbers, solver["solver_swap"]["solver"], list(summary["observables"]))
-        lines.append("")
-    lines += ["### Cost, on the test patients", "", "| measure | value |", "| --- | --- |"]
-    lines += _cost_rows(numbers)
-    lines += [
-        "",
-        "## Definitions",
-        "",
-        *[f"- {text}" for text in DEFINITIONS],
-        *([f"- {text}" for text in SOLVER_DEFINITIONS] if solver else []),
-        "",
-        "## Structure of the prediction, and what is left out",
-        "",
-        *[f"- {text}" for text in STRUCTURE],
-        "",
-        "## What this report does not hold",
-        "",
-        *[f"- {text}" for text in NOT_PRODUCED],
-        "",
-        "The report of a single run, `report.md` in the folder of that run, has the numbers of that seed.",
-        "",
-    ]
-    return lines
-
-
-def _solver_rows(numbers: dict, swapped: str, names: list[str]) -> list[str]:
-    rows = [
-        (
-            "evaluations of the right-hand side per patient, forward (mean over the patients)",
-            "evaluations.forward.mean",
-            ".0f",
-        ),
-        (
-            "evaluations on top of them for the gradient, backward (mean over the patients)",
-            "evaluations.backward.mean",
-            ".0f",
-        ),
-        (
-            "largest change of the prediction at ten times stricter tolerances, in units of the scale",
-            "numerical_error.max_difference",
-            ".3g",
-        ),
-    ]
-    for name in names:
-        rows += [
-            (
-                f"normalized RMSE of {name} with the trained solver",
-                f"solver_swap.nrmse_truth.{name}.trained",
-                ".4g",
-            ),
-            (f"normalized RMSE of {name} with {swapped}", f"solver_swap.nrmse_truth.{name}.swapped", ".4g"),
-            (f"difference of {name}", f"solver_swap.nrmse_truth.{name}.delta", "+.2g"),
-        ]
-    return [f"| {label} | {_spread(numbers.get('solver.' + key), spec)} |" for label, key, spec in rows]
-
-
-def _cost_rows(numbers: dict) -> list[str]:
-    predict = numbers["runtime.predict_seconds_per_patient"]
-    gradient = numbers["runtime.gradient_seconds_per_batch"]
-    rows = [
-        f"| time of a prediction per patient, after the compilation | {_milliseconds(predict)} |",
-        f"| time of the gradient of one batch, after the compilation | {_milliseconds(gradient)} |",
-    ]
-    memory = numbers.get("runtime.peak_memory_bytes")
-    rows.append(
-        "| peak memory | "
-        + ("not reported by this device" if memory is None else _spread(memory, ".3g") + " bytes")
-        + " |"
-    )
-    return rows
-
-
-def _milliseconds(entry: dict) -> str:
-    scaled = {key: 1000 * value for key, value in entry.items()}
-    return _spread(scaled, ".3g") + " ms"
+        answers.append((label, text + "."))
+    return answers

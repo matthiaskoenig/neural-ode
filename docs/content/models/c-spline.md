@@ -1,12 +1,12 @@
 # C, spline: a whole curve at once
 
-Variant C is the [SimpleNN of variant B](b-simple-nn.md) with another last layer: instead of the observables at one time, the network gives the coefficients of a spline per observable, so one evaluation is the whole curve. It is a surrogate without mechanism, like B. What is the same for both (the [task](b-simple-nn.md#the-task), [data and network as two files](b-simple-nn.md#data-and-network-are-two-files), the [generated files](b-simple-nn.md#generated-files-are-not-in-the-repository) and [how it works](b-simple-nn.md#how-it-works)) is on the page of B.
+Variant C, the Spline-Proxy, is the [SimpleNN-Proxy of variant B](b-simple-nn.md) with another last layer: instead of the observables at one time, the network gives the coefficients of a spline per observable, so one evaluation is the whole curve. It is a proxy without mechanism, like B. What is the same for both (the [task](b-simple-nn.md#the-task), [data and network as two files](b-simple-nn.md#data-and-network-are-two-files), the [generated files](b-simple-nn.md#generated-files-are-not-in-the-repository) and [how it works](b-simple-nn.md#how-it-works)) is on the page of B.
 
 ## The spline output
 
 | | inputs of the network | outputs of the network |
 | --- | --- | --- |
-| C, `c_spline` | dose, covariates | $M$ spline coefficients per observable, $M \times K$ values |
+| C, `c_spline` | $u_0$, $p$ | $M$ spline coefficients per observable, $M \times K$ values |
 
 C predicts a whole curve in one call as a sum of fixed cubic B-splines, $\hat y_k(t) = \sum_{m=1}^{M} c_{mk} B_m(t)$, with the coefficients $c_{mk}$ from the network. The curve is smooth by construction and exists at any time from the first to the last sampling time. The knots are equally spaced in $\log(1 + t / \Delta t)$ with the smallest sampling interval $\Delta t$, dense early. $M$ is `basis_functions` of `[network]` (12 by default): too few round off steep parts, too many let the curve wiggle.
 
@@ -18,14 +18,14 @@ Environment, data and network files as in [B](b-simple-nn.md#running-it); only t
 
 ```bash
 cd hybridode
-uv run hybridode train configs/data/apixaban.toml configs/networks/mlp_64x3_nll.toml --variant c_spline
+uv run hybridode train configs/apixaban.toml configs/network.toml --variant c_spline
 ```
 
 The run directory is `<data>/<network>/c_spline/<time>-<commit>`.
 
 ## Walk-through
 
-[Walk-through of the spline variant](walkthrough-c-spline.md) is the notebook `hybridode/notebooks/walkthrough_c_spline.ipynb`, executed when the documentation is built.
+[Walk-through of the Spline-Proxy](walkthrough-c-spline.md) is the notebook `hybridode/notebooks/walkthrough_c_spline.ipynb`, executed when the documentation is built.
 
 ## Result for apixaban
 

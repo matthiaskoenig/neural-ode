@@ -1,8 +1,8 @@
 # D, NeuralODE: the network as the right-hand side
 
-Variant D replaces the whole ODE system by a learned one. It is still a surrogate and not a hybrid model: no equation of the mechanistic model is kept. What changes against the [SimpleNN](b-simple-nn.md) (variant B) is **what the network computes**, not the network itself.
+Variant D, the NeuralODE-Proxy, replaces the whole ODE system by a learned one. It is a proxy and not a hybrid model: no equation of the mechanistic model is kept. What changes against the [SimpleNN-Proxy](b-simple-nn.md) (variant B) is **what the network computes**, not the network itself.
 
-| | B, SimpleNN | D, NeuralODE |
+| | B, SimpleNN-Proxy | D, NeuralODE-Proxy |
 | --- | --- | --- |
 | the network computes | the observables themselves | the **derivative** of the observables |
 | the curve comes from | the network, one call per time | a **solver**, which integrates the derivative |
@@ -11,16 +11,15 @@ Variant D replaces the whole ODE system by a learned one. It is still a surrogat
 
 ## The model
 
-The state of the surrogate are the $K$ observables $\hat o$ themselves. One multilayer perceptron $f_\theta$ is their right-hand side, and the inputs $x$ of a patient (dose and covariates) are constant along the curve:
+The state of the proxy $u(t)$ are the $K$ observables themselves (the notation of the thesis: $u(t)$ the state, $p$ the parameters, $w(t)$ derived quantities, $y_\text{obs}(t)$ the measurement). One multilayer perceptron $f_\theta$ is their right-hand side, autonomous, and the parameters $p$ of a patient which vary are constant along the curve:
 
 $$
-\frac{\mathrm{d} \hat o}{\mathrm{d} t} = f_\theta\bigl(\hat o(t),\, x\bigr), \qquad
-\hat o_k(0) = \bar o_k = \frac{1}{N} \sum_{i=1}^{N} y_{i1k}
+\frac{\mathrm{d} u}{\mathrm{d} t} = f_\theta\bigl(u(t),\, p\bigr), \qquad u(0) = u_0
 $$
 
 Three decisions are in that formula.
 
-**The initial value is not learned.** It is the mean of the measurements of the $N$ training patients at the first sampling time. The measurement of a single patient is noisy and is a value the model is supposed to predict; a new patient has no measurement at all; and for these data the start does not depend on the patient, because the substances are zero before the dose and the coagulation markers are at their normal values. The limit of this choice is an intravenous dose, where the concentration starts at dose over volume: such data would need a network for the initial value.
+**The initial value is known, not learned.** It is part of the problem, as in the mechanistic model, and no input of the right-hand side. An observable whose initial value varies between the patients (the dose of the absorption model, the populations of Lotka-Volterra) reads it from the inputs of the patient; for the others the start is a reference value of the training data, which is saved with the weights (`hybridode.setup.variants.initial`). A measurement of a single patient is noisy and is a value the model is supposed to predict, so it is never the start.
 
 **The ODE runs in a scaled time.** The right-hand side works in $\tau = (t - t_\text{start}) / (t_\text{end} - t_\text{start})$, so the training interval is $[0, 1]$ and the derivatives are of order 1. Without it the derivatives carry the unit of the data, for apixaban per minute over 1440 minutes, which the solver and the optimizer both dislike.
 
@@ -44,10 +43,10 @@ The variant is a switch, not a property of the network:
 
 ```bash
 cd hybridode
-uv run hybridode train configs/data/absorption.toml configs/networks/mlp_32x2_nll.toml --variant d_neural_ode
+uv run hybridode train configs/absorption.toml configs/network.toml --variant d_neural_ode
 ```
 
-`configs/networks/` never distinguishes the variants. The same `mlp_32x2_nll.toml` serves B and D, which is what makes the comparison of the two fair: same width, same depth, same number of steps. One key of a network file is read only by the variants which solve an ODE and has a default, so a file written for variant B works unchanged: `horizons` in `[training]` (the former key `time_input` is an error). The tolerances of the solver and its step limit are the `[numerics]` of the data file, which the mechanistic model reads as well. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
+`configs/network.toml` never distinguishes the variants. The same file serves B and D, which is what makes the comparison of the two fair: same width, same depth, same number of steps. One key of a network file is read only by the variants which solve an ODE and has a default, so a file written for variant B works unchanged: `horizons` in `[training]` (the former key `time_input` is an error). The tolerances of the solver and its step limit are the `[numerics]` of the data file, which the mechanistic model reads as well. The run directory is `<data>/<network>/<variant>/<time>-<commit>`, and `run.json` records the variant.
 
 ## Result for the small model
 
@@ -68,7 +67,7 @@ More capacity helps, and on these data the mean squared error is the better loss
 
 > These numbers were measured before the time input and, for E, the encoder were removed (phase 3 of the model check). The small model had two observables then, and its parameter counts are those of the old build. They are measured again by the next run of each case.
 
-On `apixaban` (256 patients, 1441 sampling times, 15 observables, 192 training and 64 validation patients) with `mlp_64x3_nll.toml` and `mlp_64x3_mse.toml`, validation R² against the simulated values without noise:
+On `apixaban` (256 patients, 1441 sampling times, 15 observables of an earlier build of the case, 192 training and 64 validation patients) with width 64 and depth 3, loss `nll` and `mse`, validation R² against the simulated values without noise:
 
 | loss | best observable | worst observable | NRMSE |
 | --- | --- | --- | --- |
@@ -79,7 +78,7 @@ The mean squared error is better on **every** observable here as well, and by mo
 
 Two qualifications: this is simulated data whose noise model is known, and R² measures the fit of the curve, not the calibration of the predicted uncertainty, which is what `nll` is for. The conclusion is therefore narrow: `mse` is the reference for comparing surrogates, `nll` stays for the questions in which the uncertainty is the answer. The failure of the error model is useful in itself, because an inflated additive part points at the observables the model does not fit.
 
-Next to the other surrogates on the same panel, D is the weakest of the usable models: B and C reach a worst observable of 0.9988 and 0.9989 under the same loss, and [E](e-latent-ode.md) lifts PT to 0.9966 with `nll` and to 0.9996 with `mse`. The table is in the [overview](index.md#the-surrogates-on-the-apixaban-panel). The weak observables are PT and aPTT, which lag behind the apixaban concentration, and that is the assumption of this variant failing: they are not a function of the observables at the same time.
+Next to the other proxies on the same panel, D is the weakest of the usable models: B and C reach a worst observable of 0.9988 and 0.9989 under the same loss, and [E](e-latent-ode.md) lifts PT to 0.9966 with `nll` and to 0.9996 with `mse`. The table is in the [overview](index.md#the-proxies-on-the-apixaban-panel). The weak observables are PT and aPTT, which lag behind the apixaban concentration, and that is the assumption of this variant failing: they are not a function of the observables at the same time.
 
 ## What this variant cannot do
 
@@ -87,7 +86,7 @@ It has no mass balance and no guarantee that a concentration starts at zero or s
 
 ## Walk-through
 
-[Walk-through of the NeuralODE](walkthrough-d-neural-ode.md) follows one run through the six steps of the process: configuration, model setup (the right-hand side), model data (the data, the split, the scaling, the initial value and the solver), model tuning (the loss, the training in stages, and a study which chooses the setting on the validation patients), model evaluation (the chosen setting on the test patients) and report, each with its code and its result. It is the notebook `hybridode/notebooks/walkthrough_d_neural_ode.ipynb`.
+[Walk-through of the NeuralODE-Proxy](walkthrough-d-neural-ode.md) follows one run through the six steps of the process: configuration, model setup (the right-hand side), model data (the data, the split, the scaling, the initial value and the solver), model tuning (one training run in stages, shown once, and four rounds of studies which choose the setting on the validation patients), model evaluation (the setting of the last round on the test patients) and report, each with its code and its result. It is the notebook `hybridode/notebooks/walkthrough_d_neural_ode.ipynb`.
 
 ## References
 

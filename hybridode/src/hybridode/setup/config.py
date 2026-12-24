@@ -1,6 +1,6 @@
 """The configuration of the learning: the network and its training.
 
-A TOML file of `configs/networks/` (`LearningConfig`, `read_learning_config`)
+A TOML file of `configs/` (`network.toml`) (`LearningConfig`, `read_learning_config`)
 describes the network and its training. The same data can be learned by different
 networks, and the same network can learn different data; the data is configured
 in `hybridode.data.config`.
@@ -11,9 +11,12 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from hybridode.data.config import ConfigError, toml_text
+import numpy as np
 
-ACTIVATIONS = ("tanh", "relu", "gelu", "softplus")
+from hybridode.data.config import ConfigError, DataConfig, toml_text
+from hybridode.data.dataset import STREAM_TRAINING, rng
+
+ACTIVATIONS = ("tanh", "silu", "relu", "gelu", "softplus")
 #: the objective: the negative log-likelihood under a trained error model, the mean squared
 #: error of the standardized values, or the same on the logarithm of the values
 LOSSES = ("nll", "mse", "mse_log")
@@ -22,15 +25,28 @@ LOSSES = ("nll", "mse", "mse_log")
 SELECTS = ("objective", "mse")
 #: the error model: trained with the network, or fixed to the noise of the data
 NOISES = ("free", "fixed")
-#: the variants which exist, named by their letter in the thesis: A is the mechanistic model, which
-#: is fitted and not trained (`hybridode.mechanistic`); B is the SimpleNN-Surrogate (a network from
-#: the time and the inputs to the observables), C the same with a spline per observable, D the
-#: NeuralODE-Surrogate (the right-hand side of an ODE on the observables) and E the
-#: LatentODE-Surrogate (an ODE on a latent state, decoded). The variant is not part of a network
-#: file, which describes the network and its training only.
-VARIANTS = ("a_mechanistic", "b_simple_nn", "c_spline", "d_neural_ode", "e_latent_ode")
-#: the variants with a network which is trained
-TRAINED = VARIANTS[1:]
+#: the nine variants of the thesis, named by their letter: A is the mechanistic model, which is fitted and
+#: not trained (`hybridode.tuning.fitting`); B is the SimpleNN-Proxy (a network from the time and the inputs
+#: to the observables), C the same with a spline per observable, D the NeuralODE-Proxy (the right-hand side of
+#: an ODE on the observables), E the LatentODE-Proxy (an ODE on a latent state, decoded), F the Algebraic
+#: Equation Proxy, G and H the Differential Equation Proxy (UDE and inverse PINN) and I the hybrid with
+#: coupled networks. The variant is not part of a network file, which describes the network and its
+#: training only.
+VARIANTS = (
+    "a_mechanistic",
+    "b_simple_nn",
+    "c_spline",
+    "d_neural_ode",
+    "e_latent_ode",
+    "f_algebraic",
+    "g_ude",
+    "h_pinn",
+    "i_coupled",
+)
+#: the variants which are implemented
+IMPLEMENTED = VARIANTS[:5]
+#: the implemented variants with a network which is trained
+TRAINED = IMPLEMENTED[1:]
 
 
 @dataclass(frozen=True)
@@ -43,7 +59,7 @@ class NetworkConfig:
         activation: Activation of the hidden layers.
         basis_functions: Cubic B-splines of a curve of variant C, at least 4; no other
             variant uses it.
-        latent_size: Components of the latent state of the LatentODE-Surrogate,
+        latent_size: Components of the latent state of the LatentODE-Proxy,
             at least 1; the other variants do not use it. The
             tolerances of the solver are not part of the network: they are the
             `[numerics]` of the data file, the same for every model of a case.
@@ -53,7 +69,7 @@ class NetworkConfig:
             have the hidden layers of `width` and `depth` like every other variant.
         output_scale: Factor on the weights and biases of the last layer at
             initialization, which makes the first outputs small; `None` keeps
-            what each variant does (the LatentODE-Surrogate starts its decoder
+            what each variant does (the LatentODE-Proxy starts its decoder
             at `DECODER_SCALE`, the others use the usual initialization).
     """
 
@@ -118,7 +134,7 @@ class TrainingConfig:
 
 @dataclass(frozen=True)
 class LearningConfig:
-    """The network and its training, read from a file of `configs/networks/` with `read_learning_config`.
+    """The network and its training, read from a file of `configs/` with `read_learning_config`.
 
     Attributes:
         name: Name of the setup, the directory of its runs below the data.
@@ -137,10 +153,12 @@ def check_variant(variant: str) -> str:
     """The variant, checked: how the network is used, not part of the network file.
 
     Raises:
-        ConfigError: The variant does not exist.
+        ConfigError: The variant does not exist, or is not implemented yet.
     """
     if variant not in VARIANTS:
         raise ConfigError(f"variant must be one of {VARIANTS}, not {variant!r}")
+    if variant not in IMPLEMENTED:
+        raise ConfigError(f"variant {variant} is not implemented yet, the implemented ones are {IMPLEMENTED}")
     return variant
 
 
@@ -152,13 +170,13 @@ def check_trained(variant: str) -> str:
     """
     if check_variant(variant) not in TRAINED:
         raise ConfigError(
-            f"variant {variant} has no network to train, it is fitted: see hybridode.mechanistic"
+            f"variant {variant} has no network to train, it is fitted: see hybridode.tuning.fitting"
         )
     return variant
 
 
 def read_learning_config(path: Path) -> LearningConfig:
-    """Reads and checks a file of `configs/networks/`: the network and its training.
+    """Reads and checks the network file of `configs/`: the network and its training.
 
     Raises:
         ConfigError: A table or key is missing or has a value which cannot be used.
@@ -268,3 +286,15 @@ def override_learning_config(base: LearningConfig, values: dict[str, object]) ->
             table = table.setdefault(part, {})
         table[name] = value
     return parse_learning_config(toml_text(raw), base.name)
+
+
+def training_seed(data: DataConfig, learning: LearningConfig) -> int:
+    """The seed of the initial weights and the batches: of the network file, else of the data."""
+    return data.seed if learning.training.seed is None else learning.training.seed
+
+
+def training_rng(data: DataConfig, learning: LearningConfig) -> np.random.Generator:
+    """The random numbers of the batches of the training."""
+    if learning.training.seed is None:
+        return rng(data, STREAM_TRAINING)
+    return np.random.default_rng([learning.training.seed, STREAM_TRAINING])
