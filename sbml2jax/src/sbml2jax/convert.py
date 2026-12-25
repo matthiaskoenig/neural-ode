@@ -37,6 +37,25 @@ def convert_sbml2jax(sbml_path: Path, module_path: Path | None = None) -> str:
     doc = read_document(sbml_path)
     system = analyse(doc.getModel())
     source = generate(system, source=sbml_path.name)
+    model = doc.getModel()
+    metadata = {}
+    for item in [*model.getListOfParameters(), *model.getListOfCompartments()]:
+        metadata[item.getId()] = (item.getName(), item.getUnits())
+    for species in model.getListOfSpecies():
+        sid = species.getId()
+        unit = species.getSubstanceUnits() or model.getSubstanceUnits()
+        volume = model.getCompartment(species.getCompartment())
+        concentration = (
+            not species.getHasOnlySubstanceUnits()
+            and volume
+            and (not volume.isSetSpatialDimensions() or volume.getSpatialDimensions() != 0)
+        )
+        if concentration:
+            metadata[sid + "_amount"] = (species.getName(), unit)
+            denominator = volume.getUnits() or model.getVolumeUnits()
+            unit = f"{unit}/{denominator}" if unit and denominator else ""
+        metadata[sid] = (species.getName(), unit)
+    source += f"\nMETADATA = {metadata!a}\nTIME_UNIT = {model.getTimeUnits()!a}\n"
     if module_path is not None:
         module_path.parent.mkdir(parents=True, exist_ok=True)
         module_path.write_text(source)

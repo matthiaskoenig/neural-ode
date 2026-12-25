@@ -1,4 +1,4 @@
-"""The recovery of the generating parameters by the fit of variant A (`05-evaluation.md` 2.4).
+"""The recovery of the generating parameters by the fit of variant A.
 
 Three numbers say how well the fit found the values which generated the simulated data: the summed squared
 error of the logarithms `e_kappa = sum (ln estimate - ln reference)^2`, the share of the Fisher intervals

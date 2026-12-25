@@ -14,7 +14,7 @@ import numpy as np
 from hybridode.data.dataset import TEST, SyntheticData
 
 #: the constant of the Gaussian log-density, `0.5 ln(2 pi)`: the training loss leaves it out
-#: (`02-model_setup.md` Table 2.1, it changes no gradient), the evaluation keeps it, because a held-out
+#: (it changes no gradient), the evaluation keeps it, because a held-out
 #: likelihood and the information criteria are those of the density. The two differ by exactly this.
 HALF_LOG_2PI = 0.5 * math.log(2 * math.pi)
 
@@ -78,7 +78,7 @@ def skill_score(error: float, error_base: float) -> float:
     `nan` where the error of the baseline is zero, which it is against the truth for the model
     which generated the data; then the errors against the data are compared.
     """
-    return 1.0 - error / error_base if error_base > 0 else float("nan")
+    return 1.0 - error / error_base if error_base > 1e-12 else float("nan")
 
 
 def fold_errors(
@@ -193,6 +193,8 @@ def prediction_metrics(
         spread = None if scale is None else scale[k]
         observables[name] = {
             "rmse_data": rmse(prediction[..., k], synthetic.y[..., k], mask),
+            "nrmse_data": nrmse(prediction[..., k][mask], synthetic.y[..., k][mask], spread),
+            "r2_data": r2(prediction[..., k][mask], synthetic.y[..., k][mask], spread),
             "mae_data": mae(prediction[..., k], synthetic.y[..., k], mask),
             "rmse_truth": rmse(prediction[..., k], truth, mask),
             "mae_truth": mae(prediction[..., k], truth, mask),
@@ -226,7 +228,7 @@ def prediction_metrics(
 def e_kappa(log_errors: np.ndarray) -> float:
     """The summed squared error of the logarithms, `e_kappa = sum (ln estimate - ln reference)^2`.
 
-    The errors `ln estimate - ln reference` are those of all fitted parameters (`05-evaluation.md` 2.4).
+    The errors `ln estimate - ln reference` are those of all fitted parameters.
     """
     return float(np.sum(np.asarray(log_errors) ** 2))
 

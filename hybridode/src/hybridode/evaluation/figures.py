@@ -16,6 +16,7 @@ from matplotlib.figure import Figure
 from scipy.stats import norm
 
 from hybridode.data.dataset import TEST, SyntheticData
+from hybridode.evaluation.oscillation import extrema
 from hybridode.evaluation.pkpd_metrics import auc
 from hybridode.setup.blocks.metrics import nan_mean
 from hybridode.setup.blocks.plotting import (
@@ -187,7 +188,9 @@ def plot_calibration(
     return distance
 
 
-def plot_pkpd_parity(path: Path, synthetic: SyntheticData, prediction: np.ndarray, title: str) -> None:
+def plot_pkpd_parity(
+    path: Path, synthetic: SyntheticData, prediction: np.ndarray, title: str, oscillation: bool = False
+) -> None:
     """AUC, Cmax and tmax of the predicted curve against those of the simulated one, one point per patient."""
     for page, shown in enumerate(pages(len(synthetic.y_names))):
         figure = Figure(figsize=(8.0, 2.4 * len(shown) + 0.8), layout="constrained")
@@ -199,9 +202,21 @@ def plot_pkpd_parity(path: Path, synthetic: SyntheticData, prediction: np.ndarra
                 ("Cmax", truth.max(axis=-1), predicted.max(axis=-1)),
                 ("tmax", synthetic.times[truth.argmax(axis=-1)], synthetic.times[predicted.argmax(axis=-1)]),
             )
+            if oscillation:
+                ranges = np.ptp(truth, axis=1)
+                ref, estimate = (extrema(synthetic.times, c, ranges) for c in (truth, predicted))
+                pairs = tuple(
+                    (label, ref[:, index], estimate[:, index])
+                    for index, label in ((1, "period"), (3, "mean peak"), (4, "mean trough"))
+                )
             for j, (label, true, hat) in enumerate(pairs):
                 axis = axes[i, j]
                 style_axis(axis)
+                valid = np.isfinite(true) & np.isfinite(hat)
+                true, hat = true[valid], hat[valid]
+                if not true.size:
+                    axis.set_title(f"{synthetic.y_names[k]}: {label} (no valid pairs)")
+                    continue
                 low, high = min(true.min(), hat.min()), max(true.max(), hat.max())
                 axis.plot([low, high], [low, high], color=MUTED, linewidth=1.0)
                 axis.scatter(true, hat, s=8, color=NETWORK, alpha=0.6, linewidths=0)

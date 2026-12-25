@@ -34,6 +34,15 @@ class Counter:
         self.calls += 1
 
 
+def current_solver() -> str:
+    """The name of the solver a trained ODE is solved with right now, as diffrax spells its class.
+
+    The default is the solver models are trained with; inside `use_solver` it is that solver. Reports
+    and figures read the name here instead of repeating it.
+    """
+    return SOLVERS[_solver_name].__name__
+
+
 @contextlib.contextmanager
 def use_solver(name: str) -> Iterator[None]:
     """Solves with the solver `name` of `SOLVERS` inside the block, for the evaluation of a trained model.

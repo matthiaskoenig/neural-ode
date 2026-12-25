@@ -30,9 +30,9 @@ def test_with_the_rates_as_inputs_there_is_nothing_to_fit_and_a_reference_run_is
     varying = with_vary_parameters(lotka_config, True)
     assert not varying.fit_parameters
     run = fit_run(varying)
-    record = json.loads((run / "run.json").read_text())["fit"]
-    assert record["estimates"] == {} and record["starts"] == 0 and record["recovery"] is None
-    assert (run / "validation.json").is_file() and not (run / COVARIANCE_FILE).exists()
+    record = json.loads((run / "run.json").read_text())
+    assert record["parameter_source"] == "reference" and "fit" not in record
+    assert not (run / "validation.json").is_file() and not (run / COVARIANCE_FILE).exists()
     _, _, synthetic, model = load(run)
     assert model.predictor.p_fit.shape == (0,)
     # the known inputs are columns of the patients: the model reproduces the simulation of the data
@@ -44,8 +44,8 @@ def test_the_reference_run_is_not_fitted_even_where_the_rates_could_be(lotka_con
     """The model with its values in the SBML file, whatever `vary_parameters` says: nothing is fitted."""
     assert not lotka_config.vary_parameters and len(lotka_config.fit_parameters) == 4
     run = reference_run(lotka_config)
-    record = json.loads((run / "run.json").read_text())["fit"]
-    assert record["estimates"] == {} and record["starts"] == 0 and record["recovery"] is None
+    record = json.loads((run / "run.json").read_text())
+    assert record["parameter_source"] == "reference" and "fit" not in record
     assert not (run / COVARIANCE_FILE).exists()
     _, _, synthetic, model = load(run)
     # the weights are the values of the model for the rates, which no column of the patients holds

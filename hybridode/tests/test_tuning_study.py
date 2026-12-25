@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from matplotlib.figure import Figure
 
-from hybridode.data.config import ConfigError, DataConfig, override_data_config, read_data_config
+from hybridode.data.config import ConfigError, DataConfig, override_data_config, read_data_config, with_regime
 from hybridode.setup.config import TRAINED, LearningConfig, override_learning_config, read_learning_config
 from hybridode.setup.io.load import load
 from hybridode.tuning.numerics import check_numerics
@@ -350,6 +350,9 @@ def test_study(
     assert len(panels) == len(study["trials"])
     # the isolation curve is the lower envelope of the scientific quantity, none of a nuisance quantity
     width = drawn["axis-network.width.png"].axes[0]
+    paired = drawn["axis-network.width.png"].axes[1].lines
+    assert [line.get_label() for line in paired] == ["train", "validation"]
+    assert len(drawn["axis-training.learning_rate.png"].axes) == 1
     envelope_line = next(line for line in width.lines if line.get_label().startswith("lower envelope"))
     lowest = {}
     for trial in done:
@@ -395,9 +398,11 @@ def test_study(
         write_record(directory, "maybe")
 
 
+@pytest.mark.parametrize("regime", ["noise_free", "noisy"])
 def test_a_study_of_arms_has_a_figure_per_arm_and_a_record_of_its_cells(
-    small_config: DataConfig, tiny: LearningConfig, tmp_path: Path, drawn: dict[str, Figure]
+    regime: str, small_config: DataConfig, tiny: LearningConfig, tmp_path: Path, drawn: dict[str, Figure]
 ) -> None:
+    small_config = with_regime(small_config, regime)
     text = (
         'name = "arms"\ngoal = "g"\n[budget]\ntrials_per_cell = 2\n'
         '[space."training.learning_rate"]\nrole = "nuisance"\nkind = "log"\nlow = 1e-3\nhigh = 3e-2\n'
@@ -424,6 +429,12 @@ def test_a_study_of_arms_has_a_figure_per_arm_and_a_record_of_its_cells(
     # the error model is drawn for the trials of the arm which trains it, against the noise of the data
     noise = drawn["noise-parameters.png"].axes
     assert len(noise) == 2 * len(small_config.measured_names)
+    expected = zip(*small_config.noise(small_config.measured_names), strict=True)
+    for axis, value in zip(noise, (v for pair in expected for v in pair), strict=True):
+        if value:
+            assert axis.lines[0].get_ydata()[0] == pytest.approx(value)
+        else:
+            assert not axis.lines and any(t.get_text() == "noise of the data: 0" for t in axis.texts)
     assert all(len(axis.collections[0].get_offsets()) == len(free) for axis in noise)
 
 

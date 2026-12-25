@@ -106,6 +106,14 @@ def new_run(
         "python": sys.version.split()[0],
         "platform": platform.platform(),
         "device": jax.default_backend(),
+        "precision": "float64" if jax.config.x64_enabled else "float32",
+        "generator": {
+            "solver": data.generator_solver,
+            "rtol": data.rtol,
+            "atol": data.atol,
+            "times": data.times,
+        },
+        "mechanistic_solver": data.numerics.mechanistic_solver,
         "packages": {
             name: metadata.version(name)
             for name in ("hybridode", "sbml2jax", "jax", "equinox", "optax", "diffrax", "numpy")

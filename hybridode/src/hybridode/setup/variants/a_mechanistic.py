@@ -1,4 +1,4 @@
-"""Variant A, `a_mechanistic`: the published model, fitted and not trained.
+"""Variant A, `a_mechanistic`: the mechanistic reference with optional calibration.
 
 The ODE system of the SBML model with the values of its parameters is the predictor of A, with the
 interface of the networks of B to E: `predict(times, x)` gives the measured observables of patients with the
@@ -43,7 +43,12 @@ BATCH = 64
 
 def solver_settings(numerics: Numerics) -> SolverSettings:
     """The solver of the mechanistic model with the `[numerics]` of the data file, as the networks have it."""
-    return SolverSettings(rtol=numerics.rtol, atol=numerics.atol, max_steps=numerics.max_steps)
+    return SolverSettings(
+        solver=numerics.mechanistic_solver,
+        rtol=numerics.rtol,
+        atol=numerics.atol,
+        max_steps=numerics.max_steps,
+    )
 
 
 def column_code(module: object, name: str) -> int:
@@ -349,7 +354,7 @@ SPEC = VariantSpec(
     can_extrapolate=True,
     config_keys=("numerics.rtol", "numerics.atol", "numerics.max_steps"),
     facts=(
-        "the mechanistic ODE of the SBML model, with its parameters fitted",
+        "the mechanistic ODE of the SBML model",
         "none: the reference of every other variant",
         "the structure of the model itself: mass balance and positivity as the model has them",
     ),

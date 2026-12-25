@@ -98,6 +98,7 @@ def fit_run(
     write_covariance(directory / COVARIANCE_FILE, fits)
     update_record(
         directory,
+        parameter_source="fitted",
         subjects={part: int((synthetic.split == part).sum()) for part in (TRAIN, VALID, TEST)},
         fit={
             "strategy": data.fit_strategy,
@@ -115,47 +116,16 @@ def fit_run(
 
 
 def reference_run(data: DataConfig, regenerate: bool = False, directory: Path | None = None) -> Path:
-    """The run of the model as it is, not fitted: the known inputs of the case, validated as they are.
-
-    This is the reference which the models that learn are compared with: the model which generated the data,
-    with its values in the SBML file for every parameter which is not a column of the patients, whatever
-    `vary_parameters` says and whether the case has parameters to fit. There is no multistart and no
-    covariance and `fit.estimates` is empty; the weights are the values of the model. The model validation
-    compares the error on the training and on the validation curves, as for a fit.
-
-    Args:
-        data: The case.
-        regenerate: Simulate the data again even if their file exists.
-        directory: The directory of the run, which must not exist; by default the one of `new_run`.
-
-    Returns:
-        The directory of the run: `data.toml`, `run.json`, `validation.json` and `weights.eqx`.
-    """
+    """Simulate known inputs without estimating or validating fitted parameters."""
     synthetic = dataset(data, regenerate)
-    fit_data = from_synthetic(synthetic, data, kinds={"train": "training", "valid": "validation"})
     directory = new_run(data, None, VARIANT, directory)
     reference_scale(data)
     model = mechanistic_model(data)
-    decision = validate(model, fit_data, solver_settings(data.numerics), data.fit_strategy)
-    holds = choose([decision])
-    write_validation(directory / "validation.json", [decision], holds)
-    # the weights are the parameters which a fit would adjust, at their values in the model (none, if every
-    # parameter is a column of the patients): the run is then read back as the model which `build` makes
     start = reference_values(data, model)
     save_weights(directory / "weights.eqx", MechanisticModel.create(data, synthetic, start, model))
     update_record(
         directory,
         subjects={part: int((synthetic.split == part).sum()) for part in (TRAIN, VALID, TEST)},
-        fit={
-            "strategy": data.fit_strategy,
-            "starts": 0,
-            "iterations": 0,
-            "seconds": 0.0,
-            "estimates": {},
-            "recovery": None,
-            "accepted": holds.accepted,
-            "rmse_training": holds.training,
-            "rmse_validation": holds.validation if np.isfinite(holds.validation) else None,
-        },
+        parameter_source="reference",
     )
     return directory

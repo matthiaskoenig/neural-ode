@@ -2,20 +2,19 @@
 # an Emax effect): the same code as `apixaban.toml`, run by the tests without
 # a download. The network is in network.toml.
 #
-# The data of the case (03-model_data.md, Tables 3.7 to 3.9): M = 512 trajectories, the initial dose
+# The data of the case: M = 512 trajectories, the initial dose
 # `Agut` varies between them. `regime` chooses the data regime: `noise_free` is the full vector without
 # noise and without missing values (the noise below is not used), `noisy` adds the noise and the missing
 # values. `observed` chooses what is measured: `full` is `Agut`, `C`, `Aelim` and `E`, `projected` leaves
 # out `Agut` (the vector `y` of three observables). `vary_parameters` chooses what the five parameters are:
-# `false` keeps them at their value in the model, the same for every trajectory, which the mechanistic model
-# reconstructs (the classical fit); `true` samples them from their distribution as known inputs of every
-# model, which the mechanistic model then does not fit.
+# `false` keeps them at their value in the model, shared by all trajectories.
+# `true` samples them from their distributions as known inputs of every model.
 
 name = "absorption"
 seed = 0
 regime = "noisy"  # noise_free, noisy or studies
 observed = "full"  # full or projected
-vary_parameters = false  # whether the parameters differ between the trajectories (known inputs), or are fitted
+vary_parameters = false  # whether the parameters differ between the trajectories (known inputs), or stay fixed
 
 [model]
 path = "../../docs/content/examples/absorption.xml"  # relative to this file
@@ -24,10 +23,10 @@ path = "../../docs/content/examples/absorption.xml"  # relative to this file
 times = { start = 0, stop = 240, step = 1 }  # every minute
 batch_size = 64
 
-# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
-# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
-# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+# Prediction tolerances apply to A and trained ODEs. Generation uses independent
+# settings under [simulation] (default rtol 1e-8, atol 1e-10).
 [numerics]
+mechanistic_solver = "tsit5"
 rtol = 1e-4  # relative tolerance of the solver
 atol = 1e-6  # absolute tolerance of the solver
 max_steps = 4096  # solver steps of one curve

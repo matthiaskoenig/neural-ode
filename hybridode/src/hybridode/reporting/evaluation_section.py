@@ -8,7 +8,7 @@ chosen on them; no number of the tuning enters this section.
 
 from hybridode.data.dataset import TRAIN, VALID
 from hybridode.evaluation.protocol import Protocol
-from hybridode.evaluation.report import DEFINITIONS, NOT_PRODUCED, SOLVER_DEFINITIONS, STRUCTURE, rows
+from hybridode.evaluation.report import NOT_PRODUCED, SOLVER_DEFINITIONS, STRUCTURE, definitions, rows
 from hybridode.reporting.text import images, number, spread, table
 
 #: the heading of the table of the values of every run, which the comparison links to
@@ -78,21 +78,54 @@ def _observable_tables(summary: dict, protocol: Protocol) -> list[str]:
     numbers = summary["evaluation"]
     lines: list[str] = []
     for name, measures in summary["observables"].items():
-        lines += [f"#### {name}", "", "| layer | measure | " + " | ".join(head for _, head in parts) + " |"]
-        lines.append("| --- | --- |" + " --- |" * len(parts))
-        for layer, label, path, spec in rows(protocol):
-            key = ".".join(path)
+        lines += [
+            f"#### {name}",
+            "",
+            "| layer | measure | reference / domain | " + " | ".join(head for _, head in parts) + " |",
+        ]
+        lines.append("| --- | --- | --- |" + " --- |" * len(parts))
+        for metric in rows(protocol, summary.get("noise_free", False)):
+            key = metric.flat
             cells = [
                 spread(
                     measures.get(key) if part == "test" else numbers.get(f"{part}.observables.{name}.{key}"),
-                    spec,
+                    metric.format,
                 )
                 for part, _ in parts
             ]
             if any(cells):
-                lines.append(f"| {layer} | {label} | " + " | ".join(cells) + " |")
+                lines.append(
+                    f"| {metric.layer} | {metric.label} | {metric.cell} | " + " | ".join(cells) + " |"
+                )
         lines.append("")
     return lines
+
+
+def _system_table(summary: dict, protocol: Protocol) -> list[str]:
+    """The table of the measures of the system as a whole, on the test patients of the final runs."""
+    parts = ((TRAIN, "train (optimistic)"), (VALID, "valid (optimistic)"), ("test", "test"))
+    numbers, measures = summary["evaluation"], summary.get("system", {})
+    body = []
+    for metric in rows(protocol, summary.get("noise_free", False), scope="system"):
+        cells = [
+            spread(
+                measures.get(metric.flat) if part == "test" else numbers.get(f"{part}.system.{metric.flat}"),
+                metric.format,
+            )
+            for part, _ in parts
+        ]
+        if any(cells):
+            body.append(f"| {metric.layer} | {metric.label} | {metric.cell} | " + " | ".join(cells) + " |")
+    if not body:
+        return []
+    return [
+        "### The system as a whole",
+        "",
+        "| layer | measure | reference / domain | " + " | ".join(head for _, head in parts) + " |",
+        "| --- | --- | --- |" + " --- |" * len(parts),
+        *body,
+        "",
+    ]
 
 
 def _solver_table(numbers: dict, swapped: str, names: list[str]) -> list[str]:
@@ -202,12 +235,20 @@ def _seed_tables(summary: dict, protocol: Protocol) -> list[str]:
     ]
     for name, measures in summary["observables"].items():
         body = []
-        for layer, label, path, spec in rows(protocol):
-            entry = measures.get(".".join(path))
-            cells = [number(value, spec) for value in entry["values"]] if entry else []
+        for metric in rows(protocol, summary.get("noise_free", False)):
+            entry = measures.get(metric.flat)
+            cells = [number(value, metric.format) for value in entry["values"]] if entry else []
             if any(cells):
-                body.append([str(layer), label, *cells])
+                body.append([str(metric.layer), metric.label, *cells])
         lines += [f"#### {name}", "", *table(["layer", "measure", *seeds], body)]
+    system = []
+    for metric in rows(protocol, summary.get("noise_free", False), scope="system"):
+        entry = summary.get("system", {}).get(metric.flat)
+        cells = [number(value, metric.format) for value in entry["values"]] if entry else []
+        if any(cells):
+            system.append([str(metric.layer), metric.label, *cells])
+    if system:
+        lines += ["#### The system as a whole", "", *table(["layer", "measure", *seeds], system)]
     body = [
         [path, *[number(value, ".5g") for value in entry["values"]]]
         for path, entry in summary["evaluation"].items()
@@ -238,29 +279,35 @@ def evaluation_lines(
         figures: File and caption of the figures of the section.
     """
     numbers, names = summary["evaluation"], list(summary["observables"])
+    fixed = "information.model_parameters" in numbers and "information.k" not in numbers
+    cycles = any("period_valid" in entries for entries in summary["observables"].values())
     runs = summary["runs"]
     lines = [
         "## 4. Test-set evaluation and diagnostics",
         "",
         f"Mean and standard deviation of the sample over {runs} final run{'s' if runs > 1 else ''} with the "
-        f"seeds {summary['seeds']}, {summary['n_subjects']} test patients; a single fit has no spread. The "
-        "values of every run are in the table of per-seed values below. Layer 1 is the classical PK/PD "
-        "layer against the measured points, layer 2 the layer against the truth of the simulated data "
-        "(including the extrapolation), layer 3 the checks of the model class.",
+        f"seeds {summary['seeds']}, {summary['n_subjects']} test patients; a single run has no spread. The "
+        "values of every run are in the table of per-seed values below. Layer 1 covers pharmacometrics, "
+        "layer 2 predictive accuracy and uncertainty "
+        "(including the extrapolation), layer 3 model and system diagnostics.",
         "",
         "### Layers 1 and 2, and the checks of the structure, per observable",
         "",
         *_observable_tables(summary, protocol),
-        "### Information criteria, training patients",
-        "",
-        "| parameters k | data points n_fit | patients | log-likelihood | AIC_nll | BIC_nll "
-        "| AIC_fit | BIC_fit | AIC_sd | BIC_sd |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
-        "| "
-        + " | ".join(spread(numbers.get(f"information.{key}"), spec) for key, spec in INFORMATION)
-        + " |",
-        "",
+        *_system_table(summary, protocol),
     ]
+    if "information.k" in numbers:
+        lines += [
+            "### Information criteria, training patients",
+            "",
+            "| parameters k | data points n_fit | patients | log-likelihood | AIC_nll | BIC_nll "
+            "| AIC_fit | BIC_fit | AIC_sd | BIC_sd |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+            "| "
+            + " | ".join(spread(numbers.get(f"information.{key}"), spec) for key, spec in INFORMATION)
+            + " |",
+            "",
+        ]
     if solver:
         lines += [
             "### Layer 3: solver, on the test patients",
@@ -283,7 +330,7 @@ def evaluation_lines(
     recovery = _rows(numbers, RECOVERY_ROWS)
     if recovery:
         lines += [
-            "### Layer 2: recovery of the generating parameters",
+            "### Layer 3: recovery of the generating parameters",
             "",
             "| measure | value |",
             "| --- | --- |",
@@ -307,12 +354,12 @@ def evaluation_lines(
         "",
         "### Definitions",
         "",
-        *[f"- {text}" for text in DEFINITIONS],
+        *[f"- {text}" for text in definitions(fixed, cycles)],
         *([f"- {text}" for text in SOLVER_DEFINITIONS] if solver else []),
         "",
         "### Structure of the prediction, and what is left out",
         "",
-        *[f"- {text}" for text in STRUCTURE],
+        *[f"- {text}" for text in (STRUCTURE[:1] if fixed else STRUCTURE)],
         "",
         "### What this report does not hold",
         "",

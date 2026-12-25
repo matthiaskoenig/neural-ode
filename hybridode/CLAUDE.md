@@ -48,7 +48,7 @@ uv run hybridode evaluate <run-directory>
 
 | Variant | ID (`setup.config`) | Class & summary | Status |
 | :--- | :--- | :--- | :--- |
-| **A** | `a_mechanistic` | Mechanistic ODE baseline (fitted via `tuning/fitting/`, no network) | Implemented |
+| **A** | `a_mechanistic` | Mechanistic reference, simulated forward with its known parameters (no network; optional calibration via `tuning/fitting/` with `--fit`) | Implemented |
 | **B** | `b_simple_nn` | SimpleNN-Proxy: direct MLP, pointwise $(t, u_0, p) \mapsto u(t)$ | Implemented |
 | **C** | `c_spline` | Spline-Proxy: direct MLP predicting cubic B-spline coefficients | Implemented |
 | **D** | `d_neural_ode` | NeuralODE-Proxy: autonomous Neural ODE on observables/states | Implemented |

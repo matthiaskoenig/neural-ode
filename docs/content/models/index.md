@@ -18,7 +18,7 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 
 | variant | the network replaces | network input | network output | kind | status |
 | --- | --- | --- | --- | --- | --- |
-| [A, mechanistic model](a-mechanistic.md) | nothing: the baseline everything is compared with, the published ODE model, fitted | | | published ODE model | done |
+| [A, mechanistic model](a-mechanistic.md) | nothing: the reference everything is compared with, the published ODE model, simulated with its known parameters | | | published ODE model | done |
 | [B, SimpleNN-Proxy](b-simple-nn.md) | the whole ODE system and $h$ | $t$, $u_0$, $p$ | $y(t)$ at that time | data-driven proxy, pointwise | done |
 | [C, Spline-Proxy](c-spline.md) | the whole ODE system and $h$ | $u_0$, $p$ | $y$ as a spline over the time | data-driven proxy, spline | done |
 | [D, NeuralODE-Proxy](d-neural-ode.md) | the whole ODE system and $h$ | the observables as state, $p$ ($u_0$ is the start) | derivative of the observables | neural ODE | built, trained on the small model and on apixaban |

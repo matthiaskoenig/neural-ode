@@ -5,7 +5,7 @@ study: its goal, the budget, the quantities which are sampled (`[space."<table>.
 of a network file), the quantities which are held at one value (`[fixed]`) and, where the scientific
 question is a combination of several keys (an objective is a loss and a noise model), the `[[arms]]`.
 
-The roles are separated as `04-model-tuning.md` 3.1 and 3.2 ask. The **scientific** values (a `choice` or
+The roles of the hyperparameters are kept apart. The **scientific** values (a `choice` or
 an `int` range of `[space]`, and the arms) are enumerated: every combination is one cell, in a fixed
 order. The **nuisance** quantities are sampled from one scrambled Sobol sequence, and every cell gets
 exactly that sequence, so that cells are compared at the same nuisance points. A study has
@@ -34,8 +34,8 @@ def applies_to(key: str) -> tuple[str, ...] | None:
     Each variant declares the options which only some variants read (`VariantSpec.config_keys`); a study
     of another variant which samples or fixes such an option is wrong, not merely useless.
     `network.output_scale` is the free scale of the last layer of a network without a structural anchor: the
-    hybrids F to I start from the mechanistic model with a zero last layer, a structural invariant
-    (`04-model-tuning.md` 4.4).
+    hybrids F to I start from the mechanistic model with a zero last layer, a structural invariant which
+    is not tuned.
 
     Returns:
         The ids of the variants which declare the key, or `None` if no variant declares it, which then

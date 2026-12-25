@@ -29,6 +29,7 @@ from hybridode.setup.blocks.plotting import (
     style_axis,
 )
 from hybridode.setup.config import read_learning_config
+from hybridode.tuning.learning_curve import checkpoint_losses
 from hybridode.tuning.space import applicable, read_tuning_config
 from hybridode.tuning.study import best_trial, read_study, trial_of
 
@@ -148,6 +149,24 @@ def _plot_axis(
             markersize=4,
             label="lower envelope (best trial per value)",
         )
+    if isolation and key != "arm" and done:
+        best = [
+            min((t for t in done if position(t) == at), key=lambda t: t["select_loss"])
+            for at in sorted(lowest)
+        ]
+        paired = []
+        for trial in best:
+            directory = path.parent / f"trial-{trial['trial']:03d}"
+            if (directory / "run.json").is_file() and (directory / "log.csv").is_file():
+                paired.append((position(trial), *checkpoint_losses(directory)))
+        if paired:
+            objective = axis.twinx()
+            objective.set_ylabel("training objective")
+            for idx, label, color in ((1, "train", MECHANISTIC), (2, "validation", MUTED)):
+                objective.plot(
+                    [p[0] for p in paired], [p[idx] for p in paired], color=color, marker=".", label=label
+                )
+            objective.legend(loc="lower right", fontsize=6)
     if band is not None:
         mean, std, seeds = band
         axis.axhspan(
@@ -315,13 +334,17 @@ def _plot_noise(path: Path, directory: Path, study: dict) -> list[Path]:
                 data = models[0][1][name][f"{part}_data"]
                 if data > 0:
                     axis.axhline(data, color=MECHANISTIC, linewidth=1.2)
+                else:
+                    axis.text(
+                        0.02, 0.93, "noise of the data: 0", transform=axis.transAxes, va="top", fontsize=7
+                    )
                 axis.set_yscale("log")
                 axis.yaxis.set_minor_formatter(NullFormatter())
                 axis.xaxis.set_major_locator(MaxNLocator(integer=True))
                 axis.set_title(f"{name}: {part}", fontsize=8, color=INK, loc="left")
                 if row == len(rows) - 1:
                     axis.set_xlabel("trial", fontsize=8, color=INK)
-        figure.suptitle("orange: noise of the data", fontsize=8, color=MUTED, x=0.01, ha="left")
+        figure.suptitle("Data noise (orange for positive values)", fontsize=8, color=MUTED, x=0.01, ha="left")
         target = page_path(path, page)
         save_figure(figure, target)
         written.append(target)

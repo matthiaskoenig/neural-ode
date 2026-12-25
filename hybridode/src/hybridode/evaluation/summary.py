@@ -75,7 +75,8 @@ def summarize(directories: list[Path]) -> dict:
     Returns:
         `seeds`, `runs`, `n_subjects` of the test patients, `observables`: for every observable and
         every measure the `mean`, `std` (of the sample), `min` and `max` over the runs and the `values` of
-        the runs in the order of `seeds`, and `evaluation`:
+        the runs in the order of `seeds`, `system`: the same for the measures of the system as a whole
+        (empty where the data file states none), and `evaluation`:
         the same for every number which `evaluate` added next to them (the measures on the training and
         validation patients, the information criteria, the solver and the cost), by its path such as
         `train.observables.C.rmse_data` or `runtime.gradient_seconds_per_batch`.
@@ -103,10 +104,12 @@ def summarize(directories: list[Path]) -> dict:
         metrics.append(record[TEST])
         evaluations.append(record.get("evaluation", {}))
     result: dict = {
+        "noise_free": bool(evaluations[0].get("noise_free")),
         "seeds": seeds,
         "runs": len(directories),
         "n_subjects": metrics[0]["n_subjects"],
         "observables": {},
+        "system": _spread_by_path([run.get("system", {}) or {} for run in metrics]),
         "evaluation": _spread_by_path(evaluations),
     }
     for name in metrics[0]["observables"]:

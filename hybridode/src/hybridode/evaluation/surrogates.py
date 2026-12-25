@@ -1,8 +1,8 @@
 """The checks of a surrogate against the mechanistic model it approximates: its speed and its physics.
 
 A surrogate (B to E) is only worth having if it is faster than the mechanistic simulation it replaces, and
-only usable where it does not break what the mechanistic model cannot break. `05-evaluation.md` 3.2 asks for
-the time of a prediction per patient next to that of the mechanistic model on the same device and batch,
+only usable where it does not break what the mechanistic model cannot break. Both are measured: the
+time of a prediction per patient next to that of the mechanistic model on the same device and batch,
 and for the share of predictions which are physically impossible: a negative concentration, a drug before
 the dose, a cumulative amount which falls, and an amount which does not add up to the dose (the mass
 balance, for data files which state one in `[balance]`). Zero violations is a result; a count above zero

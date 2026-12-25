@@ -1,9 +1,9 @@
 """The initial value of D and E, and what their right-hand side sees.
 
-The initial value of a trajectory is known (02-model_setup.md 1.2): an observable whose initial value
+The initial value of a trajectory is known: an observable whose initial value
 varies reads it from the inputs, the others have one reference value, which is the exact initial value of
-the simulation where the whole vector is observed and the mean of the measurements where it is projected
-(03-model_data.md 1.3.1). The right-hand side sees the state and the varying parameters, not the initial
+the simulation where the whole vector is observed and the mean of the measurements where it is projected.
+The right-hand side sees the state and the varying parameters, not the initial
 value. What decides is `SyntheticData`, never the variant.
 """
 

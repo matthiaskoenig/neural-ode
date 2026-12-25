@@ -68,9 +68,9 @@ def test_absorption_data() -> None:
 
 
 def test_the_cases_follow_the_data_chapter() -> None:
-    """The three systems have the sizes, times and ranges of Tables 3.4 to 3.12 of `03-model_data.md`."""
+    """The three systems have the sizes, times and ranges the thesis specifies."""
     lv = read_data_config(DATA / "lotka_volterra.toml")
-    assert (lv.n_subjects, len(lv.times), lv.times[-1], lv.missing_fraction) == (512, 21, 5.0, 0.0)
+    assert (lv.n_subjects, len(lv.times), lv.times[-1], lv.missing_fraction) == (512, 81, 20.0, 0.0)
     assert lv.input_names == ("y1", "y2") and tuple(lv.parameters) == ("alpha", "beta", "gamma", "delta")
     assert with_vary_parameters(lv, True).input_names == ("y1", "y2", "alpha", "beta", "gamma", "delta")
     assert (lv.initial["y1"].low, lv.initial["y1"].high) == (0.2, 5.0)
@@ -321,7 +321,7 @@ def _without_select(path: Path) -> Path:
 
 
 def test_the_network_file_is_a_smooth_network_with_the_mean_squared_error() -> None:
-    """The one starting configuration (04-model-tuning.md, 2.1): silu, mse, the checkpoint chosen by mse."""
+    """The one starting configuration of every network: silu, mse, the checkpoint chosen by mse."""
     training = read_learning_config(NETWORKS / "network.toml").training
     assert read_learning_config(NETWORKS / "network.toml").network.activation == "silu"
     assert (training.loss, training.select) == ("mse", "mse")

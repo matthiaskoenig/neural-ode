@@ -21,7 +21,6 @@ from hybridode.evaluation.fit_metrics import fit_tables
 from hybridode.evaluation.fit_plots import (
     plot_bland_altman,
     plot_curve_grid,
-    plot_each_mapping,
     plot_goodness_of_fit,
     plot_residual_boxplot,
     select_runs,
@@ -312,7 +311,6 @@ def test_figures_are_written(setup, objective, predictor, fitted, tmp_path: Path
     plot_bland_altman(tmp_path / "ba.png", data, prediction, tables, "t")
     plot_residual_boxplot(tmp_path / "box.png", data, prediction, "t")
     plot_curve_grid(tmp_path / "curves.png", data, prediction, select_runs(data, 3), "t")
-    assert plot_each_mapping(tmp_path / "each", data, prediction) == len(data.mappings)
     plot_traces(tmp_path / "traces.png", fitted, "t")
     plot_waterfall(tmp_path / "waterfall.png", fitted, "t")
     plot_cost_bar(tmp_path / "cost.png", data, prediction, "t")
@@ -341,7 +339,7 @@ def test_variant_a_is_fitted_into_a_run(
 ) -> None:
     """`--variant a_mechanistic`: a run directory with the record of the other variants, and the decision."""
     arguments = ["train", str(small_data), "--variant", "a_mechanistic"]
-    main([*arguments, "--starts", "2", "--iterations", "30"])
+    main([*arguments, "--fit", "--starts", "2", "--iterations", "30"])
     assert '"holds"' in capsys.readouterr().out
     # A has no network: no network file is asked for, none is written, and the folder has no network in it
     (run,) = (runs / "absorption" / "a_mechanistic").iterdir()

@@ -142,7 +142,7 @@ class LatentODE(PredictorBase):
         decoded start at the initial value (the reference), added to the loss. It exists only where the
         latent start is the one trained vector `z0` of all patients, whose initial value is the same
         (`encoder is None`); with an encoder the start follows the initial value of each patient and
-        there is no such penalty (`02-model_setup.md` 2.5): the result is zero.
+        there is no such penalty: the result is zero.
         """
         if self.encoder is not None:
             return jnp.zeros(())

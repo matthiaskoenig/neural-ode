@@ -308,7 +308,7 @@ def _draw_curve(axis, data: FitData, prediction: np.ndarray, curve: int, alpha: 
 
 
 def _legend_names(data: FitData) -> list[str]:
-    third = "values without noise" if data.simulated else "published prediction"
+    third = "ground truth (mechanistic ODE)" if data.simulated else "published prediction"
     return ["measurements", "prediction", third]
 
 
@@ -388,7 +388,7 @@ def plot_time_courses(
     """The measurements before any model: a panel per simulation with all its observables over the time.
 
     Points are the measurements, with their standard deviation where a study gives one. The line of
-    simulated data is the truth, the values without noise. The truth of a study is not known: there a thin
+    simulated data is the mechanistic ground truth. The truth of a study is not known: there a thin
     dashed line joins the measurements, to guide the eye only. An observable keeps its colour in every
     panel, and one which a simulation does not measure is absent from it.
 
@@ -422,7 +422,11 @@ def plot_time_courses(
                     bbox_to_anchor=(0.5, -0.16),
                 )
         axes[0].set_ylabel("value / maximum" if normalize else "value", fontsize=8, color=INK)
-        line = "line: values without noise" if data.simulated else "dashed line: joins the measurements"
+        line = (
+            "line: ground truth (mechanistic ODE)"
+            if data.simulated
+            else "dashed line: joins the measurements"
+        )
         figure.suptitle(f"{title}\npoints: measurements, {line}", fontsize=9, color=INK, x=0.01, ha="left")
         save_figure(figure, page_path(path, page))
 
@@ -458,41 +462,3 @@ def _draw_observable(axis, data: FitData, curves: np.ndarray, color: str, name: 
         style = {"linewidth": 1.8} if data.simulated else {"linewidth": 0.8, "linestyle": "--"}
         axis.plot(time, line[rows] / scale, color=color, label=label, zorder=3, **style)
         label = "_nolegend_"
-
-
-def plot_each_mapping(directory: Path, data: FitData, prediction: np.ndarray) -> int:
-    """One file per mapping in `directory`, named by the mapping, as the report of 0.7.0 has them.
-
-    A mapping is the series of a study or the observable of a dose group: its curves are drawn in one
-    axis, the more transparent the more there are. The study or the dose group is in the title and the
-    file name, so that a figure can be traced back.
-
-    Returns:
-        The number of files written, which is the number of mappings with a curve.
-    """
-    written = 0
-    for mapping, name in enumerate(data.mappings):
-        curves = np.flatnonzero(data.curve_mapping == mapping)
-        if not len(curves):
-            continue
-        figure = Figure(figsize=(4.6, 3.4), layout="constrained")
-        axis = figure.subplots()
-        alpha = float(np.clip(6 / len(curves), 0.15, 1.0))
-        handles = []
-        for curve in curves:
-            handles = _draw_curve(axis, data, prediction, int(curve), alpha)
-        label = data.labels[int(data.mapping_label[mapping])]
-        axis.set(xlabel="time", title=f"{label}: {name} ({len(curves)} curves)")
-        axis.title.set(fontsize=8, color=INK)
-        figure.legend(
-            handles,
-            _legend_names(data)[: len(handles)],
-            loc="outside lower center",
-            ncols=3,
-            frameon=False,
-            fontsize=7,
-        )
-        safe = "".join(ch if ch.isalnum() or ch in "-_." else "_" for ch in f"{label}--{name}")
-        save_figure(figure, directory / f"{written:03d}-{safe}.png")
-        written += 1
-    return written

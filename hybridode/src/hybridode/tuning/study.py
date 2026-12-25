@@ -185,8 +185,7 @@ def envelope(study: dict) -> list[dict]:
     """The best trial of every scientific cell: the lower envelope which compares the scientific values.
 
     The mean over the nuisance values would penalize a setting whose nuisance space is harder to hit; the best
-    trial of the cell is what the setting can do when its nuisance quantities are tuned
-    (`04-model-tuning.md` 3.3).
+    trial of the cell is what the setting can do when its nuisance quantities are tuned for it.
 
     Returns:
         One entry per cell, in the order of the study: `cell`, `arm`, `values` (its scientific values),
@@ -211,7 +210,7 @@ def numerics_choice(study: dict, consistency: float) -> list[dict]:
     """The solver settings of a numerics study, each with its self-consistency and cost, and the chosen one.
 
     The setting is decided by self-consistency against a solve at a tenth of the tolerances at a tolerable
-    number of steps, not by the lowest validation loss (`04-model-tuning.md` 4.1): a loose solver can
+    number of steps, not by the lowest validation loss: a loose solver can
     lower the loss by changing what the model is. A cell is consistent if the median over its finished
     trials of the largest difference is at most `consistency`; the chosen cell is the consistent one with
     the fewest solver steps, the median over its trials of the mean steps of a patient.

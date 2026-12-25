@@ -201,7 +201,7 @@ def test_mean_squared_log_error() -> None:
 
 
 def test_the_logarithmic_loss_is_a_loss_of_the_objective_and_has_a_label() -> None:
-    """`mse_log` is a loss of the thesis (`02-model_setup.md` Table 2.1): config, objective, figure."""
+    """`mse_log` is a loss of the thesis: config, objective, figure."""
     from hybridode.setup.config import LOSSES
     from hybridode.setup.variants.base import PredictorBase, TrainedModel
     from hybridode.tuning.diagnostics import LOSS_LABELS

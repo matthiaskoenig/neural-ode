@@ -2,33 +2,34 @@
 # the small complete test bench of the thesis: two states, known truth, a few seconds per run.
 # The same code as `apixaban.toml`, no download.
 #
-# The data of the case (03-model_data.md, Tables 3.4 to 3.6): M = 512 trajectories over [0, 5] at 21
+# The data of the case: M = 512 trajectories over [0, 20] at 81
 # times. Both initial values vary between the trajectories. Both states are observed, so `observed =
 # "projected"` is the same as `full`. `regime` chooses `noise_free` (no noise) or `noisy` (additive noise,
 # a = 0.10 as in the paper which introduces the case, npj Systems Biology and Applications 10:139); the
-# time is in years. `vary_parameters` chooses what the four rates are: `false` keeps them at their value
-# in the model, the same for every trajectory, which the mechanistic model reconstructs; `true` samples
-# them from their distribution as known inputs of every model, which the mechanistic model then does not fit.
+# time is dimensionless. `vary_parameters` chooses what the four rates are: `false` keeps them at their value
+# in the model, the same for every trajectory, used directly for reference simulation; `true` samples
+# them from their distribution as known inputs of every model.
 
 name = "lotka_volterra"
 seed = 0
 regime = "noisy"  # noise_free, noisy or studies
 observed = "full"  # full or projected
-vary_parameters = false  # whether the parameters differ between the trajectories (known inputs), or are fitted
+vary_parameters = false  # whether the parameters differ between the trajectories (known inputs), or stay fixed
 
 [model]
 path = "../../docs/content/examples/lotka_volterra.xml"  # relative to this file
 
 [simulation]
-times = { start = 0, stop = 5, step = 0.25 }  # 21 sampling times as in the paper
+solver = "tsit5"
+times = { start = 0, stop = 20, step = 0.25 }  # 81 sampling times to resolve several cycles
 batch_size = 64
 
-# The numerics of every model which solves the ODE, the mechanistic model (fit and prediction) and the
-# networks of the variants D and E alike, so that they solve the same model with the same tolerances. The
-# data themselves are generated with `rtol` and `atol` of [simulation], 1e-8 and 1e-10 by default.
+# Prediction tolerances apply to A and trained ODEs. Generation uses independent
+# settings under [simulation] (default rtol 1e-8, atol 1e-10).
 [numerics]
-rtol = 1e-4  # relative tolerance of the solver
-atol = 1e-6  # absolute tolerance of the solver
+mechanistic_solver = "tsit5"
+rtol = 1e-6  # relative tolerance of the solver
+atol = 1e-8  # absolute tolerance of the solver
 max_steps = 4096  # solver steps of one curve
 
 [initial.y1]  # prey, initial value
@@ -103,3 +104,35 @@ seed = 0  # of the random split by patient
 # the strategy of the fit of the mechanistic model: all four rates against all curves at once
 [fit]
 strategy = "global"
+
+# What the shape of a curve is measured by: `oscillation` (the cycles of a periodic system) instead of the
+# PK endpoints, the pair of observables whose cycles are paired for the phase lag (the leading one first),
+# and the conserved quantity of the system, as the sum of its terms. The code states none of it: every
+# coefficient is a number or the name of a parameter or covariate of this file.
+[evaluation]
+curve_metrics = "oscillation"
+cycle_pair = ["y1", "y2"]  # prey leads, predator follows
+
+# V = gamma*y1 - delta*ln(y1) + beta*y2 - alpha*ln(y2), constant along every exact orbit
+[evaluation.invariant]
+name = "V"
+
+[[evaluation.invariant.terms]]
+observable = "y1"
+coefficient = "gamma"
+
+[[evaluation.invariant.terms]]
+observable = "y1"
+coefficient = "delta"
+transform = "log"
+weight = -1.0
+
+[[evaluation.invariant.terms]]
+observable = "y2"
+coefficient = "beta"
+
+[[evaluation.invariant.terms]]
+observable = "y2"
+coefficient = "alpha"
+transform = "log"
+weight = -1.0

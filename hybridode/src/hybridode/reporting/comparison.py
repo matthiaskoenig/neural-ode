@@ -1,4 +1,4 @@
-"""The Cross-Variant Comparison Report (`06-report.md` 2): two comparisons against variant A, never one list.
+"""The Cross-Variant Comparison Report: two comparisons against variant A, never one list.
 
 The surrogates B to E are compared with A as the reference they approximate; the hybrids F to I will be
 compared with the refitted A as the baseline they must beat, which is a second section of the same report,
@@ -67,13 +67,13 @@ def _cost_table(documents: list[dict]) -> list[str]:
         rows.append(
             [
                 d["variant"],
-                spread(numbers.get("information.k"), "d"),
+                spread(numbers.get("information.model_parameters"), "d"),
                 number(None if predict is None else 1000 * predict["mean"], ".3g"),
                 spread(speedup, ".3g") if d["variant"] != MECHANISTIC else "reference",
                 number(sum(seconds) / len(seconds) if seconds else None, ".3g"),
                 spread(numbers.get("solver.evaluations.forward.mean"), ".0f"),
                 (
-                    "fitted, not tuned"
+                    ("fitted, not tuned" if numbers.get("information.k") else "fixed reference")
                     if d["variant"] == MECHANISTIC
                     else f"{spent['trials']} trials, {spent['seconds'] / 60:.1f} min"
                     + (", less tuned" if d["status"]["less_tuned"] else "")
@@ -165,7 +165,7 @@ def write_comparison(reports: list[Path], directory: Path | None = None) -> Path
         "in every variant; the value of each run is behind the link in the last column; the "
         "spread holds the training seed only",
         "- there is no single ranking: the surrogates are compared with A as the reference they approximate, "
-        "the hybrids F to I will be compared with the refitted A as the baseline they must improve on",
+        "a claim about recalibration requires a matched refit of A",
     ]
     if left_out:
         lines.append(
@@ -193,10 +193,10 @@ def write_comparison(reports: list[Path], directory: Path | None = None) -> Path
         "### Verdicts on the claims",
         "",
         *_verdicts(surrogates),
-        "## 2. Mechanistic-neural hybrids F to I against the refitted A",
+        "## 2. Mechanistic-neural hybrids F to I",
         "",
-        "Role of A: the parametric baseline the hybrid must match or improve on, refitted on the same split "
-        "(never the unfitted nominal parameters). The question: does the learned part recover missing "
+        "A comparison against recalibration requires a matched mechanistic fit. "
+        "Does the learned part recover missing "
         "dynamics and improve held-out predictions (RQ1, RQ3, RQ4). The primary pair is the error and skill "
         "per observable with the plausibility of the learned term, the recovery rate Q and the "
         "identifiability; the structural gates are plausibility, recovery, identifiability and the export "

@@ -9,7 +9,6 @@ import numpy as np
 import pytest
 from matplotlib.collections import LineCollection, PathCollection
 from matplotlib.figure import Figure
-from matplotlib.image import imread
 
 from hybridode.data.config import DataConfig
 from hybridode.data.dataset import SyntheticData
@@ -18,7 +17,6 @@ from hybridode.data.studies import StudiesConfig, load_studies, read_studies_con
 from hybridode.evaluation.fit_metrics import agreement, fit_tables
 from hybridode.evaluation.fit_plots import (
     plot_curve_grid,
-    plot_each_mapping,
     plot_time_courses,
     runs_with_most_observables,
     select_runs,
@@ -231,21 +229,6 @@ def test_a_run_without_a_curve_of_an_observable_leaves_the_cell_empty(
     figure = drawn["c.png"]
     empty = [axis.get_ylabel() for axis in figure.axes if not (axis.lines or axis.collections)]
     assert empty == [many.observables[3]]
-
-
-def test_one_figure_is_written_per_mapping(many: FitData, tmp_path: Path, drawn: dict[str, Figure]) -> None:
-    count = plot_each_mapping(tmp_path, many, np.asarray(many.value))
-    files = sorted(tmp_path.glob("*.png"))
-    assert count == len(files) == len(set(many.curve_mapping)) == len(many.mappings)
-    assert imread(files[0]).shape[0] > 100 and files[0].name.startswith("000-")
-    for number, mapping in enumerate(many.mappings):
-        curves = np.flatnonzero(many.curve_mapping == number)
-        label = many.labels[int(many.mapping_label[number])]
-        (axis,) = drawn[next(f.name for f in files if f.name.startswith(f"{number:03d}-"))].axes
-        # the dose group or study and the mapping are in the title, and every curve of it is in the axis
-        assert label in axis.get_title() and mapping in axis.get_title()
-        assert f"({len(curves)} curves)" in axis.get_title()
-        assert len([line for line in axis.lines if line.get_linewidth() == 1.8]) == len(curves)
 
 
 def test_the_curve_figure_of_fifty_six_observables_is_on_three_pages(

@@ -86,7 +86,19 @@ def _final_runs(
 
 
 def _fit_a(small_data: Path, runs: Path) -> Path:
-    main(["train", str(small_data), "--variant", "a_mechanistic", "--starts", "2", "--iterations", "30"])
+    main(
+        [
+            "train",
+            str(small_data),
+            "--variant",
+            "a_mechanistic",
+            "--fit",
+            "--starts",
+            "2",
+            "--iterations",
+            "30",
+        ]
+    )
     (run,) = (runs / "absorption" / "a_mechanistic").iterdir()
     evaluate(run)
     return run
@@ -227,7 +239,7 @@ def test_report_of_the_fitted_mechanistic_model(small_data: Path, runs: Path, tm
     for heading in SECTIONS:
         assert heading in text
     assert "fitted, not trained" in text and "strategy `sequential`" in text
-    assert "### Layer 2: recovery of the generating parameters" in text
+    assert "### Layer 3: recovery of the generating parameters" in text
     assert "Recovers the mechanistic parameters" in text and "less tuned" not in text
     assert "seeds [0]" in text or "the seeds [" in text
     document = json.loads(report.with_suffix(".json").read_text())
@@ -263,7 +275,7 @@ def test_the_claim_verdicts_follow_the_thresholds_of_the_protocol() -> None:
 
     good = {c.claim: c.verdict for c in assess("d_neural_ode", summary(limit / 2, 5.0, 0.0, 0.05), protocol)}
     assert good["Reproduces the mechanistic system"] == SUPPORTED
-    assert good["Accelerates the simulation"] == SUPPORTED
+    assert good["Accelerates the simulation"] == NOT_ASSESSABLE
     assert good["Respects the physical structure"] == SUPPORTED
     assert good["Independent of the solver"] == SUPPORTED
     assert good["Extrapolates beyond the sampling window"] == SUPPORTED
@@ -271,7 +283,7 @@ def test_the_claim_verdicts_follow_the_thresholds_of_the_protocol() -> None:
     assert good["Fits the partially observed output vector"] == NOT_ASSESSABLE  # the data are fully observed
     bad = {c.claim: c.verdict for c in assess("b_simple_nn", summary(limit * 2, 0.5, 0.3, 1.0), protocol)}
     assert bad["Reproduces the mechanistic system"] == NOT_SUPPORTED
-    assert bad["Accelerates the simulation"] == NOT_SUPPORTED
+    assert bad["Accelerates the simulation"] == NOT_ASSESSABLE
     assert bad["Respects the physical structure"] == NOT_SUPPORTED
     assert bad["Extrapolates beyond the sampling window"] == NOT_SUPPORTED
     assert "Independent of the solver" not in bad  # B has no solver
@@ -342,7 +354,7 @@ def test_comparison_of_the_variants_against_a(
     text = comparison.read_text()
     assert comparison.parent == folder and comparison.name.startswith(f"{small_config.name}--comparison--")
     assert "## 1. Purely data-driven surrogates B to E against A" in text
-    assert "## 2. Mechanistic-neural hybrids F to I against the refitted A" in text
+    assert "## 2. Mechanistic-neural hybrids F to I" in text
     # A first, then the surrogates; C is a demonstration and is left out and named
     accuracy = text.split("### Accuracy per observable")[1].split("### Complexity")[0]
     assert accuracy.index("a_mechanistic") < accuracy.index("b_simple_nn") and "c_spline" not in accuracy

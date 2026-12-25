@@ -6,73 +6,12 @@ printed beside them, and states which parts of the evaluation protocol it does n
 """
 
 from hybridode.data.dataset import SPLITS
-from hybridode.evaluation.protocol import Protocol, default_protocol
-
-#: layer of the protocol, label, key path in the metrics of an observable, format. Layer 1 is the classical
-#: PK/PD layer against the measured points, layer 2 the truth of simulated data, layer 3 the add-ons
-Row = tuple[int, str, tuple[str, ...], str]
-
-_HEAD: tuple[Row, ...] = (
-    (1, "RMSE against the data", ("rmse_data",), ".4g"),
-    (1, "MAE against the data", ("mae_data",), ".4g"),
-    (1, "geometric mean fold error, GMFE (spread)", ("fold", "gmfe"), ".3f"),
-    (1, "average fold error, AFE (bias)", ("fold", "afe"), ".3f"),
-)
-_MIDDLE: tuple[Row, ...] = (
-    (1, "RMSE of the logarithms", ("fold", "log_rmse"), ".4g"),
-    (1, "normalized absolute error", ("fold", "nae"), ".4g"),
-    (1, "measurements in the fold errors", ("fold", "n"), "d"),
-)
-_TAIL: tuple[Row, ...] = (
-    (1, "relative error of the AUC", ("auc_rel_error",), ".4g"),
-    (1, "relative error of Cmax", ("cmax_rel_error",), ".4g"),
-    (1, "error of tmax, in the units of the time", ("tmax_error",), ".4g"),
-    (2, "RMSE against the data, generating model (noise floor)", ("rmse_data_oracle",), ".4g"),
-    (2, "skill against the generating model, on the data error", ("skill_data",), ".3f"),
-    (2, "RMSE against the truth, measured points", ("rmse_truth",), ".4g"),
-    (2, "standard deviation of the truth in the population", ("truth_std",), ".4g"),
-    (2, "normalized RMSE against the truth, measured points", ("nrmse_truth",), ".4g"),
-    (2, "R2 against the truth, measured points", ("r2_truth",), ".5f"),
-    (2, "MAE against the truth, measured points", ("mae_truth",), ".4g"),
-    (2, "RMSE of the curve against the truth, all sampling times", ("rmse_curve",), ".4g"),
-    (2, "normalized RMSE of the curve against the truth", ("nrmse_curve",), ".4g"),
-    (2, "R2 of the curve against the truth", ("r2_curve",), ".5f"),
-    (2, "MAE of the curve against the truth", ("mae_curve",), ".4g"),
-    (2, "RMSE beyond the sampling window against the truth", ("rmse_extrap",), ".4g"),
-    (2, "normalized RMSE beyond the sampling window", ("nrmse_extrap",), ".4g"),
-    (3, "negative log-likelihood per measurement", ("nll",), ".4f"),
-    (3, "share of negative predictions", ("negative_share",), ".4g"),
-    (3, "share of patients with a prediction above the floor at the dose", ("before_dose_share",), ".4g"),
-    (3, "share of patients whose cumulative amount decreases", ("decrease_share",), ".4g"),
-)
-
-#: the rows against the fitted mechanistic model (variant A), which only the other variants have
-_MECHANISTIC: tuple[Row, ...] = (
-    (2, "RMSE against the truth, fitted mechanistic model (A)", ("rmse_truth_mechanistic",), ".4g"),
-    (2, "skill against the fitted mechanistic model (A), on the truth", ("skill_truth_mechanistic",), ".3f"),
-)
+from hybridode.evaluation.protocol import DOMAINS, Metric, Protocol, default_protocol
 
 
-def rows(protocol: Protocol) -> tuple[Row, ...]:
-    """The rows of the report with the thresholds of the protocol: the shares within a fold and a width."""
-    folds = tuple(
-        (1, f"share within {factor:g}-fold", ("fold", f"within_{factor:g}"), ".3f")
-        for factor in protocol.layer1.fold_factors
-    )
-    widths = tuple(
-        (
-            1,
-            f"share within {width:g} standard deviation{'' if width == 1 else 's'}",
-            (f"coverage_{width:g}sd",),
-            ".3f",
-        )
-        for width in protocol.layer1.coverage_sd
-    )
-    tail = list(_TAIL)
-    if "mechanistic" in protocol.layer2.skill_references:
-        at = next(i for i, row in enumerate(tail) if row[2] == ("skill_data",)) + 1
-        tail[at:at] = _MECHANISTIC
-    return (*_HEAD, *folds, *_MIDDLE, *widths, *tail)
+def rows(protocol: Protocol, noise_free: bool = False, scope: str = "observable") -> tuple[Metric, ...]:
+    """The rows of the evaluation matrix of the protocol which apply (`Protocol.rows`)."""
+    return protocol.rows(noise_free, scope)
 
 
 SOLVER_DEFINITIONS = (
@@ -89,13 +28,19 @@ SOLVER_DEFINITIONS = (
     "reported where the device reports it; the CPU does not.",
 )
 
+#: the column `reference / domain` of every table: what the prediction is compared with, and where in time
+DOMAIN_LEGEND = (
+    "Layer 1 covers pharmacometrics, layer 2 predictive accuracy and uncertainty, layer 3 system and model "
+    "diagnostics. The column `reference / domain` names what the prediction is compared with and where it "
+    "is evaluated: " + ", ".join(f"`{key}` {text}" for key, text in DOMAINS.items()) + ". Identical "
+    "noise-free results are shown once. Skill is undefined for baseline RMSE at or below 1e-12."
+)
+
 DEFINITIONS = (
-    "Only measured points are evaluated: RMSE and MAE against the data, and against the truth (the simulated "
-    "values without noise) of layer 2, use the measurements which exist. The error of the curve against the "
-    "truth is the one exception and is named as such: it uses all sampling times of the synthetic data, also "
-    "those where nothing was measured, and checks the curve between them. The noise is a lower bound "
-    "of the error against the data. Layer 1 is the classical PK/PD measures against the measured points, "
-    "layer 2 the truth of simulated data, layer 3 the add-ons of the model class.",
+    DOMAIN_LEGEND,
+    "The error between the sampling times is the RMSE against the truth on a dense grid inside the window: "
+    "every gap of the sampling grid is split into the parts of `[layer2] dense_subdivisions` and only the "
+    "new interior points count. It says what a model does where no measurement holds it.",
     "The error beyond the sampling window is the RMSE against the truth at equally spaced times after the "
     "last sampling time (the end of `[extrapolation] stop` of the data file, by default the window length "
     "again), the model predicting window and horizon in one go. The spline (C) is defined on the window "
@@ -125,13 +70,23 @@ DEFINITIONS = (
     "The average fold error AFE is `exp(mean(ln(prediction / measurement)))`, the bias (below one the model "
     "underpredicts), the geometric mean fold error GMFE `exp(mean(|ln(prediction / measurement)|))`, the "
     "spread (at least one), the normalized absolute error the mean of "
-    "`|prediction - measurement| / measurement`.",
+    "`|prediction - measurement| / measurement`. The fold errors of the tables of the fit "
+    "(`metrics.tsv` and its two companions) are filtered differently on purpose: there every point with a "
+    "positive measurement and a positive prediction counts, without a floor and without clipping, as the "
+    "published fit of the mechanistic model reports them. The two numbers are therefore not the same where "
+    "measurements lie below the floor.",
     "The shares within a standard deviation use `sigma = additive + proportional * |prediction|` of the "
     "error model fitted to the training patients (below); under the true error model they are 0.68 and 0.95. "
     "They say nothing about the shape of a profile, because the points of one patient are not independent.",
+)
+
+PK_DEFINITION = (
     "AUC is the trapezoidal area over the sampling window, Cmax the largest value and tmax its time, on the "
     "sampling times, for the prediction and for the truth; the errors are means over the patients, relative "
     "for AUC and Cmax and absolute for tmax. The resolution of tmax is the grid.",
+)
+
+INFORMATION_DEFINITION = (
     "The negative log-likelihood per measurement and AIC_nll and BIC_nll use the error model fitted to "
     "the training residuals with the predictions held fixed, for every model the same kind of likelihood "
     "whatever the loss was; their parameter count is the trainable weights plus two parameters of the "
@@ -143,6 +98,33 @@ DEFINITIONS = (
     "information in the data and the BIC penalty with it. AIC and BIC are reported and never used to "
     "choose.",
 )
+
+
+def definitions(fixed: bool, cycles: bool) -> tuple[str, ...]:
+    """Describe only the applicable curve endpoints and parameter estimates."""
+    curve = (
+        (
+            "Interior peaks require 5% prominence relative to the true range and two samples separation. "
+            "Plateaus use their middle sample rounded down. Periods require at least two peaks. "
+            "The phase lag pairs each cycle of the leading observable of the data file with the first peak "
+            "of the following one before the next cycle begins. The invariant is the sum of the terms the "
+            "data file states; its drift and its deviation compare it with its predicted and with its true "
+            "initial value, respectively. "
+            "Median absolute errors over time are summarized across valid trajectories. "
+            "Maxima include every valid time point.",
+        )
+        if cycles
+        else PK_DEFINITION
+    )
+    if fixed:
+        return (
+            DOMAIN_LEGEND,
+            "The reference uses the generating parameters and configured measurement noise. "
+            "Deterministic observations have no predictive interval.",
+            *curve,
+        )
+    return (*DEFINITIONS, *curve, *INFORMATION_DEFINITION)
+
 
 STRUCTURE = (
     "The checks of the structure are counts of what nothing in a surrogate forbids, and a count of zero is a "
@@ -168,7 +150,7 @@ STRUCTURE = (
 )
 
 NOT_PRODUCED = (
-    "Not applicable by the specification (`05-evaluation.md` 2.3): the visual predictive check and NPDE, "
+    "Not applicable by the specification: the visual predictive check and NPDE, "
     "which need a population model with random effects, and the structural part of the uncertainty, which "
     "no single-model method holds (side by side comparison of the variants is its proxy). Where a check "
     "needs a statement of the data file, an empty or `not applicable` cell says it has none: the mass "
@@ -195,6 +177,32 @@ def _empty(value: float | None) -> bool:
 
 def _cell(value: float | None, spec: str) -> str:
     return "" if _empty(value) else format(value, spec)
+
+
+def _system_table(
+    splits: dict[str, dict], parts: list[str], heads: list[str], protocol: Protocol, noise_free: bool
+) -> list[str]:
+    """The table of the measures of the system as a whole, empty where the system states none."""
+    body = []
+    for metric in rows(protocol, noise_free, scope="system"):
+        values = [_get(splits[part].get("system", {}), metric.path) for part in parts]
+        if all(_empty(value) for value in values):
+            continue
+        body.append(
+            f"| {metric.layer} | {metric.label} | {metric.cell} | "
+            + " | ".join(_cell(value, metric.format) for value in values)
+            + " |"
+        )
+    if not body:
+        return []
+    return [
+        "## The system as a whole",
+        "",
+        "| layer | measure | reference / domain | " + " | ".join(heads) + " |",
+        "| --- | --- | --- |" + " --- |" * len(parts),
+        *body,
+        "",
+    ]
 
 
 def _information_lines(information: dict) -> list[str]:
@@ -360,40 +368,53 @@ def render_report(
     """
     protocol = default_protocol() if protocol is None else protocol
     lines = [f"# {title}", "", *header, ""]
-    lines += [
-        "The training patients fit the weights, the validation patients chose the setting and the checkpoint,"
-        " so both are optimistic; the test patients took part in no decision.",
-        "",
-    ]
+    noise_free = bool(information.get("noise_free"))
+    fixed = "model_parameters" in information and "k" not in information
+    cycles = any("period_valid" in entries for entries in next(iter(splits.values()))["observables"].values())
+    lines += (
+        ["The reference uses known parameters on every split.", ""]
+        if fixed
+        else [
+            "Training estimates the weights and validation selects the setting and checkpoint,"
+            " so both are optimistic; the test patients took part in no decision.",
+            "",
+        ]
+    )
     parts = [part for part in SPLITS if part in splits]
     heads = [f"{part} (optimistic)" if splits[part].get("optimistic") else part for part in parts]
     for name in splits[parts[0]]["observables"]:
         lines += [
             f"## {name}",
             "",
-            "| layer | measure | " + " | ".join(heads) + " |",
-            "| --- | --- |" + " --- |" * len(parts),
+            "| layer | measure | reference / domain | " + " | ".join(heads) + " |",
+            "| --- | --- | --- |" + " --- |" * len(parts),
         ]
-        for layer, label, path, spec in rows(protocol):
-            values = [_get(splits[part]["observables"][name], path) for part in parts]
+        for metric in rows(protocol, noise_free):
+            values = [_get(splits[part]["observables"][name], metric.path) for part in parts]
             if all(_empty(value) for value in values):
                 continue
             lines.append(
-                f"| {layer} | {label} | " + " | ".join(_cell(value, spec) for value in values) + " |"
+                f"| {metric.layer} | {metric.label} | {metric.cell} | "
+                + " | ".join(_cell(value, metric.format) for value in values)
+                + " |"
             )
         lines.append("")
+    lines += _system_table(splits, parts, heads, protocol, noise_free)
+    if "k" in information:
+        lines += [
+            "## Information criteria, training patients",
+            "",
+            "| parameters k | data points n_fit | patients | log-likelihood |",
+            "| --- | --- | --- | --- |",
+            f"| {information['k']} | {information['n_fit']} | {information['n_subjects']} | "
+            f"{information['log_likelihood']:.1f} |",
+            "",
+            "| version | AIC | BIC |",
+            "| --- | --- | --- |",
+            *_information_lines(information),
+            "",
+        ]
     lines += [
-        "## Information criteria, training patients",
-        "",
-        "| parameters k | data points n_fit | patients | log-likelihood |",
-        "| --- | --- | --- | --- |",
-        f"| {information['k']} | {information['n_fit']} | {information['n_subjects']} | "
-        f"{information['log_likelihood']:.1f} |",
-        "",
-        "| version | AIC | BIC |",
-        "| --- | --- | --- |",
-        *_information_lines(information),
-        "",
         *(
             [
                 "## Solver, on the test patients",
@@ -445,12 +466,12 @@ def render_report(
         *(_uncertainty_lines(uncertainty) if uncertainty else []),
         "## Definitions",
         "",
-        *[f"- {text}" for text in DEFINITIONS],
+        *[f"- {text}" for text in definitions(fixed, cycles)],
         *([f"- {text}" for text in SOLVER_DEFINITIONS] if solver or cost else []),
         "",
         "## Structure of the prediction, and what is left out",
         "",
-        *[f"- {text}" for text in STRUCTURE],
+        *[f"- {text}" for text in (STRUCTURE[:1] if fixed else STRUCTURE)],
         "",
         "## What this report does not hold",
         "",

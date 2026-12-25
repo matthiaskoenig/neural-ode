@@ -64,7 +64,7 @@ def subject_simulator(model: JaxModel, config: DataConfig) -> Callable[[jax.Arra
             for n, o in zip(config.observables, from_output, strict=True)
         ]
     )
-    settings = SolverSettings(rtol=config.rtol, atol=config.atol)
+    settings = SolverSettings(solver=config.generator_solver, rtol=config.rtol, atol=config.atol)
 
     def simulate(x: jax.Array) -> jax.Array:
         p = model.p.at[parameters].set(x[len(initial) :]) if parameters.size else model.p

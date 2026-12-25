@@ -5,14 +5,14 @@
       <compartment id="habitat" size="1" constant="true"/>
     </listOfCompartments>
     <listOfSpecies>
-      <species id="y1" compartment="habitat" initialAmount="1" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
-      <species id="y2" compartment="habitat" initialAmount="1" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
+      <species id="y1" name="Prey population" substanceUnits="dimensionless" compartment="habitat" initialAmount="1" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
+      <species id="y2" name="Predator population" substanceUnits="dimensionless" compartment="habitat" initialAmount="1" hasOnlySubstanceUnits="true" boundaryCondition="false" constant="false"/>
     </listOfSpecies>
     <listOfParameters>
-      <parameter id="alpha" value="1.3" constant="true"/>
-      <parameter id="beta" value="0.9" constant="true"/>
-      <parameter id="gamma" value="0.8" constant="true"/>
-      <parameter id="delta" value="1.8" constant="true"/>
+      <parameter id="alpha" name="Prey birth rate" units="dimensionless" value="1.3" constant="true"/>
+      <parameter id="beta" name="Predation coefficient" units="dimensionless" value="0.9" constant="true"/>
+      <parameter id="gamma" name="Predator reproduction coefficient" units="dimensionless" value="0.8" constant="true"/>
+      <parameter id="delta" name="Predator mortality rate" units="dimensionless" value="1.8" constant="true"/>
     </listOfParameters>
     <listOfRules>
       <rateRule variable="y1">

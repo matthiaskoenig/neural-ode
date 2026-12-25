@@ -1,4 +1,4 @@
-"""The verdicts of a report on the claims of `05-evaluation.md` (Table 5.5), from the final runs.
+"""The verdicts of a report on the claims of the thesis, from the final runs.
 
 Every claim which applies to a variant gets one of three verdicts: `supported` if its measure passes the
 threshold of the protocol (`[claims]`), `not supported` if it does not, and `not assessable` where the
@@ -77,8 +77,8 @@ def _accelerates(summary: dict) -> Claim:
         claim,
         "RQ2",
         comparator,
-        f"speed-up of a prediction per patient {speedup:.3g} times",
-        SUPPORTED if speedup > 1 else NOT_SUPPORTED,
+        f"speed-up of a prediction per patient {speedup:.3g} times (RQ2 benchmark pending)",
+        NOT_ASSESSABLE,
     )
 
 
@@ -221,6 +221,12 @@ def assess(variant: str, summary: dict, protocol: Protocol, observed: str = "ful
         variants the calibration; for A the recovery of the parameters.
     """
     spec = REGISTRY[variant]
+    if (
+        spec.role == "mechanistic"
+        and "information.model_parameters" in summary["evaluation"]
+        and "information.k" not in summary["evaluation"]
+    ):
+        return []
     claims = []
     if spec.role == "surrogate":
         claims += [

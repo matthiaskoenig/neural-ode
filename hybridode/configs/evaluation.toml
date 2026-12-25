@@ -1,4 +1,4 @@
-# The evaluation protocol (local/thesis-docs/05-evaluation.md, guardrails 1 and 2, tables 5.1 to 5.6): what is
+# The evaluation protocol: what is
 # measured, with which thresholds, with how many fresh seeds, and which intervals are scored. It is the trunk
 # of the evaluation, the same for every variant A to E, fixed before the results are known; the code which
 # computes the measures, the report of a run and the walk-throughs read it and define nothing of their own.
@@ -23,6 +23,7 @@ fold_factors = [1.25, 1.5, 2.0]
 coverage_sd = [1.0, 2.0]
 
 [layer2]
+# Prediction errors on measurements, matched truth, full grid and extrapolation.
 # the models the skill is measured against: `oracle`, the generating model (the noise floor of the data),
 # and `mechanistic`, the fitted variant A of the same split
 skill_references = ["oracle", "mechanistic"]
@@ -32,6 +33,10 @@ skill_references = ["oracle", "mechanistic"]
 extrapolation_factor = 1.0
 # the number of equally spaced times beyond the window at which the error is measured
 extrapolation_points = 100
+# the dense grid inside the window (domain `D`): every gap between neighbouring sampling times is split into
+# this many parts, and the error is measured at the new interior points only, so the number of extra points
+# follows the grid of each system instead of a fixed total
+dense_subdivisions = 4
 
 [layer3.solver]
 # the numerical error is the change of the prediction at tolerances this many times stricter; the accuracy
@@ -68,7 +73,7 @@ parameter_draws = 30
 draw_seed = 0
 
 [claims]
-# the thresholds of the verdicts in section 5 of a report (Table 5.5 of 05-evaluation.md): a claim is
+# the thresholds of the verdicts in section 5 of a report: a claim is
 # supported if its measure passes, not supported if it does not, and not assessable where it is not measured
 # a surrogate reproduces the mechanistic model if the normalized RMSE against the truth of every observable
 # is at most this
@@ -86,16 +91,6 @@ extrapolation_ratio = 2.0
 
 # the table of the walk-throughs, one row per observable, one column per measure; `key` is the path of
 # the measure in the metrics of an observable, `format` how it is shown
-[[layer1.measures]]
-label = "RMSE"
-key = "rmse_data"
-format = ".4g"
-
-[[layer1.measures]]
-label = "MAE"
-key = "mae_data"
-format = ".4g"
-
 [[layer1.measures]]
 label = "GMFE"
 key = "fold.gmfe"
@@ -119,16 +114,6 @@ format = ".3f"
 [[layer1.measures]]
 label = "within 2-fold"
 key = "fold.within_2"
-format = ".3f"
-
-[[layer1.measures]]
-label = "within 1 sd"
-key = "coverage_1sd"
-format = ".3f"
-
-[[layer1.measures]]
-label = "within 2 sd"
-key = "coverage_2sd"
 format = ".3f"
 
 [[layer1.measures]]
@@ -159,3 +144,585 @@ key = "before_dose_share"
 [[layer1.checks]]
 label = "cumulative amount decreases"
 key = "decrease_share"
+
+# ---------------------------------------------------------------------------------------------------
+# The evaluation matrix: every row of the tables of a report, in one place. `layer` is the family (1
+# classical pharmacometrics, 2 machine learning, 3 model and system diagnostics), `key` the path of the
+# number in the metrics of a run, `format` how it is shown, `reference` what the prediction is compared
+# with and `domain` where in time it is evaluated:
+#
+#   M  the measured points, under the observation mask
+#   G  the full sampling grid, missing samples included
+#   D  the dense grid between the sampling times, inside the window (`dense_subdivisions` above)
+#   E  the horizon beyond the sampling window (`extrapolation_factor` above)
+#
+# `scope` is `observable` (a row of the table of one observable) or `system` (a measure of the system as a
+# whole, which belongs to no single observable, such as the phase lag of paired cycles or a conserved
+# quantity). `requires` says what a row needs: `noisy` is left out in the regime `noise_free`, where the
+# measurements are the truth and the row would repeat the row against the truth, and `mechanistic` needs a
+# calibrated variant A among the `skill_references`. A row with `values` is repeated over the thresholds of
+# [layer1] it names, and `{value:g}` of its label and its key becomes the threshold. A row whose number a
+# run does not hold (a measure which does not apply to its system or variant) is left out of the table.
+# ---------------------------------------------------------------------------------------------------
+
+# --- layer 2 against the observations: left out where the measurements are the truth ---
+[[metrics]]
+layer = 2
+label = "normalized RMSE against observations"
+key = "nrmse_data"
+format = ".4g"
+reference = "observations"
+domain = "M"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "R2 against observations"
+key = "r2_data"
+format = ".4g"
+reference = "observations"
+domain = "M"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "RMSE against the data"
+key = "rmse_data"
+format = ".4g"
+reference = "observations"
+domain = "M"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "MAE against the data"
+key = "mae_data"
+format = ".4g"
+reference = "observations"
+domain = "M"
+requires = "noisy"
+
+# --- layer 1, the fold errors against the measurements ---
+[[metrics]]
+layer = 1
+label = "geometric mean fold error, GMFE (spread)"
+key = "gmfe"
+group = "fold"
+format = ".3f"
+reference = "observations"
+domain = "M"
+
+[[metrics]]
+layer = 1
+label = "average fold error, AFE (bias)"
+key = "afe"
+group = "fold"
+format = ".3f"
+reference = "observations"
+domain = "M"
+
+[[metrics]]
+layer = 1
+label = "share within {value:g}-fold"
+key = "within_{value:g}"
+group = "fold"
+values = "fold_factors"
+format = ".3f"
+reference = "observations"
+domain = "M"
+
+[[metrics]]
+layer = 1
+label = "RMSE of the logarithms"
+key = "log_rmse"
+group = "fold"
+format = ".4g"
+reference = "observations"
+domain = "M"
+
+[[metrics]]
+layer = 1
+label = "normalized absolute error"
+key = "nae"
+group = "fold"
+format = ".4g"
+reference = "observations"
+domain = "M"
+
+[[metrics]]
+layer = 1
+label = "measurements in the fold errors"
+key = "n"
+group = "fold"
+format = "d"
+reference = "observations"
+domain = "M"
+
+# --- layer 1, the endpoints of the curve ---
+[[metrics]]
+layer = 1
+label = "relative error of the AUC"
+key = "auc_rel_error"
+format = ".4g"
+reference = "truth"
+domain = "G"
+
+[[metrics]]
+layer = 1
+label = "relative error of Cmax"
+key = "cmax_rel_error"
+format = ".4g"
+reference = "truth"
+domain = "G"
+
+[[metrics]]
+layer = 1
+label = "error of tmax, in the units of the time"
+key = "tmax_error"
+format = ".4g"
+reference = "truth"
+domain = "G"
+
+# --- layer 2, the coverage of the fitted error model ---
+[[metrics]]
+layer = 2
+label = "share within {value:g} sd of the error model"
+key = "coverage_{value:g}sd"
+values = "coverage_sd"
+format = ".3f"
+reference = "error model"
+domain = "M"
+
+# --- layer 2, the skill against the generating model and against the mechanistic model ---
+[[metrics]]
+layer = 2
+label = "RMSE against the data, generating model (noise floor)"
+key = "rmse_data_oracle"
+format = ".4g"
+reference = "generating model"
+domain = "M"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "skill against the generating model, on the data error"
+key = "skill_data"
+format = ".3f"
+reference = "generating model"
+domain = "M"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "RMSE against the truth, fitted mechanistic model (A)"
+key = "rmse_truth_mechanistic"
+format = ".4g"
+reference = "mechanistic model"
+domain = "M"
+requires = "mechanistic"
+
+[[metrics]]
+layer = 2
+label = "skill against the fitted mechanistic model (A), on the truth"
+key = "skill_truth_mechanistic"
+format = ".3f"
+reference = "mechanistic model"
+domain = "M"
+requires = "mechanistic"
+
+# --- layer 2 against the truth: the measured points, the full grid, between them, and beyond the window ---
+[[metrics]]
+layer = 2
+label = "RMSE against the truth, measured points"
+key = "rmse_truth"
+format = ".4g"
+reference = "truth"
+domain = "M"
+
+[[metrics]]
+layer = 2
+label = "standard deviation of the truth in the population"
+key = "truth_std"
+format = ".4g"
+reference = "truth"
+domain = "M"
+
+[[metrics]]
+layer = 2
+label = "normalized RMSE against the truth, measured points"
+key = "nrmse_truth"
+format = ".4g"
+reference = "truth"
+domain = "M"
+
+[[metrics]]
+layer = 2
+label = "R2 against the truth, measured points"
+key = "r2_truth"
+format = ".5f"
+reference = "truth"
+domain = "M"
+
+[[metrics]]
+layer = 2
+label = "MAE against the truth, measured points"
+key = "mae_truth"
+format = ".4g"
+reference = "truth"
+domain = "M"
+
+[[metrics]]
+layer = 2
+label = "RMSE of the curve against the truth, all sampling times"
+key = "rmse_curve"
+format = ".4g"
+reference = "truth"
+domain = "G"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "normalized RMSE of the curve against the truth"
+key = "nrmse_curve"
+format = ".4g"
+reference = "truth"
+domain = "G"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "R2 of the curve against the truth"
+key = "r2_curve"
+format = ".5f"
+reference = "truth"
+domain = "G"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "MAE of the curve against the truth"
+key = "mae_curve"
+format = ".4g"
+reference = "truth"
+domain = "G"
+requires = "noisy"
+
+[[metrics]]
+layer = 2
+label = "RMSE between the sampling times against the truth"
+key = "rmse_dense"
+format = ".4g"
+reference = "truth"
+domain = "D"
+
+[[metrics]]
+layer = 2
+label = "normalized RMSE between the sampling times"
+key = "nrmse_dense"
+format = ".4g"
+reference = "truth"
+domain = "D"
+
+[[metrics]]
+layer = 2
+label = "RMSE beyond the sampling window against the truth"
+key = "rmse_extrap"
+format = ".4g"
+reference = "truth"
+domain = "E"
+
+[[metrics]]
+layer = 2
+label = "normalized RMSE beyond the sampling window"
+key = "nrmse_extrap"
+format = ".4g"
+reference = "truth"
+domain = "E"
+
+[[metrics]]
+layer = 2
+label = "negative log-likelihood per measurement"
+key = "nll"
+format = ".4f"
+reference = "error model"
+domain = "M"
+
+# --- layer 3, what a prediction must not break ---
+[[metrics]]
+layer = 3
+label = "share of negative predictions"
+key = "negative_share"
+format = ".4g"
+reference = "constraint"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "share of patients with a prediction above the floor at the dose"
+key = "before_dose_share"
+format = ".4g"
+reference = "constraint"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "share of patients whose cumulative amount decreases"
+key = "decrease_share"
+format = ".4g"
+reference = "constraint"
+domain = "G"
+
+# --- layer 3, the cycles of a periodic system (`curve_metrics = "oscillation"` of the data file) ---
+[[metrics]]
+layer = 3
+label = "relative error of the period"
+key = "period_rel_error"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "trajectories with a period in both curves"
+key = "period_valid"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "error of the time of the first peak"
+key = "first_peak_error"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "error of the mean height of the peaks"
+key = "peak_height_error"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "error of the mean depth of the troughs"
+key = "trough_error"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "missing peaks"
+key = "missing_peaks"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "extra peaks"
+key = "extra_peaks"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "trajectories with fewer than two peaks in the truth"
+key = "insufficient_true"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+[[metrics]]
+layer = 3
+label = "trajectories with fewer than two peaks in the prediction"
+key = "insufficient_pred"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+
+# --- layer 3, the system as a whole: the paired cycles and the conserved quantity of the data file ---
+[[metrics]]
+layer = 3
+label = "error of the phase lag of the paired cycles"
+key = "lag_error"
+format = ".4g"
+reference = "cycles"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "trajectories left out of the invariant (not finite or not positive)"
+key = "invalid_orbit"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the invariant from the predicted start, median over the trajectories"
+key = "drift_median"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the invariant from the predicted start, 95th percentile"
+key = "drift_p95"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the invariant from the predicted start, largest"
+key = "drift_max"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "deviation of the invariant from the true start, median over the trajectories"
+key = "orbit_median"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "deviation of the invariant from the true start, 95th percentile"
+key = "orbit_p95"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "deviation of the invariant from the true start, largest"
+key = "orbit_max"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the numerical reference itself, median over the trajectories"
+key = "truth_drift_median"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the numerical reference itself, 95th percentile"
+key = "truth_drift_p95"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+[[metrics]]
+layer = 3
+label = "drift of the numerical reference itself, largest"
+key = "truth_drift_max"
+format = ".4g"
+reference = "invariant"
+domain = "G"
+scope = "system"
+
+# ---------------------------------------------------------------------------------------------------
+# The diagnostic figures of a run, which a Single-Variant Report shows in the order below where the run
+# has them: `label` is the file without its suffix, `caption` the caption, with `{seed}` for the training
+# seed of the run the figure comes from. A figure which a variant or a system does not produce is left out.
+# ---------------------------------------------------------------------------------------------------
+
+[[figures]]
+label = "goodness_of_fit"
+caption = "Prediction against measurement at the measured points (seed {seed})"
+
+[[figures]]
+label = "bland_altman"
+caption = "Ratio of prediction and measurement, Bland-Altman (seed {seed})"
+
+[[figures]]
+label = "residual_boxplot"
+caption = "Squared weighted residuals per mapping (seed {seed})"
+
+[[figures]]
+label = "curves"
+caption = "Test curves at the measured points (seed {seed})"
+
+[[figures]]
+label = "test_fits"
+caption = "Test patients, curve between the sampling times (seed {seed})"
+
+[[figures]]
+label = "curve_parity"
+caption = "Curve against the truth on all sampling times (seed {seed})"
+
+[[figures]]
+label = "error_over_time"
+caption = "Error at each sampling time against the noise (seed {seed})"
+
+[[figures]]
+label = "error_by_input"
+caption = "Error of each patient over each input (seed {seed})"
+
+[[figures]]
+label = "calibration"
+caption = "Share of the measurements inside the interval of the error model (seed {seed})"
+
+[[figures]]
+label = "interval_calibration"
+caption = "Empirical against nominal coverage of the intervals (seed {seed})"
+
+[[figures]]
+label = "cycle_parity"
+caption = "Period and cycle extrema against ground truth (seed {seed})"
+
+[[figures]]
+label = "pkpd_parity"
+caption = "AUC, Cmax and tmax of the prediction against the simulated curve (seed {seed})"
+
+[[figures]]
+label = "extremes"
+caption = "Best, median and worst test patient (seed {seed})"
+
+[[figures]]
+label = "scans"
+caption = "Scans of the inputs, model and network (seed {seed})"
+
+[[figures]]
+label = "solver_steps"
+caption = "Solver steps of the test patients (seed {seed})"
+
+[[figures]]
+label = "latent_inputs"
+caption = "The initial latent state and the inputs (seed {seed})"
+
+[[figures]]
+label = "field_check"
+caption = "Diagnostic: learned field against the simulated derivative, simulated data only (seed {seed})"
+
+[[figures]]
+label = "speed_accuracy"
+caption = "Time of a prediction against the error, with the mechanistic model (seed {seed})"
+
+[[figures]]
+label = "violations"
+caption = "Test patients which break a rule of the structure (seed {seed})"

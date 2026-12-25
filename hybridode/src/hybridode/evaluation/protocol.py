@@ -20,6 +20,22 @@ PROTOCOL_PATH = Path(__file__).resolve().parents[3] / "configs" / "evaluation.to
 #: the models the skill can be measured against
 SKILL_REFERENCES = ("oracle", "mechanistic")
 
+#: the evaluation domains of a measure: where in time it is evaluated
+DOMAINS = {
+    "M": "the measured points, under the observation mask",
+    "G": "the full sampling grid, missing samples included",
+    "D": "the dense grid between the sampling times, inside the window",
+    "E": "the horizon beyond the sampling window",
+}
+#: what a measure belongs to: one observable, or the system as a whole
+SCOPES = ("observable", "system")
+#: what a row of the matrix needs to be shown: nothing, measurements which differ from the truth
+#: (left out in the regime `noise_free`, where the row repeats the one against the truth), or the
+#: comparison with a calibrated mechanistic model
+REQUIREMENTS = ("", "noisy", "mechanistic")
+#: the thresholds a family of rows is repeated over, by the key of `[layer1]` which holds them
+FAMILIES = ("fold_factors", "coverage_sd")
+
 
 @dataclass(frozen=True)
 class Measure:
@@ -34,6 +50,65 @@ class Measure:
     label: str
     key: str
     format: str = ".3f"
+
+
+@dataclass(frozen=True)
+class Metric:
+    """One row of the evaluation matrix: what is measured, against what, and where in time.
+
+    Attributes:
+        layer: 1 classical pharmacometrics, 2 machine learning, 3 model and system diagnostics.
+        label: The name of the row in the tables of the reports.
+        key: The name of the number in the metrics, e.g. `gmfe`; a key may hold a dot itself
+            (`within_1.25`), so the table it sits in is `group` and never part of the key.
+        group: The table of the metrics the number sits in, e.g. `fold`; empty where it sits
+            next to the others.
+        format: How the number is shown, a format specification.
+        reference: What the prediction is compared with: `observations`, `truth`, `generating model`,
+            `mechanistic model`, `error model`, `invariant`, `constraint` or `cycles`.
+        domain: Where it is evaluated, a key of `DOMAINS`.
+        scope: `observable` for a row of the table of an observable, `system` for a measure of the
+            system as a whole, which belongs to no single observable.
+        requires: What the row needs to be shown, one of `REQUIREMENTS`.
+    """
+
+    layer: int
+    label: str
+    key: str
+    format: str
+    reference: str
+    domain: str
+    group: str = ""
+    scope: str = "observable"
+    requires: str = ""
+
+    @property
+    def path(self) -> tuple[str, ...]:
+        """The steps to the number in the nested metrics of a run."""
+        return (self.group, self.key) if self.group else (self.key,)
+
+    @property
+    def flat(self) -> str:
+        """The path as one string, as the summary of the final runs has it."""
+        return ".".join(self.path)
+
+    @property
+    def cell(self) -> str:
+        """The cell of the column `reference / domain`."""
+        return f"{self.reference} / {self.domain}"
+
+
+@dataclass(frozen=True)
+class FigureSpec:
+    """One diagnostic figure of a run, which a report shows where the run has it.
+
+    Attributes:
+        label: The file of the run without its suffix, e.g. `goodness_of_fit`.
+        caption: The caption, with `{seed}` for the seed of the run it comes from.
+    """
+
+    label: str
+    caption: str
 
 
 @dataclass(frozen=True)
@@ -54,7 +129,7 @@ class Seeds:
 
 @dataclass(frozen=True)
 class Layer1:
-    """The classical PK/PD measures against the measured points, and their thresholds.
+    """Classical pharmacometric metrics and shared thresholds for measured points.
 
     Attributes:
         floor_factor: A measurement below this many times the additive noise enters no ratio.
@@ -73,18 +148,22 @@ class Layer1:
 
 @dataclass(frozen=True)
 class Layer2:
-    """The measures against the truth of simulated data.
+    """Predictive accuracy, generalization and uncertainty across references.
 
     Attributes:
         skill_references: The models the skill is measured against, of `SKILL_REFERENCES`.
         extrapolation_factor: The extrapolation reaches this many window lengths beyond the sampling window,
             unless the data file sets the end (`[extrapolation] stop`).
         extrapolation_points: The number of times beyond the window at which the error is measured.
+        dense_subdivisions: Into how many parts every gap between neighbouring sampling times is split
+            for the dense grid (domain `D`); the error there is measured at the new interior points only,
+            so it says what the prediction does between the sampling times.
     """
 
     skill_references: tuple[str, ...]
     extrapolation_factor: float
     extrapolation_points: int
+    dense_subdivisions: int
 
 
 @dataclass(frozen=True)
@@ -150,7 +229,7 @@ class Uncertainty:
 
 @dataclass(frozen=True)
 class Claims:
-    """The thresholds of the verdicts of a report on the claims of `05-evaluation.md` (Table 5.5).
+    """The thresholds of the verdicts of a report on the claims of the thesis.
 
     Attributes:
         reproduction_nrmse: A surrogate reproduces the mechanistic model if the normalized RMSE against the
@@ -173,7 +252,13 @@ class Claims:
 
 @dataclass(frozen=True)
 class Protocol:
-    """The whole protocol: `seeds`, the three layers, the uncertainty and the claims, and the file's text."""
+    """The whole protocol: `seeds`, the three layers, the uncertainty and the claims, and the file's text.
+
+    `metrics` is the evaluation matrix: every row of every table of a report, with its family, its
+    reference and its domain, and `figures` are the diagnostic figures of a run with their captions. The
+    tables, the figures and the walk-throughs read them, so a measure and a figure are described in one
+    place.
+    """
 
     seeds: Seeds
     layer1: Layer1
@@ -183,7 +268,25 @@ class Protocol:
     hybrids: HybridChecks
     uncertainty: Uncertainty
     claims: Claims
+    metrics: tuple[Metric, ...]
+    figures: tuple[FigureSpec, ...]
     text: str
+
+    def rows(self, noise_free: bool = False, scope: str = "observable") -> tuple[Metric, ...]:
+        """The rows of the matrix which apply, in the order of the file, the layers first.
+
+        Args:
+            noise_free: Whether the measurements are the truth: a row against the observations then
+                repeats the row against the truth and is shown once (`requires = "noisy"`).
+            scope: `observable` or `system`.
+        """
+        return tuple(
+            metric
+            for metric in self.metrics
+            if metric.scope == scope
+            and not (noise_free and metric.requires == "noisy")
+            and not (metric.requires == "mechanistic" and "mechanistic" not in self.layer2.skill_references)
+        )
 
 
 @cache
@@ -194,6 +297,50 @@ def default_protocol() -> Protocol:
 
 def _floats(values: list) -> tuple[float, ...]:
     return tuple(float(value) for value in values)
+
+
+def _metrics(tables: list[dict], layer1: Layer1) -> tuple[Metric, ...]:
+    """The rows of the evaluation matrix, the layers in order.
+
+    A row with `values` is a family: it is repeated over the thresholds of `[layer1]` which `values`
+    names, and `{value:g}` of its `label` and its `key` becomes the threshold.
+
+    Raises:
+        ConfigError: A row misses a key or names an unknown domain, scope, requirement or family.
+    """
+    rows: list[Metric] = []
+    for table in tables:
+        family = table.get("values")
+        if family is not None and family not in FAMILIES:
+            raise ConfigError(f"a row of [[metrics]] repeats over {family!r}, which is no key of {FAMILIES}")
+        thresholds = getattr(layer1, family) if family is not None else (None,)
+        for value in thresholds:
+            fields = {} if value is None else {"value": value}
+            rows.append(
+                Metric(
+                    layer=int(table["layer"]),
+                    label=table["label"].format(**fields),
+                    key=table["key"].format(**fields),
+                    format=str(table.get("format", ".4g")),
+                    reference=str(table["reference"]),
+                    domain=str(table["domain"]),
+                    group=str(table.get("group", "")),
+                    scope=str(table.get("scope", "observable")),
+                    requires=str(table.get("requires", "")),
+                )
+            )
+    for row in rows:
+        if row.layer not in (1, 2, 3) or row.domain not in DOMAINS:
+            raise ConfigError(f"[[metrics]] {row.key}: the layer must be 1, 2 or 3 and the domain of DOMAINS")
+        if row.scope not in SCOPES or row.requires not in REQUIREMENTS:
+            raise ConfigError(
+                f"[[metrics]] {row.key}: the scope must be one of {SCOPES} and the requirement "
+                f"one of {REQUIREMENTS}"
+            )
+    keys = [(row.scope, row.flat) for row in rows]
+    if len(set(keys)) != len(keys):
+        raise ConfigError("[[metrics]] a measure is listed twice")
+    return tuple(sorted(rows, key=lambda row: row.layer))
 
 
 def read_protocol(path: Path | None = None) -> Protocol:
@@ -210,22 +357,24 @@ def read_protocol(path: Path | None = None) -> Protocol:
     raw = tomllib.loads(text)
     try:
         layer1, layer2, layer3 = raw["layer1"], raw["layer2"], raw["layer3"]
+        thresholds = Layer1(
+            floor_factor=float(layer1["floor_factor"]),
+            fold_factors=_floats(layer1["fold_factors"]),
+            coverage_sd=_floats(layer1["coverage_sd"]),
+            measures=tuple(
+                Measure(table["label"], table["key"], table.get("format", ".3f"))
+                for table in layer1["measures"]
+            ),
+            checks=tuple(Measure(table["label"], table["key"]) for table in layer1["checks"]),
+        )
         protocol = Protocol(
             seeds=Seeds(tuple(int(value) for value in raw["seeds"]["values"])),
-            layer1=Layer1(
-                floor_factor=float(layer1["floor_factor"]),
-                fold_factors=_floats(layer1["fold_factors"]),
-                coverage_sd=_floats(layer1["coverage_sd"]),
-                measures=tuple(
-                    Measure(table["label"], table["key"], table.get("format", ".3f"))
-                    for table in layer1["measures"]
-                ),
-                checks=tuple(Measure(table["label"], table["key"]) for table in layer1["checks"]),
-            ),
+            layer1=thresholds,
             layer2=Layer2(
                 skill_references=tuple(layer2["skill_references"]),
                 extrapolation_factor=float(layer2["extrapolation_factor"]),
                 extrapolation_points=int(layer2["extrapolation_points"]),
+                dense_subdivisions=int(layer2["dense_subdivisions"]),
             ),
             solver=SolverChecks(
                 tolerance_factor=float(layer3["solver"]["tolerance_factor"]),
@@ -254,6 +403,8 @@ def read_protocol(path: Path | None = None) -> Protocol:
                 recovery_q=float(raw["claims"]["recovery_q"]),
                 extrapolation_ratio=float(raw["claims"]["extrapolation_ratio"]),
             ),
+            metrics=_metrics(raw["metrics"], thresholds),
+            figures=tuple(FigureSpec(str(table["label"]), str(table["caption"])) for table in raw["figures"]),
             text=text,
         )
         count = int(raw["seeds"]["count"])
@@ -278,6 +429,11 @@ def _check(protocol: Protocol, count: int, name: str) -> None:
         raise ConfigError(f"{name}: the extrapolation must be positive and the tolerances stricter (above 1)")
     if protocol.layer2.extrapolation_points < 1:
         raise ConfigError(f"{name}: [layer2] extrapolation_points must be at least 1")
+    if protocol.layer2.dense_subdivisions < 2:
+        raise ConfigError(
+            f"{name}: [layer2] dense_subdivisions must be at least 2, so that the dense grid has points "
+            "between the sampling times"
+        )
     if protocol.solver.counted_patients < 1 or protocol.surrogates.speed_repeats < 1:
         raise ConfigError(f"{name}: the counted patients and the repeats must be at least 1")
     if protocol.hybrids.recovery_fold <= 1:

@@ -1,4 +1,4 @@
-# The tuning protocol (04-model-tuning.md, Tables 4.3 and 4.8): the rounds of the studies, one after the other.
+# The tuning protocol: the rounds of the studies, one after the other.
 # A round is one study (hybridode.tuning.study.run_study) with one goal, one search space and one budget, and it
 # starts from the setting which the round before it chose. The quantities are named like the keys of a network
 # file, with their table ("training.learning_rate"); every trial trains the network file it is given with
@@ -11,7 +11,7 @@
 #   [[arms]]: scientific settings which change several keys together (an objective is a loss and a noise);
 #   [fixed]: held at one value, which is a caveat of every conclusion.
 # `variants` limits a quantity to some variants. The budget is `trials_per_cell` (the budget of the lower
-# envelope of 04-model-tuning.md 3.3) or `trials` in total; the same seed gives the same trials and a study
+# envelope) or `trials` in total; the same seed gives the same trials and a study
 # with more trials extends one with fewer.
 #
 # The tables [budget], [fixed] and [space] of the top level hold what every round shares; a round adds to them
@@ -97,7 +97,7 @@ variants = ["d_neural_ode", "e_latent_ode"]
 
 # Round 3: objective (Table 4.8): the loss and the error model are one scientific setting, an arm. The three arms
 # are judged by the same validation quantity (select = "mse"), and the learning rate and the weight decay are
-# tuned in every arm, the same values in each (04-model-tuning.md 4.5).
+# tuned in every treatment group, the same values in each.
 [rounds.03_objective]
 goal = "objective: weighting by the mean squared error, or the likelihood with a free or a fixed error model"
 

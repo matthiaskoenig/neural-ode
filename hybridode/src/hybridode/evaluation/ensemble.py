@@ -1,7 +1,7 @@
 """The deep ensemble over the fresh seeds: the spread of the models of one variant as parameter uncertainty.
 
-`05-evaluation.md` 4 makes the ensemble of the `R` models trained from the fresh seeds of the protocol the
-default uncertainty estimate of a network. Its members share the data, the split and the configuration of
+The ensemble of the `R` models trained from the fresh seeds of the protocol is the default uncertainty
+estimate of a network. Its members share the data, the split and the configuration of
 the network; only the seed of the weights and of the batches differs. The ensemble predicts the mean of
 its members, and the spread of the members is the parameter uncertainty: the predictive variance is that of
 the error model fitted to the ensemble mean plus the variance of the members. The spread of an ensemble

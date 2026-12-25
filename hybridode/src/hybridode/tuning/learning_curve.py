@@ -51,12 +51,12 @@ def share_of_training(synthetic_split: np.ndarray, share: float) -> np.ndarray:
     return split
 
 
-def _training_loss(directory: Path) -> float:
-    """The loss on the training patients which the run used, at the step of its checkpoint."""
+def checkpoint_losses(directory: Path) -> tuple[float, float]:
+    """Training and validation objectives at the selected checkpoint of the final stage."""
     step = json.loads((directory / "run.json").read_text())["checkpoint"]["step"]
     with (directory / "log.csv").open(newline="") as file:
         rows = [row for row in csv.DictReader(file) if int(row["step"]) == step]
-    return float(rows[-1]["train"])
+    return float(rows[-1]["train"]), float(rows[-1]["valid"])
 
 
 def _spread(values: list[float]) -> dict[str, float | None]:
@@ -116,7 +116,7 @@ def learning_curve(
             update_record(run, study=study["name"], trial=index, share=share, learning_curve_seed=seed)
             entry = run_trial(run, data, learning, reduced, study["variant"], time_limit)
             if entry["status"] == "ok":
-                entry["train_loss"] = _training_loss(run)
+                entry["train_loss"] = checkpoint_losses(run)[0]
             runs.append(entry)
         done = [run for run in runs if run["status"] == "ok"]
         points.append(

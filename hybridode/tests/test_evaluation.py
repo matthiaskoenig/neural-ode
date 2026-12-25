@@ -234,7 +234,7 @@ def test_the_protocol_is_one_file_for_every_variant(
 ) -> None:
     """Every variant is reported with the measure list of `configs/evaluation.toml`."""
     layer1 = read_protocol().layer1
-    assert [measure.key for measure in layer1.measures][:3] == ["rmse_data", "mae_data", "fold.gmfe"]
+    assert [measure.key for measure in layer1.measures][:3] == ["fold.gmfe", "fold.afe", "fold.within_1.25"]
     keys = {}
     for variant in ("b_simple_nn", "d_neural_ode"):
         seeds = [
@@ -277,7 +277,7 @@ def test_the_protocol_is_one_file_for_every_variant(
     ("old", "new", "message"),
     [
         ('key = "fold.within_2"', 'key = "fold.within_7"', "needs its threshold"),
-        ('key = "rmse_data"', 'key = "mae_data"', "twice"),
+        ('key = "fold.gmfe"', 'key = "fold.afe"', "twice"),
         ("floor_factor = 3.0", "floor_factor = -1.0", "floor"),
         ("count = 5", "count = 4", "count must be"),
         (
@@ -378,7 +378,19 @@ MEASURES = (
 
 
 def _fit_a(small_data: Path, runs: Path) -> Path:
-    main(["train", str(small_data), "--variant", "a_mechanistic", "--starts", "2", "--iterations", "30"])
+    main(
+        [
+            "train",
+            str(small_data),
+            "--variant",
+            "a_mechanistic",
+            "--fit",
+            "--starts",
+            "2",
+            "--iterations",
+            "30",
+        ]
+    )
     (run,) = (runs / "absorption" / "a_mechanistic").iterdir()
     return run
 

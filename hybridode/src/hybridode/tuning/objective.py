@@ -34,7 +34,7 @@ def gaussian_nll(
 ) -> jax.Array:
     """Mean negative log-likelihood of the measurements which exist, without the constant `0.5 ln(2 pi)`.
 
-    The constant is left out as `02-model_setup.md` Table 2.1 has it: it changes no gradient and no
+    The constant is left out as the thesis has it: it changes no gradient and no
     choice. The evaluation reports the likelihood of the density, which is this plus
     `setup.blocks.metrics.HALF_LOG_2PI`.
 

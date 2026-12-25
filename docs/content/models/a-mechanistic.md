@@ -1,10 +1,10 @@
-# A, the mechanistic model: the baseline
+# A · Mechanistic reference model
 
-Every model of this chapter is measured against the mechanistic model: the published ODE system, converted to JAX by [`sbml2jax`](../sbml2jax/index.md) and solved with diffrax. It is not a model of the thesis but the thing the thesis compares with, in three different ways:
+Variant A integrates the SBML equations with known initial values, covariates and rate parameters. It generates synthetic reference trajectories and provides the numerical baseline for the speed–accuracy comparison.
 
 | question | the answer comes from |
 | --- | --- |
-| how good is a proxy? | the agreement of the mechanistic model with the measurements of the clinical studies |
+| how good is a proxy? | errors against the simulated trajectory and, where available, independent observations |
 | how fast is a proxy? | the time one simulated patient costs |
 | what has to be reproduced? | the dose dependence and the effects of the patient characteristics |
 
@@ -30,7 +30,7 @@ A simulation is one call: output times in, the outputs of the model at those tim
 - `jax.vmap` runs it for a batch of patients at once, which is how the synthetic data are generated, and
 - `jax.grad` differentiates any result with respect to every number of the model, without finite differences.
 
-The solver is `Kvaerno5`, implicit, because a whole-body PBPK model is stiff. See [Simulation](../sbml2jax/simulation.md).
+The reference solver and the solver used to time A can be configured independently. Lotka–Volterra uses Tsit5. The stiff apixaban model uses Kvaerno5. See [Simulation](../sbml2jax/simulation.md).
 
 ## What is still missing
 
@@ -38,11 +38,11 @@ A treatment group which gets **repeated doses** cannot be simulated yet: a segme
 
 ## Running it
 
-Variant A is fitted, not trained. `uv run hybridode train configs/absorption.toml configs/network.toml --variant a_mechanistic [--starts N --iterations N]` fits the parameters of `[parameters]` to the training patients in the stages of the data file, validates the fit on the validation patients and writes a run directory `<data>/<network>/a_mechanistic/<time>-<commit>` with the same record (`run.json`) as the other variants, the estimates, `validation.json` and the result of the multistart of every stage. The network file is read for its name only, so that every variant of a case has the same call. The evaluation on the test patients is the step Model evaluation of the walk-through; `hybridode evaluate` does not take a run of A.
+Run `uv run hybridode train configs/absorption.toml --variant a_mechanistic` to save a reference run. The optional `--fit` flag explicitly requests calibration on training observations.
 
 ## Walk-through
 
-[Walk-through of the mechanistic model](walkthrough-a-mechanistic.md) runs all of this on one case: one patient, the states behind the observables, the dose dependence, the covariate scans, the sensitivities $\partial \log \mathrm{AUC} / \partial \log x$ and the time per simulated patient (the setup, which has no counterpart in the report of the published fit), the synthetic data of the data file and the data of the fit with the split (the data), the fit of the parameters on the training curves with its profiles and the model validation on the validation curves (the tuning: model fitting and model validation, no network is trained), the measures on the test patients in the format of every model and the treatment groups of the studies against their measurements and against the predictions published by the authors (the evaluation), and the summary of the fit (the report). It is the notebook `hybridode/notebooks/walkthrough_a_mechanistic.ipynb`.
+The [mechanistic walkthrough](walkthrough-a-mechanistic.md) shows the state variables, trajectory inputs, observations, numerical convergence and reference diagnostics.
 
 ## References
 

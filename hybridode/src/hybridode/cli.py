@@ -9,7 +9,7 @@ from hybridode.data.config import read_data_config
 from hybridode.data.io import RUNS_ENV, dataset, runs_dir
 from hybridode.evaluation.evaluate import evaluate
 from hybridode.setup.config import IMPLEMENTED, read_learning_config
-from hybridode.tuning.fitting.run import fit_run
+from hybridode.tuning.fitting.run import fit_run, reference_run
 from hybridode.tuning.train import train
 
 
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> None:
         "--variant",
         choices=IMPLEMENTED,
         default="b_simple_nn",
-        help="the model: a_mechanistic is fitted, the published ODE system; b_simple_nn predicts the"
+        help="the model: a_mechanistic simulates the reference equations; b_simple_nn predicts the"
         " observables at a time; c_spline the whole curve as a spline; d_neural_ode is the right-hand"
         " side of an ODE on the observables; e_latent_ode one on a latent state, read out by a decoder",
     )
@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> None:
         "evaluate", help="evaluate a trained run on the test patients, once the model is chosen"
     )
     evaluate_parser.add_argument("run", type=Path, help="directory of the run")
+    train_parser.add_argument("--fit", action="store_true", help="explicitly calibrate A on training data")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -64,13 +65,18 @@ def main(argv: list[str] | None = None) -> None:
     elif args.command == "train":
         data = read_data_config(args.data)
         if args.variant == "a_mechanistic":
-            # fitted, not trained, and without a network: multistart and model validation, with the budget
-            # of --starts and --iterations
             if args.network is not None:
                 parser.error("a_mechanistic has no network: leave out the network file")
-            directory = fit_run(data, args.regenerate, n_starts=args.starts, max_iterations=args.iterations)
-            print((directory / "validation.json").read_text())
+            directory = (
+                fit_run(data, args.regenerate, n_starts=args.starts, max_iterations=args.iterations)
+                if args.fit
+                else reference_run(data, args.regenerate)
+            )
+            validation = directory / "validation.json"
+            print(validation.read_text() if validation.exists() else directory)
         else:
+            if args.fit:
+                parser.error("--fit requires a_mechanistic")
             if args.network is None:
                 parser.error(f"{args.variant} needs a network file")
             directory = train(

@@ -1,6 +1,6 @@
 """Predictive intervals and their scores, with the source of the uncertainty they state.
 
-`05-evaluation.md` 4 separates the sources of the uncertainty of a prediction: the measurement (the noise
+The sources of the uncertainty of a prediction are kept apart: the measurement (the noise
 of the data, which a fitted error model captures), the parameters (the finite sample, which the spread of
 the fits of the same data captures) and the model structure (which no single-model method captures). Every
 interval here says which of them it holds. A predictive distribution is a Gaussian around the prediction,

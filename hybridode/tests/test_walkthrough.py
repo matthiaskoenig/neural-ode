@@ -73,22 +73,8 @@ def test_study_data_walkthrough_runs() -> None:
 
 
 def test_mechanistic_walkthrough_runs() -> None:
-    """The mechanistic baseline on the small model: fit of simulated patients and its evaluation.
-
-    The fit of the 24 parameters of apixaban is the user's to run, as the study data are local.
-    """
-    _run(
-        MECHANISTIC,
-        DATA="'absorption'",
-        SOURCE="'simulated'",
-        SCAN_POINTS="5",
-        PATIENTS="8",
-        FIT_STARTS="2",
-        FIT_ITERATIONS="30",
-        PROFILE_POINTS="5",
-        N_PATIENTS="2",
-        OUT="''",
-    )
+    """Run the reference solve with known parameters."""
+    _run(MECHANISTIC, DATA="'absorption'", N_PATIENTS="2")
 
 
 def test_lotka_volterra_walkthrough_runs() -> None:

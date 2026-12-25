@@ -34,6 +34,10 @@ DISTRIBUTION_KEYS = ("distribution", "low", "high", "values")
 OBSERVED = ("full", "projected")
 #: the role of an observable: a dynamic state `u`, or a derived algebraic state `w = h(u, p)`
 ROLES = ("state", "derived")
+#: the measures of the shape of a curve: the PK endpoints, or the cycles of a periodic system
+CURVE_METRICS = ("pk", "oscillation")
+#: how a term of an invariant reads its observable: the value itself, or its natural logarithm
+INVARIANT_TRANSFORMS = ("linear", "log")
 
 
 class ConfigError(ValueError):
@@ -86,6 +90,7 @@ class Numerics:
     rtol: float = 1e-4
     atol: float = 1e-6
     max_steps: int = 4096
+    mechanistic_solver: str = "Kvaerno5"
 
     @property
     def solver(self) -> tuple[float, float, int]:
@@ -194,6 +199,41 @@ class Balance:
 
 
 @dataclass(frozen=True)
+class InvariantTerm:
+    """One summand of a conserved quantity of the system.
+
+    Attributes:
+        observable: The observable the term reads.
+        coefficient: Its factor: a number, or the name of a parameter or covariate of the system, whose
+            value is the trajectory's where it varies.
+        transform: `linear` for the value itself, `log` for its natural logarithm (which needs a
+            strictly positive prediction).
+        weight: A further factor, `-1` for a term which is subtracted.
+    """
+
+    observable: str
+    coefficient: float | str
+    transform: str = "linear"
+    weight: float = 1.0
+
+
+@dataclass(frozen=True)
+class Invariant:
+    """A quantity which the exact solution of the system keeps along every trajectory.
+
+    The code knows no system: the terms of the sum come from the data file, so the same measures run on
+    any system which states one.
+
+    Attributes:
+        name: What the quantity is called in the tables and figures, e.g. `V`.
+        terms: The summands; their sum is the value of the invariant at a time.
+    """
+
+    name: str
+    terms: tuple[InvariantTerm, ...]
+
+
+@dataclass(frozen=True)
 class DataConfig:
     """The data of a run, read from a file of `configs/` with `read_data_config`.
 
@@ -237,6 +277,11 @@ class DataConfig:
             which the extrapolation error is measured, in the time unit of the model; `None` leaves it to
             the protocol (the window length times its factor beyond the last sampling time).
         balance: `[balance]`, the mass balance which a prediction of the observables must keep, or `None`.
+        curve_metrics: `[evaluation] curve_metrics`: `pk` (the PK endpoints AUC, Cmax and tmax) or
+            `oscillation` (the cycle measures of a periodic system).
+        cycle_pair: `[evaluation] cycle_pair`, the two observables whose cycles are paired for the phase
+            lag (the leading one first), or `None` where the system has no such pair.
+        invariant: `[evaluation.invariant]`, the conserved quantity of the system, or `None`.
     """
 
     name: str
@@ -260,6 +305,10 @@ class DataConfig:
     missing_fraction: float
     text: str
     numerics: Numerics = field(default_factory=Numerics)
+    generator_solver: str = "Kvaerno5"
+    curve_metrics: str = "pk"
+    cycle_pair: tuple[str, str] | None = None
+    invariant: Invariant | None = None
     fit_strategy: str = "sequential"
     extrapolation_stop: float | None = None
     balance: Balance | None = None
@@ -344,6 +393,7 @@ class DataConfig:
         content = {key: raw.get(key) for key in keys}
         # regime, observed and vary_parameters as the configuration has them (not as the text has them)
         content["regime"], content["observed"] = self.regime, self.observed
+        content["generator_solver"] = self.generator_solver
         content["vary_parameters"] = self.vary_parameters
         # only the distribution of a parameter which varies is data: its bounds in the fit are not
         content["parameters"] = {
@@ -445,10 +495,48 @@ def _balance(table: dict[str, Any]) -> Balance:
     return Balance(total=str(table["total"]), terms=terms)
 
 
+def _invariant(table: dict[str, Any]) -> Invariant:
+    """The `[evaluation.invariant]` table: a `name` and the summands `[[evaluation.invariant.terms]]`."""
+    terms = []
+    for term in table.get("terms", ()):
+        if not isinstance(term, dict) or "observable" not in term or "coefficient" not in term:
+            raise ConfigError("a term of [evaluation.invariant] needs `observable` and `coefficient`")
+        coefficient = term["coefficient"]
+        terms.append(
+            InvariantTerm(
+                observable=str(term["observable"]),
+                coefficient=coefficient if isinstance(coefficient, str) else float(coefficient),
+                transform=str(term.get("transform", "linear")),
+                weight=float(term.get("weight", 1.0)),
+            )
+        )
+    if "name" not in table or not terms:
+        raise ConfigError("[evaluation.invariant] needs `name` and at least one term under `terms`")
+    if any(term.transform not in INVARIANT_TRANSFORMS for term in terms):
+        raise ConfigError(f"a term of [evaluation.invariant] has a transform outside {INVARIANT_TRANSFORMS}")
+    return Invariant(name=str(table["name"]), terms=tuple(terms))
+
+
+def _cycle_pair(value: object) -> tuple[str, str]:
+    """The `[evaluation] cycle_pair`: the leading and the lagging observable of the paired cycles."""
+    if not isinstance(value, list | tuple) or len(value) != 2 or value[0] == value[1]:
+        raise ConfigError("[evaluation] cycle_pair must name two different observables")
+    return (str(value[0]), str(value[1]))
+
+
+def _solver_name(value: str) -> str:
+    """Canonical diffrax class name for a configured integration method."""
+    for name in ("Kvaerno5", "Tsit5", "Dopri5"):
+        if value.lower() == name.lower():
+            return name
+    raise ConfigError(f"unknown mechanistic solver {value!r}")
+
+
 def _numerics(table: dict[str, Any]) -> Numerics:
     """The `[numerics]` table; a key which is missing keeps the default of `Numerics`."""
     default = Numerics()
     numerics = Numerics(
+        mechanistic_solver=_solver_name(str(table.get("mechanistic_solver", default.mechanistic_solver))),
         rtol=float(table.get("rtol", default.rtol)),
         atol=float(table.get("atol", default.atol)),
         max_steps=int(table.get("max_steps", default.max_steps)),
@@ -521,12 +609,17 @@ def parse_data_config(text: str, directory: Path, source: str = "data.toml") -> 
                     f"[observables.{name}] role must be one of {ROLES}, not {observable.role!r}"
                 )
         numerics = _numerics(raw.get("numerics", {}))
+        evaluation = raw.get("evaluation", {})
         split = raw["split"]
         config = DataConfig(
             name=str(raw["name"]),
             seed=int(raw["seed"]),
             model=_model(raw["model"], str(raw["name"]), directory),
             times=times,
+            generator_solver=_solver_name(str(simulation.get("solver", "Kvaerno5"))),
+            invariant=_invariant(evaluation["invariant"]) if "invariant" in evaluation else None,
+            cycle_pair=_cycle_pair(evaluation["cycle_pair"]) if "cycle_pair" in evaluation else None,
+            curve_metrics=str(evaluation.get("curve_metrics", "pk")),
             simulation_batch_size=int(simulation.get("batch_size", 64)),
             rtol=float(simulation.get("rtol", 1e-8)),
             atol=float(simulation.get("atol", 1e-10)),
@@ -557,6 +650,22 @@ def parse_data_config(text: str, directory: Path, source: str = "data.toml") -> 
         )
     except KeyError as error:
         raise ConfigError(f"{source}: missing {error}") from error
+    if config.curve_metrics not in CURVE_METRICS:
+        raise ConfigError(f"[evaluation] curve_metrics must be one of {CURVE_METRICS}")
+    if config.cycle_pair is not None and not set(config.cycle_pair) <= set(config.observables):
+        raise ConfigError("[evaluation] cycle_pair must name observables of the file")
+    for term in config.invariant.terms if config.invariant is not None else ():
+        if term.observable not in config.observables:
+            raise ConfigError(f"[evaluation.invariant] {term.observable} is no observable of the file")
+        if isinstance(term.coefficient, str) and term.coefficient not in (
+            *config.covariates,
+            *config.parameters,
+        ):
+            raise ConfigError(
+                f"[evaluation.invariant] {term.coefficient} is no covariate or parameter of the file"
+            )
+    if config.regime == "noise_free" and config.observed == "projected":
+        raise ConfigError("noise_free requires full observations")
     if config.fit_strategy not in FIT_STRATEGIES:
         raise ConfigError(f"[fit] strategy must be one of {FIT_STRATEGIES}, not {config.fit_strategy!r}")
     if config.extrapolation_stop is not None and config.extrapolation_stop <= times[-1]:
@@ -647,7 +756,9 @@ def with_regime(base: DataConfig, regime: str) -> DataConfig:
     if regime == "studies" and "studies" not in raw:
         raise ConfigError(f'regime = "studies" needs a [studies] table, which {base.name} does not have')
     raw["regime"] = regime
-    return replace(base, regime=regime, text=toml_text(raw))
+    if regime == "noise_free":
+        raw["observed"] = "full"
+    return replace(base, regime=regime, observed=raw["observed"], text=toml_text(raw))
 
 
 def with_vary_parameters(base: DataConfig, vary_parameters: bool) -> DataConfig:

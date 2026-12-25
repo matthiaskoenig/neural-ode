@@ -56,7 +56,7 @@ def test_the_first_inputs_of_a_trajectory_are_its_initial_values() -> None:
     config = _varying()
     assert config.input_names == ("y1", "y2", "alpha", "beta", "gamma", "delta")
     assert tuple(config.initial) == ("y1", "y2") and tuple(config.observables) == ("y1", "y2")
-    assert len(config.times) == 21
+    assert len(config.times) == 81
     inputs = np.asarray([[1.2, 1.7, ALPHA, BETA, GAMMA, DELTA], [2.5, 0.9, 1.0, 0.5, 0.4, 2.0]])
     simulated = simulate_data(mechanistic_model(config), config, inputs)
     np.testing.assert_allclose(simulated[:, 0, :], inputs[:, :2], rtol=1e-9)

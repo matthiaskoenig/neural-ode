@@ -112,7 +112,7 @@ def test_output_scale(small_synthetic: SyntheticData) -> None:
 
 
 def test_the_logarithmic_time_of_b_counts_from_the_first_time(small_synthetic: SyntheticData) -> None:
-    """`t_log = log(1 + (t - t0) / dt)` (02-model_setup.md 2.2): a shift of all times does not move it."""
+    """`t_log = log(1 + (t - t0) / dt)`: a shift of all times does not move it."""
     config = NetworkConfig(width=8, depth=2, activation="tanh")
     shifted_synthetic = dataclasses.replace(small_synthetic, times=small_synthetic.times + 100.0)
     base = SimpleNN.create(small_synthetic, config, jax.random.PRNGKey(0))

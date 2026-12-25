@@ -2,12 +2,12 @@
 
 D and E solve an initial value problem and the initial value is not trained. It is known: the observables
 whose initial value varies between the trajectories are read from the inputs `x` (the initial value of a
-trajectory is part of its specification, 02-model_setup.md 1.2); the others have one reference value.
+trajectory is part of its specification); the others have one reference value.
 
 * In the full-state regime (the whole vector `(u, w)` is observed) the reference value is the exact initial
   value of the simulation, the mean of `SyntheticData.u0` over the training trajectories, which does not
   depend on the noise of the measurements.
-* In a projection to a measurement vector `y` (03-model_data.md 1.3.1) it is the mean of the training
+* In a projection to a measurement vector `y` it is the mean of the training
   measurements at the first time, as the exact initial state of a quantity which is not measured is not
   known to the model.
 

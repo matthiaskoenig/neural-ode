@@ -7,8 +7,8 @@ of the trained model, on the patients it is evaluated on:
 - how many evaluations of the right-hand side a solve takes, counted while it runs, forward and
   for the gradient (the backward pass is what the training pays);
 - how much the prediction changes at a tenth of the tolerances, in units of the scale of the observable: the
-  root mean square over all times and patients of the distance of the trajectories (`e_num` of
-  `05-evaluation.md` 3.1) and the largest distance at one time, and whether the error against the truth
+  root mean square over all times and patients of the distance of the trajectories (the numerical error
+  `e_num`) and the largest distance at one time, and whether the error against the truth
   moves with it: it must not, or the number would depend on the tolerance, not on the model;
 - how much the error changes if the trained model is solved by another solver of the same order
   (`delta = trained - swapped`, in the normalized error against the truth): a model which has learned to
@@ -169,7 +169,13 @@ def predict_seconds_per_patient(network, part: SyntheticData, repeats: int | Non
 
 
 def runtime(
-    network, part: SyntheticData, training: SyntheticData, batch_size: int, repeats: int | None = None
+    network,
+    part: SyntheticData,
+    training: SyntheticData,
+    batch_size: int,
+    repeats: int | None = None,
+    *,
+    gradient_enabled: bool = True,
 ) -> dict:
     """The time of a prediction and of a gradient after the compilation, and the peak memory if it is known.
 
@@ -178,6 +184,7 @@ def runtime(
         part: The patients which are predicted, all at once.
         training: The training patients, of which the first `batch_size` are one batch for the gradient.
         batch_size: The number of patients of a training batch.
+        gradient_enabled: Disable gradient timing for forward-only references.
         repeats: How often each is timed, by default `speed_repeats` of the protocol; the shortest time is
             reported, which is the one least disturbed by other work on the machine.
 
@@ -212,7 +219,9 @@ def runtime(
         "predict_seconds_per_patient": _shortest(predict, network, (x,), repeats) / len(part.x),
         "batch": len(arrays[0]),
         "gradient_seconds_per_batch": (
-            _shortest(gradient, network, arrays, repeats) if count_weights(network) else None
+            _shortest(gradient, network, arrays, repeats)
+            if gradient_enabled and count_weights(network)
+            else None
         ),
         "peak_memory_bytes": None if not stats else stats.get("peak_bytes_in_use"),
     }

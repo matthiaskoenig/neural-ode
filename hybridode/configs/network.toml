@@ -1,4 +1,4 @@
-# The neutral starting configuration of every network variant (04-model-tuning.md, section 2.1): a simple
+# The neutral starting configuration of every network variant: a simple
 # multilayer perceptron with a smooth activation, Adam with a cosine decay followed by L-BFGS, and the mean
 # squared error of the measurements, which serves the noise-free and the noisy data alike. Tuning refines
 # this file, it does not replace it; a quick test overrides the budget of the steps only.

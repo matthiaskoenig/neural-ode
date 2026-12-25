@@ -93,13 +93,13 @@ def diagnose(directory: Path) -> dict:
         part = synthetic.subset(name)
         metrics[name] = prediction_metrics(np.asarray(predict(times, jnp.asarray(part.x))), part, scale=scale)
     metrics["error_model"] = {}
+    additive, proportional = data.noise(data.measured_names)
     for k, name in enumerate(data.measured_names):
-        observable = data.observables[name]
         metrics["error_model"][name] = {
             "proportional": float(model.error.proportional[k]),
-            "proportional_data": observable.proportional,
+            "proportional_data": float(proportional[k]),
             "additive": float(model.error.additive[k]),
-            "additive_data": observable.additive,
+            "additive_data": float(additive[k]),
         }
     log_path = directory / "log.csv"
     log = []

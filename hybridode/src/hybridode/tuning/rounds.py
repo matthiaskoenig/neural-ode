@@ -47,8 +47,8 @@ class Round:
 def chosen_trial(study: dict, tuning: TuningConfig) -> tuple[dict, str | None]:
     """The trial whose setting a round hands on, and a note if the choice is not an ordinary one.
 
-    A round chooses the trial with the lowest selection loss. A numerics round does not (`04-model-tuning.md`
-    4.1): it chooses the solver setting which is consistent with the fewest steps, and hands on the best
+    A round chooses the trial with the lowest selection loss. A numerics round does not: it chooses the
+    solver setting which is consistent with the fewest steps, and hands on the best
     trial of that setting. If no setting is consistent, the most consistent one is handed on, and the note
     says so.
 

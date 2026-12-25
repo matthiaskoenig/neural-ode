@@ -1,7 +1,7 @@
 """The recovery of the parameters of simulated data by the fit of variant A, and its parameter covariance.
 
 The generating values are known where the data are simulated. The fit keeps what the evaluation of the
-recovery (`evaluation/recovery.py`, `05-evaluation.md` 2.4) needs: the estimates with their Fisher intervals
+recovery (`evaluation/recovery.py`) needs: the estimates with their Fisher intervals
 and the parameters of every start of the multistart; the measures and the fold they are counted with are
 the evaluation's.
 

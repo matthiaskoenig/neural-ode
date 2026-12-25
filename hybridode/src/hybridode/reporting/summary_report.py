@@ -1,6 +1,6 @@
 """The Single-Variant Report of one variant on one case: five sections, from model to synthesis.
 
-The report has the five parts of `06-report.md` (Table 6.1): the model and its delta to the mechanistic
+The report has five parts: the model and its delta to the mechanistic
 model A, the data and their provenance, the tuning, the evaluation of the final runs on the test patients,
 and the synthesis with a verdict on every claim which applies. It is written once the setting is chosen and
 the final runs with fresh seeds are evaluated, and for A once the model is fitted and evaluated. The `.md`
@@ -31,6 +31,7 @@ from hybridode.reporting.claims import Claim, assess
 from hybridode.reporting.evaluation_section import evaluation_lines
 from hybridode.reporting.summary_plots import plot_splits
 from hybridode.reporting.text import demoted, images, number, show, spread, table, where
+from hybridode.setup.blocks.ode import current_solver
 from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.variants import MECHANISTIC, REGISTRY
 from hybridode.tuning.learning_curve import plot_learning_curve
@@ -110,7 +111,7 @@ def write_report(
     tuning = [_study(study) for study in studies]
     status = _status(variant, summary, protocol, studies, demonstration)
     claims = assess(variant, summary, protocol, data.observed)
-    figures = _figures(directory, name, final_runs, studies, tuning, summary)
+    figures = _figures(directory, name, final_runs, studies, tuning, summary, protocol)
     if ensemble is not None:
         figures["evaluation"].append(
             (
@@ -124,6 +125,7 @@ def write_report(
         "data": first["data"],
         "network": first["network"],
         "variant": variant,
+        "parameter_source": first.get("parameter_source", "trained" if variant != MECHANISTIC else "legacy"),
         "commit": first["commit"],
         "uncommitted_changes": first["uncommitted_changes"],
         "device": first["device"],
@@ -162,7 +164,7 @@ def _status(
     """What marks the report as a demonstration or as less tuned, so that a comparison can leave it out.
 
     A run with fewer seeds than the protocol and a run which says it is a demonstration are demonstrations
-    (rule 5 of `06-report.md`); a trained variant without a study has an untuned setting, which is labelled
+    (a rule of the protocol); a trained variant without a study has an untuned setting, which is labelled
     `less tuned` and not `inferior` (rule 3).
     """
     reasons = [] if demonstration is None else [demonstration]
@@ -185,7 +187,7 @@ def _head(overview: dict, summary: dict) -> list[str]:
         f"- final runs: {summary['runs']} with the seeds {summary['seeds']} on the device "
         f"`{overview['device']}`; {summary['n_subjects']} test patients",
         *(
-            ["- a single fit, which has no seed to vary: a cell is its value, without a spread"]
+            ["- a single deterministic run: a cell is its value, without a spread"]
             if summary["runs"] == 1
             else [
                 "- a cell `a +- b` is the mean and the standard deviation of the sample over the final runs; "
@@ -210,7 +212,7 @@ def _head(overview: dict, summary: dict) -> list[str]:
 
 def _model_facts(variant: str, learning: LearningConfig | None, summary: dict) -> dict:
     kind, delta, invariants = FACTS[variant]
-    k = summary["evaluation"].get("information.k")
+    k = summary["evaluation"].get("information.model_parameters")
     return {
         "kind": kind,
         "delta": delta,
@@ -225,13 +227,26 @@ def _model_lines(variant: str, learning: LearningConfig | None, data: DataConfig
     kind, delta, invariants = FACTS[variant]
     numerics = data.numerics
     numbers = summary["evaluation"]
+    fixed = variant == MECHANISTIC and "information.k" not in numbers
     solver = "" if REGISTRY[variant].uses_solver else " (this variant has no solver)"
     rows = [
+        ["generator solver", f"{data.generator_solver}, rtol {data.rtol:g}, atol {data.atol:g}"],
+        ["A solver", numerics.mechanistic_solver],
+        [
+            "prediction solver",
+            numerics.mechanistic_solver
+            if variant == MECHANISTIC
+            else (current_solver() if REGISTRY[variant].uses_solver else "none"),
+        ],
         ["variant", f"`{variant}`: {kind}"],
         ["structural change against A", delta],
         [
-            "fitted parameters k" if variant == MECHANISTIC else "trainable parameters k",
-            spread(numbers.get("information.k"), "d"),
+            "known model parameters"
+            if fixed
+            else ("fitted parameters k" if variant == MECHANISTIC else "trainable parameters k"),
+            spread(
+                numbers.get("information.fixed_parameters" if fixed else "information.model_parameters"), "d"
+            ),
         ],
         [
             "frozen numerics, `[numerics]` of the data file",
@@ -292,7 +307,12 @@ def _data_lines(data: DataConfig, run: Path) -> list[str]:
                     f"test, split seed {data.split_seed}; patients "
                     + ", ".join(f"{part} {count}" for part, count in subjects.items()),
                 ],
-                ["scaling", "inputs and outputs are scaled with constants fitted on the training patients"],
+                [
+                    "scaling",
+                    "physical units"
+                    if json.loads((run / "run.json").read_text())["variant"] == MECHANISTIC
+                    else "training split",
+                ],
                 ["data seed", str(data.seed)],
                 ["dataset hash", f"`{data.data_hash()}`"],
             ],
@@ -432,7 +452,10 @@ def _tuning_lines(
 
 def _fit_lines(run: Path) -> list[str]:
     """The fit of variant A in place of the tuning: the multistart, the estimates, the model validation."""
-    fit = json.loads((run / "run.json").read_text())["fit"]
+    record = json.loads((run / "run.json").read_text())
+    if not record.get("fit", {}).get("estimates"):
+        return ["Mechanistic reference with known parameters. No training or calibration was performed.", ""]
+    fit = record["fit"]
     validation = json.loads((run / "validation.json").read_text())
     accepted = "accepted" if fit["accepted"] else "not accepted"
     return [
@@ -540,6 +563,7 @@ def _figures(
     studies: list[Path],
     tuning: list[dict],
     summary: dict,
+    protocol: Protocol,
 ) -> dict[str, list[tuple[str, str]]]:
     """Writes the figures next to the report, named after it, and returns file and caption by section.
 
@@ -585,32 +609,9 @@ def _figures(
         (file, "Normalized error on the parts of the split, mean and spread over seeds")
     )
     seed = summary["seeds"][0]
-    for label, caption in (
-        ("goodness_of_fit", f"Prediction against measurement at the measured points (seed {seed})"),
-        ("bland_altman", f"Ratio of prediction and measurement, Bland-Altman (seed {seed})"),
-        ("residual_boxplot", f"Squared weighted residuals per mapping (seed {seed})"),
-        ("curves", f"Test curves at the measured points (seed {seed})"),
-        ("test_fits", f"Test patients, curve between the sampling times (seed {seed})"),
-        ("curve_parity", f"Curve against the truth on all sampling times (seed {seed})"),
-        ("error_over_time", f"Error at each sampling time against the noise (seed {seed})"),
-        ("error_by_input", f"Error of each patient over each input (seed {seed})"),
-        ("calibration", f"Share of the measurements inside the interval of the error model (seed {seed})"),
-        ("interval_calibration", f"Empirical against nominal coverage of the intervals (seed {seed})"),
-        ("pkpd_parity", f"AUC, Cmax and tmax of the prediction against the simulated curve (seed {seed})"),
-        ("extremes", f"Best, median and worst test patient (seed {seed})"),
-        ("scans", f"Scans of the inputs, model and network (seed {seed})"),
-        ("solver_steps", f"Solver steps of the test patients (seed {seed})"),
-        ("latent_inputs", f"The initial latent state and the inputs (seed {seed})"),
-        (
-            "field_check",
-            f"Diagnostic: learned field against the simulated derivative, simulated data only (seed {seed})",
-        ),
-        (
-            "speed_accuracy",
-            f"Time of a prediction against the error, with the mechanistic model (seed {seed})",
-        ),
-        ("violations", f"Test patients which break a rule of the structure (seed {seed})"),
-    ):
+    # the diagnostic figures and their captions are those of the evaluation protocol, in its order
+    for figure in protocol.figures:
+        label, caption = figure.label, figure.caption.format(seed=seed)
         copy(final_runs[0] / f"{label}.png", "evaluation", label.replace("_", "-"), caption)
     if len(final_runs) > 1:
         file = f"{name}--seed-spread.png"
@@ -624,7 +625,7 @@ def _synthesis_lines(variant: str, claims: list[Claim], summary: dict, status: d
     lines = [
         "## 5. Synthesis and interpretation",
         "",
-        "Claims of `05-evaluation.md` (Table 5.5) which apply to this variant. The verdict is a rule on the "
+        "The claims of the thesis which apply to this variant. The verdict is a rule on the "
         "mean over the final runs with the thresholds of `[claims]` in the evaluation protocol: `supported`, "
         "`not supported`, or `not assessable` where the measure does not exist for this case.",
         "",
