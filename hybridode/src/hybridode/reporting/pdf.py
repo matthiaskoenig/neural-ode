@@ -71,7 +71,7 @@ def to_html(report: Path) -> str:
         data = base64.b64encode((report.parent / match.group(1)).read_bytes()).decode("ascii")
         return f'<p class="figure"><img src="data:image/png;base64,{data}"'
 
-    text = report.read_text()
+    text = report.read_text(encoding="utf-8")
     body = MarkdownIt("commonmark", {"html": False}).enable("table").render(text)
     body = re.sub(r'<a href="(?!https?://)[^"]*">(.*?)</a>', r"\1", body)
     body = re.sub(r'<p><img src="([^":]+)"', embed, body)

@@ -1,6 +1,7 @@
 """The reports: the Single-Variant Report of a variant and the Cross-Variant Comparison of several."""
 
 import json
+import re
 import shutil
 import subprocess
 from dataclasses import replace
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import pytest
 from matplotlib.figure import Figure
+from PIL import Image
 
 from hybridode.cli import main
 from hybridode.data.config import ConfigError, DataConfig
@@ -449,6 +451,49 @@ def test_a_figure_needs_a_known_section_and_one_entry(
     path.write_text(PROTOCOL_PATH.read_text().replace(old, new, 1))
     with pytest.raises(ConfigError, match=message):
         read_protocol(path)
+
+
+def test_a_wide_output_vector_is_drawn_and_shown_in_pages(tmp_path: Path) -> None:
+    """56 observables: the figures of the report go to further pages, which section 4 shows in order."""
+    names = [f"y{k:02d}" for k in range(56)]
+    entry = {"mean": 0.2, "std": 0.01, "min": 0.19, "max": 0.21, "values": [0.19, 0.21]}
+    summary = {
+        "seeds": [1000, 1001],
+        "observables": {name: {"nrmse_truth": entry} for name in names},
+        "evaluation": {
+            f"{part}.observables.{name}.nrmse_truth": entry for part in ("train", "valid") for name in names
+        },
+    }
+    runs = []
+    for seed in SEEDS:
+        run = tmp_path / f"run{seed}"
+        run.mkdir()
+        measures = {"nrmse_truth": 0.2, "nrmse_curve": 0.3, "skill_data": 0.9}
+        record = {"test": {"observables": dict.fromkeys(names, measures)}}
+        (run / "metrics.json").write_text(json.dumps(record))
+        runs.append(run)
+    folder = tmp_path / "report"
+    folder.mkdir()
+    figures = summary_report._evaluation_figures(folder, runs, summary, default_protocol())
+
+    pages = [figure.file for figure in figures]
+    assert pages == [
+        "splits.png",
+        "splits-02.png",
+        "splits-03.png",
+        "seed-spread.png",
+        "seed-spread-02.png",
+        "seed-spread-03.png",
+    ]
+    for figure in figures:
+        found = re.search(r"-(\d{2})\.png$", figure.file)
+        page = int(found[1]) if found else 1
+        # how to read a figure is told once, below its first page
+        assert (page == 1) == bool(figure.description), figure.file
+        assert page == 1 or figure.title.endswith(f", page {page}"), figure.file
+    # every panel of a page is as large as a panel of two observables, not a sliver of one wide row
+    first, last = (Image.open(folder / name) for name in ("splits.png", "splits-03.png"))
+    assert first.size[0] < 4000 and last.size[1] == first.size[1]
 
 
 def _small_report(folder: Path) -> Path:

@@ -437,28 +437,35 @@ MEASURES = (
 def plot_seed_spread(path: Path, runs: Sequence[Path], title: str) -> None:
     """A measure on the test patients for every final run: how much of a number is the seed.
 
+    A page carries at most `PER_PAGE` observables on its axis, the others go to further pages
+    (`page_path`), so that the name of every observable stays readable.
+
     Args:
-        path: File of the figure.
+        path: File of the figure; more observables than a page holds go to further pages.
         runs: Evaluated runs of one setting with different seeds (`metrics.json` with the test patients).
         title: Title of the figure.
     """
     records = [json.loads((run / "metrics.json").read_text())[TEST]["observables"] for run in runs]
     names = list(records[0])
     chosen = MEASURES
-    figure = Figure(figsize=(3.2 * len(chosen) + 0.4, 2.8), layout="constrained")
-    axes = figure.subplots(1, len(chosen), squeeze=False)[0]
-    for axis, (key, label) in zip(axes, chosen, strict=True):
-        style_axis(axis)
-        for position, name in enumerate(names):
-            values = np.asarray([record[name].get(key, np.nan) for record in records], dtype=float)
-            axis.scatter(np.full(len(values), position), values, s=14, color=NETWORK, alpha=0.7, linewidths=0)
-            axis.plot(
-                [position - 0.25, position + 0.25], [nan_mean(values)] * 2, color=MECHANISTIC, linewidth=2
-            )
-        axis.set_xticks(range(len(names)), names, fontsize=7, rotation=45, ha="right")
-        axis.set_title(label, fontsize=8, color=INK, loc="left")
-    figure.suptitle(f"{title}, {len(runs)} runs", fontsize=10, color=INK, x=0.01, ha="left")
-    save_figure(figure, path)
+    for page, shown in enumerate(pages(len(names))):
+        figure = Figure(figsize=(0.4 + max(3.2, 0.5 * len(shown)) * len(chosen), 2.8), layout="constrained")
+        axes = figure.subplots(1, len(chosen), squeeze=False)[0]
+        for axis, (key, label) in zip(axes, chosen, strict=True):
+            style_axis(axis)
+            for position, name in enumerate([names[k] for k in shown]):
+                values = np.asarray([record[name].get(key, np.nan) for record in records], dtype=float)
+                axis.scatter(
+                    np.full(len(values), position), values, s=14, color=NETWORK, alpha=0.7, linewidths=0
+                )
+                axis.plot(
+                    [position - 0.25, position + 0.25], [nan_mean(values)] * 2, color=MECHANISTIC, linewidth=2
+                )
+            labels = [names[k] for k in shown]
+            axis.set_xticks(range(len(labels)), labels, fontsize=7, rotation=45, ha="right")
+            axis.set_title(label, fontsize=8, color=INK, loc="left")
+        figure.suptitle(f"{title}, {len(runs)} runs", fontsize=10, color=INK, x=0.01, ha="left")
+        save_figure(figure, page_path(path, page))
 
 
 def plot_violations(

@@ -24,7 +24,7 @@ SAME = ("data", "dataset_hash", "split_seed", "regime", "observed", "device")
 
 
 def _load(path: Path) -> dict:
-    return json.loads(path.with_suffix(".json").read_text()) | {"path": path}
+    return json.loads(path.with_suffix(".json").read_text(encoding="utf-8")) | {"path": path}
 
 
 def _capacity(documents: list[dict]) -> str:
@@ -110,7 +110,7 @@ def _verdicts(documents: list[dict]) -> list[str]:
             found = next((c["verdict"] for c in d["claims"] if c["claim"] == claim), "")
             row.append(found or "-")
         rows.append(row)
-    return table(["claim (Table 5.5)", *[d["variant"] for d in documents]], rows)
+    return table(["claim", *[d["variant"] for d in documents]], rows)
 
 
 def write_comparison(reports: list[Path], directory: Path | None = None, pdf: bool = True) -> Path:
@@ -217,7 +217,7 @@ def write_comparison(reports: list[Path], directory: Path | None = None, pdf: bo
         ),
     ]
     path = folder / "comparison.md"
-    path.write_text("\n".join(lines) + "\n")
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     if pdf:
         write_pdf(path)
     return path

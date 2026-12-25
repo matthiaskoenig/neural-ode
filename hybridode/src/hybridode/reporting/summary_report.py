@@ -105,8 +105,8 @@ def write_report(
     """
     protocol = default_protocol()
     summary = summarize(final_runs)
-    first = json.loads((final_runs[0] / "run.json").read_text())
-    evaluation = json.loads((final_runs[0] / "metrics.json").read_text())["evaluation"]
+    first = json.loads((final_runs[0] / "run.json").read_text(encoding="utf-8"))
+    evaluation = json.loads((final_runs[0] / "metrics.json").read_text(encoding="utf-8"))["evaluation"]
     data = read_data_config(final_runs[0] / "data.toml")
     variant = first["variant"]
     learning = None if variant == MECHANISTIC else read_learning_config(final_runs[0] / "network.toml")
@@ -150,7 +150,7 @@ def write_report(
         "claims": [dataclasses.asdict(claim) for claim in claims],
         "summary": summary,
     }
-    (folder / "report.json").write_text(json.dumps(document, indent=2) + "\n")
+    (folder / "report.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
     lines = [
         *_head(overview, summary),
         *_model_lines(variant, learning, data, summary),
@@ -160,7 +160,7 @@ def write_report(
         *_synthesis_lines(variant, claims, summary, status),
     ]
     report = folder / "report.md"
-    report.write_text("\n".join(lines) + "\n")
+    report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     if pdf:
         write_pdf(report)
     return report
@@ -297,7 +297,7 @@ def _config_table(learning: LearningConfig, variant: str) -> list[str]:
 
 
 def _data_lines(data: DataConfig, run: Path) -> list[str]:
-    subjects = json.loads((run / "run.json").read_text()).get("subjects", {})
+    subjects = json.loads((run / "run.json").read_text(encoding="utf-8")).get("subjects", {})
     noise_free = data.regime == "noise_free"
     train = 1 - data.validation_fraction - data.test_fraction
     return [
@@ -318,7 +318,7 @@ def _data_lines(data: DataConfig, run: Path) -> list[str]:
                 [
                     "scaling",
                     "physical units"
-                    if json.loads((run / "run.json").read_text())["variant"] == MECHANISTIC
+                    if json.loads((run / "run.json").read_text(encoding="utf-8"))["variant"] == MECHANISTIC
                     else "training split",
                 ],
                 ["data seed", str(data.seed)],
@@ -352,9 +352,9 @@ def _study(directory: Path) -> dict:
     if best is not None:
         for key, name in (("repeat", "repeat"), ("learning_curve", "learning-curve")):
             path = directory / f"{name}-{best['trial']:03d}.json"
-            extras[key] = json.loads(path.read_text()) if path.is_file() else None
+            extras[key] = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else None
     record = directory / "record.md"
-    text = record.read_text() if record.is_file() else None
+    text = record.read_text(encoding="utf-8") if record.is_file() else None
     verdict = re.search(r"Verdict: \*\*(\w+)\*\*", text or "")
     return {
         "directory": where(directory),
@@ -373,7 +373,7 @@ def _study(directory: Path) -> dict:
 
 def _spent(tuning: list[dict], final_runs: list[Path]) -> dict:
     """The budget spent on the setting: trials and seconds of the studies, training of the final runs."""
-    records = [json.loads((run / "run.json").read_text()) for run in final_runs]
+    records = [json.loads((run / "run.json").read_text(encoding="utf-8")) for run in final_runs]
     seconds = [record.get("training_seconds") or record.get("fit", {}).get("seconds") for record in records]
     return {
         "studies": len(tuning),
@@ -460,11 +460,11 @@ def _tuning_lines(
 
 def _fit_lines(run: Path) -> list[str]:
     """The fit of variant A in place of the tuning: the multistart, the estimates, the model validation."""
-    record = json.loads((run / "run.json").read_text())
+    record = json.loads((run / "run.json").read_text(encoding="utf-8"))
     if not record.get("fit", {}).get("estimates"):
         return ["Mechanistic reference with known parameters. No training or calibration was performed.", ""]
     fit = record["fit"]
-    validation = json.loads((run / "validation.json").read_text())
+    validation = json.loads((run / "validation.json").read_text(encoding="utf-8"))
     accepted = "accepted" if fit["accepted"] else "not accepted"
     return [
         f"The model is fitted, not trained: strategy `{fit['strategy']}`, {fit['starts']} starting points "
@@ -569,23 +569,42 @@ def _file(label: str) -> str:
     return f"{label.replace('_', '-')}.png"
 
 
-def _copy(source: Path, folder: Path, name: str, figure: ReportFigure) -> list[ReportFigure]:
-    """Copies a figure and its further pages, which a figure of many observables has (`page_path`).
+def _further(path: Path) -> list[Path]:
+    """The further pages of a figure of many observables, `<name>-02.png` onwards (`page_path`)."""
+    return sorted(path.parent.glob(f"{path.stem}-[0-9][0-9]{path.suffix}"))
 
-    How to read it is told once, below its first page. A figure which does not exist gives an empty list.
+
+def _page(figure: ReportFigure, file: str, page: int) -> ReportFigure:
+    """A page of a figure; how to read it is told once, below its first page."""
+    if page == 1:
+        return dataclasses.replace(figure, file=file)
+    return dataclasses.replace(figure, file=file, title=f"{figure.title}, page {page}", description="")
+
+
+def _drawn(folder: Path, figure: ReportFigure) -> list[ReportFigure]:
+    """A figure which was drawn into the folder of the report, with its further pages.
+
+    A figure which was not drawn, because it needs more than this report has, gives an empty list.
+    """
+    path = folder / figure.file
+    if not path.is_file():
+        return []
+    pages = [path, *_further(path)]
+    return [_page(figure, file.name, page) for page, file in enumerate(pages, start=1)]
+
+
+def _copy(source: Path, folder: Path, name: str, figure: ReportFigure) -> list[ReportFigure]:
+    """Copies a figure of a run and its further pages next to the report.
+
+    A figure which does not exist gives an empty list.
     """
     if not source.is_file():
         return []
     copied = []
-    further = sorted(source.parent.glob(f"{source.stem}-[0-9][0-9]{source.suffix}"))
-    for page, path in enumerate([source, *further], start=1):
+    for page, path in enumerate([source, *_further(source)], start=1):
         file = f"{name}.png" if page == 1 else f"{name}-{page:02d}.png"
         shutil.copyfile(path, folder / file)
-        if page == 1:
-            copied.append(dataclasses.replace(figure, file=file))
-        else:
-            title = f"{figure.title}, page {page}"
-            copied.append(dataclasses.replace(figure, file=file, title=title, description=""))
+        copied.append(_page(figure, file, page))
     return copied
 
 
@@ -621,7 +640,8 @@ def _evaluation_figures(
     """The figures of the evaluation protocol which exist, in its order, next to the report.
 
     Those of a run are copied from the first final run. The error on the parts of the split and the seed
-    spread are drawn here from all of them, the calibration of the ensemble was drawn with its scores.
+    spread are drawn here from all of them, the calibration of the ensemble was drawn with its scores. A
+    figure of many observables has further pages, drawn or copied, which are shown after its first.
     """
     plot_splits(folder / _file("splits"), summary, "error on the parts of the split")
     if len(final_runs) > 1:
@@ -631,8 +651,9 @@ def _evaluation_figures(
     for spec in protocol.figures:
         title = spec.caption.format(seed=summary["seeds"][0], runs=len(final_runs))
         figure = ReportFigure(_file(spec.label), title, spec.description, spec.section)
-        if (folder / figure.file).is_file():
-            figures.append(figure)
+        drawn = _drawn(folder, figure)
+        if drawn:
+            figures += drawn
         else:
             source = final_runs[0] / f"{spec.label}.png"
             figures += _copy(source, folder, Path(figure.file).stem, figure)
