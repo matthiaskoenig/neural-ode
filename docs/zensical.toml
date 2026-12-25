@@ -76,8 +76,8 @@ nav = [
     { "I, coupled networks" = [
       { "Description" = "models/i-coupled-networks.md" },
     ] },
-    { "Lotka-Volterra bench" = [
-      { "Walk-through" = "models/walkthrough-lotka-volterra.md" },
+    { "Comparison of the variants" = [
+      { "Walk-through" = "models/walkthrough-model-comparison.md" },
     ] },
   ] },
   { "API reference" = [

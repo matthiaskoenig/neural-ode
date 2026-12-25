@@ -8,8 +8,8 @@ file is for reading, the `.json` file has the same numbers for the comparison of
 (`reporting.comparison`).
 
 The reports go to the folder `.reports` of the module, which git ignores, unless another folder is given.
-Every report is two files in that folder, named by data, network, variant and time, such as
-`<data>--<network>--<variant>--<time>.md`, so the folder stays flat and sorts by data.
+Every report is a folder of its own in it, named by time, variant and data (`<time>--<variant>--<data>`), with
+`report.md`, `report.json`, `report.pdf` and the figures, so the folders sort by time.
 This package imports `tuning/` and `evaluation/`, and nothing imports it.
 """
 
@@ -29,8 +29,9 @@ from hybridode.evaluation.protocol import Protocol, default_protocol
 from hybridode.evaluation.summary import summarize, with_ensemble
 from hybridode.reporting.claims import Claim, assess
 from hybridode.reporting.evaluation_section import evaluation_lines
+from hybridode.reporting.pdf import write_pdf
 from hybridode.reporting.summary_plots import plot_splits
-from hybridode.reporting.text import demoted, images, number, show, spread, table, where
+from hybridode.reporting.text import ReportFigure, demoted, images, number, show, spread, table, where
 from hybridode.setup.blocks.ode import current_solver
 from hybridode.setup.config import LearningConfig, read_learning_config
 from hybridode.setup.variants import MECHANISTIC, REGISTRY
@@ -65,24 +66,38 @@ def reports_dir() -> Path:
     return runs_dir() / "reports"
 
 
+def report_folder(directory: Path, created: datetime, kind: str, data: str) -> Path:
+    """Creates the folder `<time>--<kind>--<data>` of a new report; `kind` is a variant or `comparison`.
+
+    Raises:
+        FileExistsError: A report of that name exists, which is never overwritten.
+    """
+    folder = directory / f"{created:%Y%m%d-%H%M%S}--{kind}--{data}"
+    folder.mkdir(parents=True)
+    return folder
+
+
 def write_report(
     final_runs: list[Path],
     studies: list[Path] | None = None,
     directory: Path | None = None,
     demonstration: str | None = None,
+    pdf: bool = True,
 ) -> Path:
-    """Writes the Single-Variant Report as `<name>.md` and `<name>.json` and returns the path of the `.md`.
+    """Writes the Single-Variant Report into a folder of its own and returns the path of its `report.md`.
 
-    The name is `<data>--<network>--<variant>--<time>`.
+    The folder is `<time>--<variant>--<data>` and holds `report.md`, `report.json` with the same numbers,
+    `report.pdf` and the figures.
 
     Args:
         final_runs: The runs of the chosen setting with fresh seeds, which `evaluate` has evaluated; for
             variant A the fit, which has no seed to vary.
         studies: The studies which chose the setting, in the order they were run, with their verdicts in
             `record.md`; without them the setting is marked as not tuned.
-        directory: The folder of the files, by default `reports_dir()`; it is created.
+        directory: Where the folder of the report is created, by default `reports_dir()`.
         demonstration: Why the run is a demonstration (reduced subjects, trials or steps), `None` for a
             run which may enter a comparison. A run with fewer seeds than the protocol is one anyway.
+        pdf: Whether `report.pdf` is written, which needs a local browser (`reporting.pdf`).
 
     Raises:
         ValueError: The runs cannot be summarized (see `summarize`).
@@ -96,30 +111,20 @@ def write_report(
     variant = first["variant"]
     learning = None if variant == MECHANISTIC else read_learning_config(final_runs[0] / "network.toml")
     created = datetime.now().astimezone()
-    name = "--".join((first["data"], first["network"] or "none", variant, f"{created:%Y%m%d-%H%M%S}"))
-    directory = reports_dir() if directory is None else directory
-    directory.mkdir(parents=True, exist_ok=True)
-    if any((directory / f"{name}{suffix}").exists() for suffix in (".md", ".json")):
-        raise FileExistsError(f"the report {name} exists in {directory}")
-    ensemble = None
+    folder = report_folder(reports_dir() if directory is None else directory, created, variant, first["data"])
     if REGISTRY[variant].trained and len(final_runs) > 1:
         # the final runs are the members of the deep ensemble, whose spread is the parameter uncertainty
-        ensemble = directory / f"{name}--interval-calibration-ensemble.png"
+        ensemble = folder / _file("interval_calibration_ensemble")
         scores = evaluate_ensemble(final_runs, protocol, ensemble)["uncertainty"]
         summary = with_ensemble(summary, scores)
     studies = studies or []
     tuning = [_study(study) for study in studies]
     status = _status(variant, summary, protocol, studies, demonstration)
     claims = assess(variant, summary, protocol, data.observed)
-    figures = _figures(directory, name, final_runs, studies, tuning, summary, protocol)
-    if ensemble is not None:
-        figures["evaluation"].append(
-            (
-                ensemble.name,
-                f"Empirical against nominal coverage of the intervals of the deep ensemble of the "
-                f"{len(final_runs)} final runs, with and without the spread of its members",
-            )
-        )
+    figures = {
+        "tuning": _tuning_figures(folder, studies, tuning),
+        "evaluation": _evaluation_figures(folder, final_runs, summary, protocol),
+    }
     overview = {
         "created": created.isoformat(timespec="seconds"),
         "data": first["data"],
@@ -138,14 +143,14 @@ def write_report(
         "status": status,
     }
     document = overview | {
-        "figures": {part: [file for file, _ in entries] for part, entries in figures.items()},
+        "figures": {part: [figure.file for figure in entries] for part, entries in figures.items()},
         "model": _model_facts(variant, learning, summary),
         "tuning": tuning,
         "tuning_spent": _spent(tuning, final_runs),
         "claims": [dataclasses.asdict(claim) for claim in claims],
         "summary": summary,
     }
-    (directory / f"{name}.json").write_text(json.dumps(document, indent=2) + "\n")
+    (folder / "report.json").write_text(json.dumps(document, indent=2) + "\n")
     lines = [
         *_head(overview, summary),
         *_model_lines(variant, learning, data, summary),
@@ -154,8 +159,11 @@ def write_report(
         *evaluation_lines(summary, protocol, evaluation.get("solver"), figures["evaluation"]),
         *_synthesis_lines(variant, claims, summary, status),
     ]
-    (directory / f"{name}.md").write_text("\n".join(lines) + "\n")
-    return directory / f"{name}.md"
+    report = folder / "report.md"
+    report.write_text("\n".join(lines) + "\n")
+    if pdf:
+        write_pdf(report)
+    return report
 
 
 def _status(
@@ -389,7 +397,7 @@ def _flat(config: LearningConfig) -> dict[str, object]:
 def _tuning_lines(
     variant: str,
     tuning: list[dict],
-    figures: list[tuple[str, str]],
+    figures: list[ReportFigure],
     run: Path,
     studies: list[Path],
     final: LearningConfig | None,
@@ -556,67 +564,78 @@ def _last_study_lines(study: dict) -> list[str]:
     return lines
 
 
-def _figures(
-    directory: Path,
-    name: str,
-    final_runs: list[Path],
-    studies: list[Path],
-    tuning: list[dict],
-    summary: dict,
-    protocol: Protocol,
-) -> dict[str, list[tuple[str, str]]]:
-    """Writes the figures next to the report, named after it, and returns file and caption by section.
+def _file(label: str) -> str:
+    """The file of a figure in the folder of a report."""
+    return f"{label.replace('_', '-')}.png"
 
-    The figures of the studies and of the first final run are copied, the learning curve over the amount of
-    data, the seed spread and the error on the parts of the split are drawn from the numbers of the report.
+
+def _copy(source: Path, folder: Path, name: str, figure: ReportFigure) -> list[ReportFigure]:
+    """Copies a figure and its further pages, which a figure of many observables has (`page_path`).
+
+    How to read it is told once, below its first page. A figure which does not exist gives an empty list.
     """
-    figures: dict[str, list[tuple[str, str]]] = {"tuning": [], "evaluation": []}
+    if not source.is_file():
+        return []
+    copied = []
+    further = sorted(source.parent.glob(f"{source.stem}-[0-9][0-9]{source.suffix}"))
+    for page, path in enumerate([source, *further], start=1):
+        file = f"{name}.png" if page == 1 else f"{name}-{page:02d}.png"
+        shutil.copyfile(path, folder / file)
+        if page == 1:
+            copied.append(dataclasses.replace(figure, file=file))
+        else:
+            title = f"{figure.title}, page {page}"
+            copied.append(dataclasses.replace(figure, file=file, title=title, description=""))
+    return copied
 
-    def copy(source: Path, section: str, label: str, caption: str) -> None:
-        """The figure and its further pages, which a figure of many observables has (`page_path`)."""
-        if not source.is_file():
-            return
-        further = sorted(source.parent.glob(f"{source.stem}-[0-9][0-9]{source.suffix}"))
-        for page, path in enumerate([source, *further], start=1):
-            file = f"{name}--{label}.png" if page == 1 else f"{name}--{label}-{page:02d}.png"
-            shutil.copyfile(path, directory / file)
-            figures[section].append((file, caption if page == 1 else f"{caption}, page {page}"))
 
+def _tuning_figures(folder: Path, studies: list[Path], tuning: list[dict]) -> list[ReportFigure]:
+    """Copies the figures of the studies next to the report and draws the learning curve of the last one."""
+    figures: list[ReportFigure] = []
     for k, (study, record) in enumerate(zip(studies, tuning, strict=True), start=1):
         for label, caption in (
             ("learning-curves", "learning curve of every trial"),
             ("grad-norm", "norm of the gradient of every trial before clipping"),
             ("noise-parameters", "learned error model of every trial against the noise of the data"),
         ):
-            copy(study / f"{label}.png", "tuning", f"study{k}--{label}", f"{record['name']}: {caption}")
+            figure = ReportFigure("", f"{record['name']}: {caption}")
+            figures += _copy(study / f"{label}.png", folder, f"study{k}--{label}", figure)
         for path in sorted(study.glob("axis-*.png")):
             if PAGE.search(path.stem):
                 continue
-            copy(
-                path,
-                "tuning",
-                f"study{k}--{path.stem}",
+            title = (
                 f"{record['name']}: selection loss of the trials over {path.stem[5:]}, with the lower "
-                "envelope and the equivalence band where there are",
+                "envelope and the equivalence band where there are"
             )
+            figures += _copy(path, folder, f"study{k}--{path.stem}", ReportFigure("", title))
     if tuning and tuning[-1]["learning_curve"]:
-        file = f"{name}--learning-curve-data.png"
-        plot_learning_curve(directory / file, tuning[-1]["learning_curve"], "loss over the amount of data")
-        figures["tuning"].append((file, "Loss over the number of training patients"))
-    file = f"{name}--splits.png"
-    plot_splits(directory / file, summary, "error on the parts of the split")
-    figures["evaluation"].append(
-        (file, "Normalized error on the parts of the split, mean and spread over seeds")
-    )
-    seed = summary["seeds"][0]
-    # the diagnostic figures and their captions are those of the evaluation protocol, in its order
-    for figure in protocol.figures:
-        label, caption = figure.label, figure.caption.format(seed=seed)
-        copy(final_runs[0] / f"{label}.png", "evaluation", label.replace("_", "-"), caption)
+        file = _file("learning_curve_data")
+        plot_learning_curve(folder / file, tuning[-1]["learning_curve"], "loss over the amount of data")
+        figures.append(ReportFigure(file, "Loss over the number of training patients"))
+    return figures
+
+
+def _evaluation_figures(
+    folder: Path, final_runs: list[Path], summary: dict, protocol: Protocol
+) -> list[ReportFigure]:
+    """The figures of the evaluation protocol which exist, in its order, next to the report.
+
+    Those of a run are copied from the first final run. The error on the parts of the split and the seed
+    spread are drawn here from all of them, the calibration of the ensemble was drawn with its scores.
+    """
+    plot_splits(folder / _file("splits"), summary, "error on the parts of the split")
     if len(final_runs) > 1:
-        file = f"{name}--seed-spread.png"
-        plot_seed_spread(directory / file, final_runs, "error on the test patients over the seeds")
-        figures["evaluation"].append((file, "The error on the test patients of every final run"))
+        title = "error on the test patients over the seeds"
+        plot_seed_spread(folder / _file("seed_spread"), final_runs, title)
+    figures: list[ReportFigure] = []
+    for spec in protocol.figures:
+        title = spec.caption.format(seed=summary["seeds"][0], runs=len(final_runs))
+        figure = ReportFigure(_file(spec.label), title, spec.description, spec.section)
+        if (folder / figure.file).is_file():
+            figures.append(figure)
+        else:
+            source = final_runs[0] / f"{spec.label}.png"
+            figures += _copy(source, folder, Path(figure.file).stem, figure)
     return figures
 
 

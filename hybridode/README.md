@@ -48,7 +48,7 @@ src/hybridode/
                  tuning: search space, trials, repetition, figures, launch record; fitting/: the fit
                  of the mechanistic model
   evaluation/    the trained run on the test patients: protocol, measures, report, figures, summary over seeds
-  reporting/     the Single-Variant Report and the Cross-Variant Comparison Report
+  reporting/     the Single-Variant Report, the Cross-Variant Comparison Report and their PDF
   cli.py         the command `hybridode`
 ```
 

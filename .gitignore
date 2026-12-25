@@ -20,8 +20,8 @@ docs/content/models/walkthrough-d-neural-ode.md
 docs/content/models/walkthrough-d-neural-ode_files/
 docs/content/models/walkthrough-e-latent-ode.md
 docs/content/models/walkthrough-e-latent-ode_files/
-docs/content/models/walkthrough-lotka-volterra.md
-docs/content/models/walkthrough-lotka-volterra_files/
+docs/content/models/walkthrough-model-comparison.md
+docs/content/models/walkthrough-model-comparison_files/
 
 # local configuration of Claude Code (skills, agents, settings), not part of
 # the repository

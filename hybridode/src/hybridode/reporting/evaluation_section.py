@@ -7,9 +7,9 @@ chosen on them; no number of the tuning enters this section.
 """
 
 from hybridode.data.dataset import TRAIN, VALID
-from hybridode.evaluation.protocol import Protocol
+from hybridode.evaluation.protocol import FIGURE_SECTIONS, Protocol
 from hybridode.evaluation.report import NOT_PRODUCED, SOLVER_DEFINITIONS, STRUCTURE, definitions, rows
-from hybridode.reporting.text import images, number, spread, table
+from hybridode.reporting.text import ReportFigure, images, number, spread, table
 
 #: the heading of the table of the values of every run, which the comparison links to
 SEED_HEADING = "Per-seed values"
@@ -264,11 +264,21 @@ def _seed_tables(summary: dict, protocol: Protocol) -> list[str]:
     ]
 
 
+def _figure_lines(figures: list[ReportFigure]) -> list[str]:
+    """The figures below a heading of their family; a family without a figure has no heading."""
+    lines = ["### Figures", ""]
+    for section, heading in FIGURE_SECTIONS.items():
+        shown = [figure for figure in figures if figure.section == section]
+        if shown:
+            lines += [f"#### {heading}", "", *images(shown)]
+    return lines
+
+
 def evaluation_lines(
     summary: dict,
     protocol: Protocol,
     solver: dict | None,
-    figures: list[tuple[str, str]],
+    figures: list[ReportFigure],
 ) -> list[str]:
     """The section 4 of a report.
 
@@ -276,7 +286,7 @@ def evaluation_lines(
         summary: The summary of the final runs (`evaluation.summary.summarize`).
         protocol: The evaluation protocol the runs were evaluated with.
         solver: The solver checks of the first run (for the name of the second solver), or `None`.
-        figures: File and caption of the figures of the section.
+        figures: The figures of the section, each with its family.
     """
     numbers, names = summary["evaluation"], list(summary["observables"])
     fixed = "information.model_parameters" in numbers and "information.k" not in numbers
@@ -347,9 +357,7 @@ def evaluation_lines(
         "| --- | --- |",
         *_cost_table(numbers),
         "",
-        "### Figures",
-        "",
-        *images(figures),
+        *_figure_lines(figures),
         *_seed_tables(summary, protocol),
         "",
         "### Definitions",

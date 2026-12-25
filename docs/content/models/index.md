@@ -28,7 +28,7 @@ The variants differ in **which of these parts a neural network replaces**. Nothi
 | [H, differential equation proxy, PINN](h-pinn.md) | the same term as G, trained without a solver | $t$, $u_0$, $p$ (state surrogate), states (term) | the state, and the term | inverse PINN | planned |
 | [I, coupled networks](i-coupled-networks.md) | several terms at once | as in F and G | as in F and G | several networks in one model | planned |
 
-The same variants run on a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model (A, which has no parameters to tune here) and B to E are evaluated side by side, B to E tuned, in minutes: see the [walk-through](walkthrough-lotka-volterra.md).
+One walk-through runs every variant on one system, side by side and on the same trunk, up to one report per variant and the comparison of all of them: the [comparison of the variants](walkthrough-model-comparison.md). Its default is a small, complete bench, the predator-prey model of Lotka and Volterra, where the mechanistic model (A, which has no parameters to tune there) and the tuned B to E are compared in minutes; the same notebook runs on the absorption model and on apixaban.
 
 The progression is deliberate: the mechanism alone (A), no mechanism at all (B and C), learned dynamics without mechanism (D and E), the mechanism kept and only an algebraic law replaced (F), a network inside the ODE system (G), the same term learned without a solver (H), several networks at once (I). B to E are surrogates, which say how much a purely learned model can do and how fast it is; F to I are the hybrid models proper.
 

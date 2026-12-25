@@ -23,7 +23,7 @@ SIMPLE_NN = NOTEBOOKS / "walkthrough_b_simple_nn.ipynb"
 SPLINE = NOTEBOOKS / "walkthrough_c_spline.ipynb"
 NEURAL_ODE = NOTEBOOKS / "walkthrough_d_neural_ode.ipynb"
 LATENT_ODE = NOTEBOOKS / "walkthrough_e_latent_ode.ipynb"
-LOTKA_VOLTERRA = NOTEBOOKS / "walkthrough_lotka_volterra.ipynb"
+COMPARISON = NOTEBOOKS / "walkthrough_model_comparison.ipynb"
 STUDY_DATA = NOTEBOOKS / "walkthrough_a_studydataexploration.ipynb"
 #: the study data of two of the notebooks; a local copy, not part of the repository
 STUDIES = CONFIGS / "apixaban.toml"
@@ -77,14 +77,19 @@ def test_mechanistic_walkthrough_runs() -> None:
     _run(MECHANISTIC, DATA="'absorption'", N_PATIENTS="2")
 
 
-def test_lotka_volterra_walkthrough_runs() -> None:
-    """The mechanistic model, B, C, D and E with their tuning and evaluation, on a tiny budget, noise-free."""
-    _run(LOTKA_VOLTERRA, DATA="'lotka_volterra'", REGIME="'noise_free'", **TUNING)
+@pytest.mark.parametrize("data", ["lotka_volterra", "absorption"])
+def test_model_comparison_walkthrough_runs(data: str) -> None:
+    """A, B, C, D and E on one system with their tuning and evaluation, on a tiny budget, noise-free.
+
+    The same trunk on both small systems: the measures of the cycles and the invariant of the periodic
+    one, the mass balance and the structure of the compartment model.
+    """
+    _run(COMPARISON, DATA=repr(data), REGIME="'noise_free'", **TUNING)
 
 
 @pytest.mark.parametrize(
     "notebook",
-    [MECHANISTIC, SIMPLE_NN, SPLINE, NEURAL_ODE, LATENT_ODE, LOTKA_VOLTERRA, STUDY_DATA],
+    [MECHANISTIC, SIMPLE_NN, SPLINE, NEURAL_ODE, LATENT_ODE, COMPARISON, STUDY_DATA],
     ids=lambda path: path.stem,
 )
 def test_notebook_has_no_outputs(notebook: Path) -> None:

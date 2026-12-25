@@ -8,13 +8,20 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from matplotlib.figure import Figure
 
 from hybridode.cli import main
-from hybridode.data.config import DataConfig
+from hybridode.data.config import ConfigError, DataConfig
 from hybridode.data.io import runs_dir
 from hybridode.evaluation.evaluate import evaluate
-from hybridode.evaluation.protocol import Seeds, default_protocol
-from hybridode.reporting import summary_report
+from hybridode.evaluation.protocol import (
+    FIGURE_SECTIONS,
+    PROTOCOL_PATH,
+    Seeds,
+    default_protocol,
+    read_protocol,
+)
+from hybridode.reporting import pdf, summary_report
 from hybridode.reporting.claims import NOT_ASSESSABLE, NOT_SUPPORTED, SUPPORTED, assess
 from hybridode.reporting.comparison import write_comparison
 from hybridode.reporting.summary_report import REPORTS_ENV, reports_dir, write_report
@@ -28,6 +35,8 @@ from hybridode.tuning.study import run_study
 from hybridode.tuning.study_plots import plot_study
 from hybridode.tuning.train import train
 
+#: the real search of a browser, which `conftest.py` replaces for every test
+FIND_BROWSER = pdf.find_browser
 TUNING = (
     'name = "tiny"\ngoal = "a test"\n[budget]\ntrials = 2\ntime_limit = 600\n'
     '[space."training.learning_rate"]\nrole = "nuisance"\nkind = "log"\nlow = 1e-3\nhigh = 3e-2\n'
@@ -110,7 +119,7 @@ def test_reports_folder_is_ignored_by_git(monkeypatch: pytest.MonkeyPatch) -> No
     folder = reports_dir()
     if shutil.which("git") is None or folder.name != ".reports":
         pytest.skip("needs git and the source tree of the module")
-    probe = folder / "absorption--mlp--b_simple_nn--20260101-000000.md"
+    probe = folder / "20260101-000000--b_simple_nn--absorption" / "report.md"
     status = subprocess.run(
         ["git", "-C", str(folder.parent), "check-ignore", "-q", str(probe)],
         capture_output=True,
@@ -131,16 +140,30 @@ def test_report_without_a_study(
     # a figure of many observables has further pages, `<name>-02.png` (`page_path`): all are in the report
     shutil.copyfile(runs[0] / "goodness_of_fit.png", runs[0] / "goodness_of_fit-02.png")
     report = write_report(runs)
-    name = f"{small_config.name}--{tiny.name}--b_simple_nn--20260101-120000"
-    assert report == tmp_path / "reports" / f"{name}.md"
+    name = f"20260101-120000--b_simple_nn--{small_config.name}"
+    assert report == tmp_path / "reports" / name / "report.md"
     files = {path.name for path in report.parent.iterdir()}
-    assert {f"{name}.json", f"{name}.md"} <= files
+    assert {"report.json", "report.md"} <= files and "report.pdf" not in files  # no browser
     for label in ("splits", "goodness-of-fit", "bland-altman", "curve-parity", "seed-spread", "scans"):
-        assert f"{name}--{label}.png" in files, label
+        assert f"{label}.png" in files, label
     text = report.read_text()
     # the final runs are the members of the deep ensemble: its intervals and its figure are in section 4
-    assert f"{name}--interval-calibration-ensemble.png" in files
-    assert f"{name}--goodness-of-fit-02.png" in files and f"]({name}--goodness-of-fit-02.png)" in text
+    assert "interval-calibration-ensemble.png" in files
+    assert "goodness-of-fit-02.png" in files and "](goodness-of-fit-02.png)" in text
+    # the figures stand below the heading of their family, each with its title and once how to read it
+    shown = text.split("### Figures\n")[1].split("### Per-seed values")[0]
+    parts = [shown.index(f"#### {heading}\n") for heading in FIGURE_SECTIONS.values()]
+    assert parts == sorted(parts)
+    layer1, layer2, uncertainty, layer3 = (
+        shown[start:end] for start, end in zip(parts, [*parts[1:], None], strict=True)
+    )
+    assert "](goodness-of-fit.png)" in layer1 and "](pkpd-parity.png)" in layer1
+    assert "](splits.png)" in layer2 and "](seed-spread.png)" in layer2 and "](scans.png)" in layer2
+    assert "](interval-calibration-ensemble.png)" in uncertainty and "2 final runs" in uncertainty
+    assert "](speed-accuracy.png)" in layer3 and "solver-steps.png" not in shown  # B has no solver
+    for figure in default_protocol().figures:
+        exists = f"{figure.label.replace('_', '-')}.png" in files
+        assert shown.count(figure.description) == exists, figure.label
     assert "Source of the uncertainty: **measurement + parameter**" in text
     assert "uncertainty.measurement + parameter.pooled.nll" not in text.split("### Per-seed values")[1]
     positions = [text.index(heading) for heading in SECTIONS]
@@ -148,7 +171,6 @@ def test_report_without_a_study(
     for part in ("train (optimistic)", "valid (optimistic)", "| test |", "### Cost, on the test patients"):
         assert part in text
     assert "### Layer 3: surrogate checks" in text and "### Uncertainty: NLL, CRPS" in text
-    assert f"]({name}--splits.png)" in text
     # section 1: the delta to A, the parameters, the frozen numerics
     assert "structural change against A" in text and "frozen numerics" in text
     # section 2: provenance
@@ -216,11 +238,10 @@ def test_report_with_two_studies(small_config: DataConfig, tiny: LearningConfig,
     assert len(document["tuning_spent"]["final_training_seconds"]) == 2
     assert document["studies"] == [str(path.relative_to(runs_dir())) for path in (rejected, adopted)]
     # the figures of every study lie next to the report and are linked
-    stem = report.stem
     for label in ("study1--learning-curves", "study2--grad-norm", "study2--axis-training.learning_rate"):
-        assert (report.parent / f"{stem}--{label}.png").is_file(), label
-        assert f"]({stem}--{label}.png)" in text, label
-    assert (report.parent / f"{stem}--learning-curve-data.png").is_file()
+        assert (report.parent / f"{label}.png").is_file(), label
+        assert f"]({label}.png)" in text, label
+    assert (report.parent / "learning-curve-data.png").is_file()
     # the table of a measure reads mean +- std for the three parts of the split
     row = next(
         line
@@ -235,7 +256,7 @@ def test_report_of_the_fitted_mechanistic_model(small_data: Path, runs: Path, tm
     run = _fit_a(small_data, runs)
     report = write_report([run], directory=tmp_path / "out")
     text = report.read_text()
-    assert report.name.startswith("absorption--none--a_mechanistic--")
+    assert report.parent.name.endswith("--a_mechanistic--absorption")
     for heading in SECTIONS:
         assert heading in text
     assert "fitted, not trained" in text and "strategy `sequential`" in text
@@ -352,7 +373,8 @@ def test_comparison_of_the_variants_against_a(
 
     comparison = write_comparison([c_report, b_report, a_report])
     text = comparison.read_text()
-    assert comparison.parent == folder and comparison.name.startswith(f"{small_config.name}--comparison--")
+    assert comparison.name == "comparison.md" and comparison.parent.parent == folder
+    assert comparison.parent.name.endswith(f"--comparison--{small_config.name}")
     assert "## 1. Purely data-driven surrogates B to E against A" in text
     assert "## 2. Mechanistic-neural hybrids F to I" in text
     # A first, then the surrogates; C is a demonstration and is left out and named
@@ -360,7 +382,7 @@ def test_comparison_of_the_variants_against_a(
     assert accuracy.index("a_mechanistic") < accuracy.index("b_simple_nn") and "c_spline" not in accuracy
     assert "left out as demonstrations**: c_spline (reduced step budget)" in text
     # the values of every seed are one link away, the cost columns are there
-    assert f"]({b_report.name}#per-seed-values)" in accuracy
+    assert f"](../{b_report.parent.name}/report.md#per-seed-values)" in accuracy
     for column in ("speed-up against A", "spent tuning budget", "training or fit (s)", "parameters k"):
         assert column in text
     assert "less tuned" in text and "reference" in text and "fitted, not tuned" in text
@@ -408,6 +430,61 @@ def test_reports_and_comparison_on_lotka_volterra_with_variant_a(
     assert "Source of the uncertainty: **measurement + parameter**" in a_text
     assert "Source of the uncertainty: **measurement + parameter**" in b_text
     comparison = write_comparison([b_report, a_report])
-    assert comparison.name.startswith(f"{lotka_config.name}--comparison--")
+    assert comparison.parent.name.endswith(f"--comparison--{lotka_config.name}")
     accuracy = comparison.read_text().split("### Accuracy per observable")[1].split("### Complexity")[0]
     assert accuracy.index("a_mechanistic") < accuracy.index("b_simple_nn")
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ('section = "layer1"', 'section = "layer4"', "section must be one of"),
+        ('label = "bland_altman"', 'label = "goodness_of_fit"', "listed twice"),
+    ],
+)
+def test_a_figure_needs_a_known_section_and_one_entry(
+    tmp_path: Path, old: str, new: str, message: str
+) -> None:
+    path = tmp_path / "evaluation.toml"
+    path.write_text(PROTOCOL_PATH.read_text().replace(old, new, 1))
+    with pytest.raises(ConfigError, match=message):
+        read_protocol(path)
+
+
+def _small_report(folder: Path) -> Path:
+    """A report with a table, a figure and a link to another file."""
+    folder.mkdir()
+    figure = Figure(figsize=(3, 2))
+    figure.subplots().plot([0, 1], [0, 1])
+    figure.savefig(folder / "splits.png")
+    report = folder / "report.md"
+    report.write_text(
+        "# Report of a < b\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n![Splits](splits.png)\n\n"
+        "**Splits.** text [b](../other/report.md#per-seed-values) [c](https://example.org)\n"
+    )
+    return report
+
+
+def test_the_page_of_a_report_holds_its_figures_and_no_path(tmp_path: Path) -> None:
+    page = pdf.to_html(_small_report(tmp_path / "report"))
+    assert "<title>Report of a &lt; b</title>" in page and "<td>1</td>" in page
+    assert 'src="data:image/png;base64,' in page and "splits.png" not in page
+    # a relative link would become an absolute path of the machine in the PDF
+    assert "text b <a" in page and 'href="https://example.org"' in page
+
+
+def test_a_report_without_a_browser_has_no_pdf(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    report = _small_report(tmp_path / "report")
+    assert pdf.write_pdf(report) is None
+    assert "no Chrome, Chromium or Edge" in caplog.text
+    assert not report.with_suffix(".pdf").exists()
+
+
+def test_a_browser_prints_the_pdf(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    if FIND_BROWSER() is None:
+        pytest.skip("no browser on this machine")
+    monkeypatch.setattr(pdf, "find_browser", FIND_BROWSER)
+    path = pdf.write_pdf(_small_report(tmp_path / "report"))
+    if path is None:
+        pytest.skip("the browser of this machine cannot print, such as one in a container")
+    assert path == tmp_path / "report" / "report.pdf" and path.read_bytes().startswith(b"%PDF")

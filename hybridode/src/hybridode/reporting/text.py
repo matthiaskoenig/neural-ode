@@ -1,8 +1,26 @@
 """What the parts of a report share: how numbers, spreads, figures and paths are written."""
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from hybridode.data.io import runs_dir
+
+
+@dataclass(frozen=True)
+class ReportFigure:
+    """A figure which lies next to a report.
+
+    Attributes:
+        file: The name of its file in the folder of the report.
+        title: Its title.
+        description: How to read it; empty where the title says it.
+        section: The family it is shown under, a key of `evaluation.protocol.FIGURE_SECTIONS`, or empty.
+    """
+
+    file: str
+    title: str
+    description: str = ""
+    section: str = ""
 
 
 def number(value: float | None, spec: str) -> str:
@@ -24,11 +42,12 @@ def show(value: object) -> str:
     return f"{value:.4g}" if isinstance(value, float) else str(value)
 
 
-def images(entries: list[tuple[str, str]]) -> list[str]:
-    """Markdown for figures which lie next to the report."""
+def images(figures: list[ReportFigure]) -> list[str]:
+    """Markdown for figures which lie next to the report: the image, its title and how to read it."""
     lines: list[str] = []
-    for file, caption in entries:
-        lines += [f"![{caption}]({file})", "", f"*{caption}*", ""]
+    for figure in figures:
+        text = f"**{figure.title}.** {figure.description}".rstrip()
+        lines += [f"![{figure.title}]({figure.file})", "", text, ""]
     return lines
 
 

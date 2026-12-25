@@ -646,83 +646,218 @@ domain = "G"
 scope = "system"
 
 # ---------------------------------------------------------------------------------------------------
-# The diagnostic figures of a run, which a Single-Variant Report shows in the order below where the run
-# has them: `label` is the file without its suffix, `caption` the caption, with `{seed}` for the training
-# seed of the run the figure comes from. A figure which a variant or a system does not produce is left out.
+# The figures of section 4 of a Single-Variant Report, in the order below: `label` is the file without its
+# suffix, `section` the family it is shown under (`layer1` classical PK/PD, `layer2` machine learning,
+# `uncertainty`, `layer3` model and system), `caption` its title, with `{seed}` for the training seed of the
+# run the figure comes from and `{runs}` for the number of final runs, and `description` how to read it:
+# what it shows, and what a good and a bad model look like. The figures of a run are copied from the first
+# final run; `splits`, `seed_spread` and `interval_calibration_ensemble` are drawn from all of them. A figure
+# which a variant or a system does not produce is left out.
 # ---------------------------------------------------------------------------------------------------
 
 [[figures]]
 label = "goodness_of_fit"
+section = "layer1"
 caption = "Prediction against measurement at the measured points (seed {seed})"
+description = """
+Every point is one measurement, the solid diagonal a perfect prediction, the dotted lines twofold \
+error. A good model scatters evenly and tightly around the diagonal in the panel of the test \
+patients as in that of the training patients; points beyond the dotted lines or a cloud to one side \
+of the diagonal are a poor fit or a bias."""
 
 [[figures]]
 label = "bland_altman"
+section = "layer1"
 caption = "Ratio of prediction and measurement, Bland-Altman (seed {seed})"
+description = """
+The logarithm of the ratio of prediction and measurement over their geometric mean, with the bias \
+and the limits of agreement of the training curves as a band. A good model lies around zero with \
+narrow limits at every size of the value; a shift away from zero is a systematic error, a trend or a \
+funnel an error which depends on the size of the value."""
 
 [[figures]]
 label = "residual_boxplot"
+section = "layer1"
 caption = "Squared weighted residuals per mapping (seed {seed})"
+description = """
+One box per mapping, on a logarithmic axis: the residuals which enter the objective. Boxes at a \
+similar, low height are good; a box far above the others is an observable which the model describes \
+worse than the rest, and long upper whiskers are single badly described points."""
 
 [[figures]]
 label = "curves"
+section = "layer1"
 caption = "Test curves at the measured points (seed {seed})"
-
-[[figures]]
-label = "test_fits"
-caption = "Test patients, curve between the sampling times (seed {seed})"
-
-[[figures]]
-label = "curve_parity"
-caption = "Curve against the truth on all sampling times (seed {seed})"
-
-[[figures]]
-label = "error_over_time"
-caption = "Error at each sampling time against the noise (seed {seed})"
-
-[[figures]]
-label = "error_by_input"
-caption = "Error of each patient over each input (seed {seed})"
-
-[[figures]]
-label = "calibration"
-caption = "Share of the measurements inside the interval of the error model (seed {seed})"
-
-[[figures]]
-label = "interval_calibration"
-caption = "Empirical against nominal coverage of the intervals (seed {seed})"
-
-[[figures]]
-label = "cycle_parity"
-caption = "Period and cycle extrema against ground truth (seed {seed})"
+description = """
+Some test patients as columns and every observable as a row, the prediction with the measurements. \
+In a good model the measurements scatter around the curve at random; a run of measurements on one \
+side of it is a wrong shape, such as a peak which is missed or too late."""
 
 [[figures]]
 label = "pkpd_parity"
+section = "layer1"
 caption = "AUC, Cmax and tmax of the prediction against the simulated curve (seed {seed})"
+description = """
+Every point is a test patient, the diagonal is the same exposure, peak and time of the peak as in \
+the simulated curve. Points on the diagonal over the whole range are good; a cloud which is flatter \
+than the diagonal pulls the extreme patients to the average. The time of a peak only takes the \
+values of the sampling grid."""
+
+[[figures]]
+label = "cycle_parity"
+section = "layer1"
+caption = "Period and cycle extrema against ground truth (seed {seed})"
+description = """
+Every point is a test trajectory, the diagonal is the same period, mean peak and mean trough as in \
+the simulated curve. Points on the diagonal are good; a wrong period adds up to a growing phase \
+error, and peaks below with troughs above the diagonal are a damped oscillation. Trajectories \
+without valid cycles are missing here, so read it with the counts of missing and extra peaks."""
+
+[[figures]]
+label = "splits"
+section = "layer2"
+caption = "Normalized error on the parts of the split, mean and spread over the seeds"
+description = """
+The error against the truth on the training, validation and test patients, with the standard \
+deviation over the final runs as a bar. Three similar, low errors are good; a test error clearly \
+above the training error is overfitting, and bars as wide as the gap say that the seeds decide and \
+not the split."""
+
+[[figures]]
+label = "seed_spread"
+section = "layer2"
+caption = "Error on the test patients of every final run"
+description = """
+A point is one final run, the line the mean over the runs. Points close together are a result which \
+does not depend on the seed; a wide spread or a single run far away means that a difference to \
+another variant of that size is no evidence."""
+
+[[figures]]
+label = "curve_parity"
+section = "layer2"
+caption = "Curve against the truth on all sampling times (seed {seed})"
+description = """
+Prediction against the noise-free simulated value at every sampling time, also where nothing was \
+measured. A good model lies on the diagonal over the whole range; a bend at the upper end cuts off \
+the peaks, and scatter at the lower end is an unreliable tail."""
+
+[[figures]]
+label = "test_fits"
+section = "layer2"
+caption = "Test patients, curve between the sampling times (seed {seed})"
+description = """
+Single test patients with the measurements, the mechanistic curve and the prediction on a dense \
+grid. A good model covers the mechanistic curve also between the sampling times; waves or kinks \
+between two measurements are an interpolation which the points alone do not show."""
 
 [[figures]]
 label = "extremes"
+section = "layer2"
 caption = "Best, median and worst test patient (seed {seed})"
+description = """
+The test patients with the lowest, the median and the highest error, with a band of two standard \
+deviations of the error model. A good model follows the truth even in the worst patient; a worst \
+patient which leaves the band shows how the model fails, and a poor median that it fails in general."""
+
+[[figures]]
+label = "error_over_time"
+section = "layer2"
+caption = "Error at each sampling time against the noise (seed {seed})"
+description = """
+The error at every sampling time next to the noise of the measurements, which is what a model \
+without error would show. A good model stays on the line of the noise; a peak above it marks the \
+phase which is described badly, a rise towards the end an error which accumulates."""
+
+[[figures]]
+label = "error_by_input"
+section = "layer2"
+caption = "Error of each patient over each input (seed {seed})"
+description = """
+Every point is a test patient, the line the median in four groups of equal size. A flat, low line is \
+good; a rise at the edge of an input means that the model does not reach the extreme patients, where \
+the training data are sparse."""
 
 [[figures]]
 label = "scans"
+section = "layer2"
 caption = "Scans of the inputs, model and network (seed {seed})"
+description = """
+One input at a time at its low, middle and high value, the others at their median, in the \
+mechanistic model and in the network. A good model reproduces the order and the distance of the \
+curves; curves which lie together where those of the mechanistic model are apart are an effect which \
+was not learned."""
 
 [[figures]]
-label = "solver_steps"
-caption = "Solver steps of the test patients (seed {seed})"
+label = "calibration"
+section = "uncertainty"
+caption = "Share of the measurements inside the interval of the error model (seed {seed})"
+description = """
+The share of the measurements inside an interval against its nominal probability, per observable. A \
+good error model lies on the diagonal; below it the intervals are too narrow and the model is \
+overconfident, above it they are wider than the noise of the data."""
 
 [[figures]]
-label = "latent_inputs"
-caption = "The initial latent state and the inputs (seed {seed})"
+label = "interval_calibration"
+section = "uncertainty"
+caption = "Empirical against nominal coverage of the intervals (seed {seed})"
+description = """
+The same check over all observables, one line per source of the uncertainty of this single run. A \
+line on the diagonal is calibrated; a line below it means intervals which are too narrow, as \
+expected where only the noise of the measurement is stated and the model itself is wrong."""
 
 [[figures]]
-label = "field_check"
-caption = "Diagnostic: learned field against the simulated derivative, simulated data only (seed {seed})"
-
-[[figures]]
-label = "speed_accuracy"
-caption = "Time of a prediction against the error, with the mechanistic model (seed {seed})"
+label = "interval_calibration_ensemble"
+section = "uncertainty"
+caption = "Empirical against nominal coverage of the deep ensemble of the {runs} final runs"
+description = """
+The intervals with and without the spread between the members of the ensemble. The spread is useful \
+if it moves the line towards the diagonal; a line which stays below it says that the members agree \
+on the same error, a line above it that the intervals became too wide."""
 
 [[figures]]
 label = "violations"
+section = "layer3"
 caption = "Test patients which break a rule of the structure (seed {seed})"
+description = """
+The worst violations, one patient and one rule per panel, against the truth. The figure exists only \
+if a rule is broken, so a report without it is the good case; small excursions around zero are \
+harmless, a mass balance which drifts away from the dose or a cumulative amount which falls is a \
+prediction which cannot be physical."""
+
+[[figures]]
+label = "field_check"
+section = "layer3"
+caption = "Learned field against the simulated derivative, a diagnostic on simulated data only (seed {seed})"
+description = """
+The learned right-hand side at the true states against the derivative of the simulated curve, in \
+scaled units. Points on the diagonal mean that the dynamics were learned; good curves with scattered \
+points here mean that only the trajectories were matched, which extrapolates badly."""
+
+[[figures]]
+label = "latent_inputs"
+section = "layer3"
+caption = "Initial latent state and the inputs (seed {seed})"
+description = """
+The correlation of every component of the initial latent state with every input, and in the right \
+column the share of its variance which the inputs explain linearly. An input with a strong \
+correlation somewhere has reached the latent state; an input which is weak in every row is either \
+not used or used in a nonlinear way, which this figure cannot tell apart."""
+
+[[figures]]
+label = "solver_steps"
+section = "layer3"
+caption = "Solver steps of the test patients (seed {seed})"
+description = """
+How many steps the solver needs per test patient. Few steps with a narrow distribution are a smooth \
+learned field; a long tail to the right is a stiff field, which costs time and can reach the step \
+limit."""
+
+[[figures]]
+label = "speed_accuracy"
+section = "layer3"
+caption = "Time of a prediction against the error, with the mechanistic model (seed {seed})"
+description = """
+The time per patient against the error against the truth. The lower left corner is good: a surrogate \
+is worth its error only if it lies clearly to the left of the mechanistic model. A vertical line is \
+a model whose error is not known, and the times are an order of magnitude on this device and no \
+benchmark."""

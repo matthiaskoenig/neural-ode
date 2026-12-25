@@ -85,7 +85,7 @@ def test_reference_reports(lotka_config: DataConfig, runs: Path, regime: str) ->
     assert (record["uncertainty"] is None) == (regime == "noise_free")
     assert "AIC" not in (run / "metrics.tsv").read_text().splitlines()[0]
     write_report([run], directory=runs / "reports")
-    for report in [run / "report.md", *list((runs / "reports").glob("*.md"))]:
+    for report in [run / "report.md", *list((runs / "reports").glob("*/report.md"))]:
         text = report.read_text()
         assert "AIC" not in text and "tmax" not in text
 

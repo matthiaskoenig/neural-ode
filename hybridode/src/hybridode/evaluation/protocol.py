@@ -35,6 +35,13 @@ SCOPES = ("observable", "system")
 REQUIREMENTS = ("", "noisy", "mechanistic")
 #: the thresholds a family of rows is repeated over, by the key of `[layer1]` which holds them
 FAMILIES = ("fold_factors", "coverage_sd")
+#: the families the figures of a report are shown under, in this order, with their headings
+FIGURE_SECTIONS = {
+    "layer1": "Layer 1: classical PK/PD",
+    "layer2": "Layer 2: machine learning",
+    "uncertainty": "Uncertainty",
+    "layer3": "Layer 3: model- and system-specific",
+}
 
 
 @dataclass(frozen=True)
@@ -100,15 +107,20 @@ class Metric:
 
 @dataclass(frozen=True)
 class FigureSpec:
-    """One diagnostic figure of a run, which a report shows where the run has it.
+    """One diagnostic figure, which a report shows where the runs have it.
 
     Attributes:
-        label: The file of the run without its suffix, e.g. `goodness_of_fit`.
-        caption: The caption, with `{seed}` for the seed of the run it comes from.
+        label: The file without its suffix, e.g. `goodness_of_fit`.
+        section: The family it is shown under, a key of `FIGURE_SECTIONS`.
+        caption: Its title, with `{seed}` for the seed of the run it comes from and `{runs}` for the
+            number of final runs.
+        description: How to read it: what it shows, and what a good and a bad model look like.
     """
 
     label: str
+    section: str
     caption: str
+    description: str
 
 
 @dataclass(frozen=True)
@@ -255,7 +267,7 @@ class Protocol:
     """The whole protocol: `seeds`, the three layers, the uncertainty and the claims, and the file's text.
 
     `metrics` is the evaluation matrix: every row of every table of a report, with its family, its
-    reference and its domain, and `figures` are the diagnostic figures of a run with their captions. The
+    reference and its domain, and `figures` are the figures of a report with how to read them. The
     tables, the figures and the walk-throughs read them, so a measure and a figure are described in one
     place.
     """
@@ -343,6 +355,28 @@ def _metrics(tables: list[dict], layer1: Layer1) -> tuple[Metric, ...]:
     return tuple(sorted(rows, key=lambda row: row.layer))
 
 
+def _figures(tables: list[dict]) -> tuple[FigureSpec, ...]:
+    """The figures of a report, the families in the order of `FIGURE_SECTIONS`.
+
+    Raises:
+        ConfigError: A figure is listed twice, names an unknown section or says not how to read it.
+    """
+    figures = [
+        FigureSpec(*(str(table[key]) for key in ("label", "section", "caption", "description")))
+        for table in tables
+    ]
+    for figure in figures:
+        if figure.section not in FIGURE_SECTIONS or not figure.description:
+            raise ConfigError(
+                f"[[figures]] {figure.label}: the section must be one of {tuple(FIGURE_SECTIONS)} "
+                "and the description must not be empty"
+            )
+    if len({figure.label for figure in figures}) != len(figures):
+        raise ConfigError("[[figures]] a figure is listed twice")
+    order = list(FIGURE_SECTIONS)
+    return tuple(sorted(figures, key=lambda figure: order.index(figure.section)))
+
+
 def read_protocol(path: Path | None = None) -> Protocol:
     """Reads and checks the protocol; by default the file of the repository.
 
@@ -404,7 +438,7 @@ def read_protocol(path: Path | None = None) -> Protocol:
                 extrapolation_ratio=float(raw["claims"]["extrapolation_ratio"]),
             ),
             metrics=_metrics(raw["metrics"], thresholds),
-            figures=tuple(FigureSpec(str(table["label"]), str(table["caption"])) for table in raw["figures"]),
+            figures=_figures(raw["figures"]),
             text=text,
         )
         count = int(raw["seeds"]["count"])

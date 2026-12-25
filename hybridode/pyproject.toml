@@ -39,6 +39,8 @@ dependencies = [
 	"matplotlib>=3.9",
 	# quasi-random (Sobol) sampling of the search space of a study
 	"scipy>=1.11",
+	# the reports as HTML, which a local browser prints to PDF
+	"markdown-it-py>=3.0",
 ]
 
 [project.optional-dependencies]

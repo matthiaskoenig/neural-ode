@@ -23,7 +23,7 @@ CONFIGS = Path(__file__).parents[1] / "configs"
 DATA = NETWORKS = CONFIGS
 SYSTEMS = ("absorption", "apixaban", "lotka_volterra")
 #: the walk-throughs of the networks: B and C on absorption and apixaban, D and E on the small model, as
-#: (notebook, data); the notebooks of A, of the Lotka-Volterra bench and of the study data are run by
+#: (notebook, data); the notebooks of A, of the model comparison and of the study data are run by
 #: `test_walkthrough.py` with their own parameters
 _NOTEBOOKS = Path(__file__).parents[1] / "notebooks"
 WALKTHROUGHS = (
@@ -75,6 +75,8 @@ def runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = tmp_path / "runs"
     monkeypatch.setenv(RUNS_ENV, str(directory))
     monkeypatch.setenv(REPORTS_ENV, str(tmp_path / "reports"))
+    # no browser: a PDF of every report would take most of the time, `test_reporting.py` prints one
+    monkeypatch.setattr("hybridode.reporting.pdf.find_browser", lambda: None)
     monkeypatch.setattr("hybridode.data.dataset.N_REFERENCE", 100)
     monkeypatch.setattr("hybridode.data.io.N_REFERENCE", 100)
     return directory
