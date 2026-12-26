@@ -22,6 +22,8 @@ The data comes first and knows nothing of the rest of the package.
 
 ::: hybridode.data.study_split
 
+::: hybridode.data.overview
+
 ## hybridode.setup
 
 What a model is made of: the configuration of the learning, the building blocks of the networks, the model of each variant and the files of a run. The layers import each other in this order: `config`, `blocks`, `variants`, `io`.
@@ -140,6 +142,10 @@ The final assessment on the test patients, with the evaluation protocol and the 
 
 ::: hybridode.evaluation.extrapolation
 
+::: hybridode.evaluation.interpolation
+
+::: hybridode.evaluation.oscillation
+
 ::: hybridode.evaluation.recovery
 
 ::: hybridode.evaluation.ensemble
@@ -171,3 +177,5 @@ The report of a variant, written once the setting is chosen: the study and the f
 ::: hybridode.reporting.summary_plots
 
 ::: hybridode.reporting.text
+
+::: hybridode.reporting.pdf
