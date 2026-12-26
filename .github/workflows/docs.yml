@@ -41,7 +41,9 @@ concurrency:
 jobs:
   docs:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # the notebooks are executed with the budget which their first cell holds; that takes
+    # about 1.5 hours on a desktop machine and longer on a runner without a GPU
+    timeout-minutes: 360
     defaults:
       run:
         working-directory: docs
